@@ -1,0 +1,73 @@
+import {
+  CallHandler,
+  ExecutionContext,
+  HttpStatus,
+  Injectable,
+  NestInterceptor,
+} from '@nestjs/common';
+import { HTTP_CODE_METADATA } from '@nestjs/common/constants';
+import { Reflector } from '@nestjs/core';
+import { Request, Response } from 'express';
+import { Observable, map } from 'rxjs';
+import { RESPONSE_MESSAGE_KEY } from '../decorators/response-message.decorator';
+
+interface PaginatedPayload {
+  data: unknown[];
+  page: number;
+  totalPages: number;
+}
+
+function isPaginated(value: unknown): value is PaginatedPayload {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const payload = value as Record<string, unknown>;
+  return (
+    Array.isArray(payload.data) &&
+    typeof payload.page === 'number' &&
+    typeof payload.totalPages === 'number'
+  );
+}
+
+@Injectable()
+export class ResponseInterceptor implements NestInterceptor {
+  constructor(private readonly reflector: Reflector) {}
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    const response = context.switchToHttp().getResponse<Response>();
+    const request = context.switchToHttp().getRequest<Request>();
+    const message =
+      this.reflector.getAllAndOverride<string>(RESPONSE_MESSAGE_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]) ?? 'success';
+    const explicitStatus = this.reflector.getAllAndOverride<number>(
+      HTTP_CODE_METADATA,
+      [context.getHandler(), context.getClass()],
+    );
+    const statusCode =
+      explicitStatus ??
+      (request.method === 'POST' ? HttpStatus.CREATED : HttpStatus.OK);
+
+    return next.handle().pipe(
+      map((payload: unknown) => {
+        response.status(statusCode);
+        if (isPaginated(payload)) {
+          return {
+            statusCode,
+            message,
+            data: payload.data,
+            page: payload.page,
+            hasData: payload.data.length > 0,
+            totalPages: payload.totalPages,
+          };
+        }
+        return {
+          statusCode,
+          message,
+          data: payload ?? null,
+        };
+      }),
+    );
+  }
+}
