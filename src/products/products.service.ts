@@ -1,0 +1,925 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import {
+  isValidObjectId,
+  Model,
+  PipelineStage,
+  Types,
+} from 'mongoose';
+import { Category, CategoryDocument } from '../categories/schemas/category.schema';
+import { AdjustInventoryDto } from './dto/adjust-inventory.dto';
+import { CreateProductDto } from './dto/create-product.dto';
+import { CreateVariantDto } from './dto/create-variant.dto';
+import { ProductQueryDto } from './dto/product-query.dto';
+import { UpdateProductDto } from './dto/update-product.dto';
+import { UpdateVariantDto } from './dto/update-variant.dto';
+import { DiscountType } from './enums/discount-type.enum';
+import { InventoryMovementType } from './enums/inventory-movement-type.enum';
+import { ProductStatus } from './enums/product-status.enum';
+import {
+  InventoryMovement,
+  InventoryMovementDocument,
+} from './schemas/inventory-movement.schema';
+import {
+  ProductVariant,
+  ProductVariantDocument,
+} from './schemas/product-variant.schema';
+import { Product, ProductDocument } from './schemas/product.schema';
+
+type DiscountSource = {
+  discountType?: DiscountType | null;
+  discountValue?: number | null;
+};
+
+@Injectable()
+export class ProductsService {
+  constructor(
+    @InjectModel(Product.name)
+    private readonly productModel: Model<ProductDocument>,
+    @InjectModel(ProductVariant.name)
+    private readonly variantModel: Model<ProductVariantDocument>,
+    @InjectModel(InventoryMovement.name)
+    private readonly movementModel: Model<InventoryMovementDocument>,
+    @InjectModel(Category.name)
+    private readonly categoryModel: Model<CategoryDocument>,
+  ) {}
+
+  async create(
+    dto: CreateProductDto,
+    createdBy?: string,
+  ): Promise<Record<string, unknown>> {
+    await this.ensureCategoryExists(dto.category);
+    this.assertDiscountPair(dto.discountType, dto.discountValue, 'product');
+
+    const hasVariants = Boolean(dto.variants?.length);
+    if (!hasVariants && dto.price === undefined) {
+      throw new BadRequestException(
+        'price is required when variants are omitted',
+      );
+    }
+
+    if (dto.variants?.length) {
+      for (const variant of dto.variants) {
+        this.assertDiscountPair(
+          variant.discountType,
+          variant.discountValue,
+          'variant',
+        );
+        this.assertVariantDiscountVsPrice(variant);
+      }
+    }
+
+    const slug =
+      dto.slug?.trim().toLowerCase() || this.slugify(dto.name);
+
+    try {
+      const product = await this.productModel.create({
+        name: dto.name,
+        slug,
+        description: dto.description,
+        coverImage: dto.coverImage,
+        images: dto.images ?? [],
+        category: dto.category,
+        brand: dto.brand,
+        status: dto.status ?? ProductStatus.Draft,
+        discountType: dto.discountType ?? null,
+        discountValue: dto.discountValue ?? null,
+      });
+
+      const variantInputs: CreateVariantDto[] = hasVariants
+        ? dto.variants!
+        : [
+            {
+              options: {},
+              price: dto.price!,
+              stock: dto.stock ?? 0,
+            },
+          ];
+
+      const variants: ProductVariantDocument[] = [];
+      for (const input of variantInputs) {
+        const variant = await this.createVariantDoc(
+          product._id,
+          slug,
+          input,
+          createdBy,
+        );
+        variants.push(variant);
+      }
+
+      const populated = await this.productModel
+        .findById(product._id)
+        .populate('category')
+        .exec();
+      return this.toProductResponse(populated ?? product, variants);
+    } catch (error) {
+      this.throwIfDuplicate(error);
+      throw error;
+    }
+  }
+
+  async findAll(
+    query: ProductQueryDto,
+  ): Promise<{ data: Record<string, unknown>[]; page: number; totalPages: number }> {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+    const skip = (page - 1) * limit;
+
+    if (
+      query.minPrice !== undefined &&
+      query.maxPrice !== undefined &&
+      query.minPrice > query.maxPrice
+    ) {
+      throw new BadRequestException('minPrice cannot be greater than maxPrice');
+    }
+
+    const productMatch: Record<string, unknown> = {};
+
+    if (query.search?.trim()) {
+      const escaped = this.escapeRegex(query.search.trim());
+      productMatch.$or = [
+        { name: { $regex: escaped, $options: 'i' } },
+        { slug: { $regex: escaped, $options: 'i' } },
+      ];
+    }
+    if (query.category) {
+      if (!isValidObjectId(query.category)) {
+        throw new BadRequestException('Invalid category id');
+      }
+      productMatch.category = new Types.ObjectId(query.category);
+    }
+    if (query.brand?.trim()) {
+      productMatch.brand = {
+        $regex: `^${this.escapeRegex(query.brand.trim())}$`,
+        $options: 'i',
+      };
+    }
+    if (query.status) {
+      productMatch.status = query.status;
+    }
+
+    const needsVariantFilter =
+      query.minPrice !== undefined ||
+      query.maxPrice !== undefined ||
+      query.inStock === true ||
+      query.hasDiscount === true;
+
+    if (!needsVariantFilter) {
+      const [products, total] = await Promise.all([
+        this.productModel
+          .find(productMatch)
+          .populate('category')
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .exec(),
+        this.productModel.countDocuments(productMatch).exec(),
+      ]);
+      const data = await this.attachVariants(products);
+      return { data, page, totalPages: Math.ceil(total / limit) || 1 };
+    }
+
+    const variantMatch: Record<string, unknown> = { isActive: true };
+    if (query.minPrice !== undefined) {
+      variantMatch.price = {
+        ...(variantMatch.price as object),
+        $gte: query.minPrice,
+      };
+    }
+    if (query.maxPrice !== undefined) {
+      variantMatch.price = {
+        ...(variantMatch.price as object),
+        $lte: query.maxPrice,
+      };
+    }
+    if (query.inStock === true) {
+      variantMatch.stock = { $gt: 0 };
+    }
+
+    const pipeline: PipelineStage[] = [
+      { $match: productMatch },
+      {
+        $lookup: {
+          from: 'product_variants',
+          localField: '_id',
+          foreignField: 'product',
+          as: 'allVariants',
+        },
+      },
+      {
+        $lookup: {
+          from: 'categories',
+          localField: 'category',
+          foreignField: '_id',
+          as: 'categoryDocs',
+        },
+      },
+      {
+        $addFields: {
+          category: { $arrayElemAt: ['$categoryDocs', 0] },
+        },
+      },
+      { $project: { categoryDocs: 0 } },
+    ];
+
+    const andConditions: Record<string, unknown>[] = [];
+
+    if (
+      query.minPrice !== undefined ||
+      query.maxPrice !== undefined ||
+      query.inStock === true
+    ) {
+      andConditions.push({
+        allVariants: {
+          $elemMatch: variantMatch,
+        },
+      });
+    }
+
+    if (query.hasDiscount === true) {
+      andConditions.push({
+        $or: [
+          { discountType: { $ne: null } },
+          {
+            allVariants: {
+              $elemMatch: {
+                isActive: true,
+                discountType: { $ne: null },
+              },
+            },
+          },
+        ],
+      });
+    }
+
+    if (andConditions.length) {
+      pipeline.push({ $match: { $and: andConditions } });
+    }
+
+    pipeline.push({
+      $facet: {
+        data: [
+          { $sort: { createdAt: -1 } },
+          { $skip: skip },
+          { $limit: limit },
+        ],
+        total: [{ $count: 'count' }],
+      },
+    });
+
+    const [result] = await this.productModel.aggregate(pipeline).exec();
+    const rows = (result?.data ?? []) as Array<
+      ProductDocument & { allVariants: ProductVariantDocument[] }
+    >;
+    const total = result?.total?.[0]?.count ?? 0;
+
+    const data = rows.map((row) => {
+      const { allVariants, ...product } = row;
+      return this.toProductResponseFromLean(product, allVariants);
+    });
+
+    return { data, page, totalPages: Math.ceil(total / limit) || 1 };
+  }
+
+  async findOne(id: string): Promise<Record<string, unknown>> {
+    const product = await this.findProductOrThrow(id);
+    const variants = await this.variantModel
+      .find({ product: product._id })
+      .sort({ createdAt: 1 })
+      .exec();
+    return this.toProductResponse(product, variants);
+  }
+
+  async update(
+    id: string,
+    dto: UpdateProductDto,
+  ): Promise<Record<string, unknown>> {
+    if (dto.category) {
+      await this.ensureCategoryExists(dto.category);
+    }
+
+    const product = await this.findProductOrThrow(id);
+
+    const nextType =
+      dto.discountType !== undefined
+        ? dto.discountType
+        : product.discountType;
+    const nextValue =
+      dto.discountValue !== undefined
+        ? dto.discountValue
+        : product.discountValue;
+    this.assertDiscountPair(nextType, nextValue, 'product');
+
+    const payload: Record<string, unknown> = { ...dto };
+    if (dto.slug) {
+      payload.slug = dto.slug.trim().toLowerCase();
+    }
+    if (dto.discountType === null) {
+      payload.discountType = null;
+      payload.discountValue = null;
+    }
+
+    try {
+      const updated = await this.productModel
+        .findByIdAndUpdate(id, payload, {
+          new: true,
+          runValidators: true,
+        })
+        .populate('category')
+        .exec();
+      if (!updated) {
+        throw new NotFoundException(`Product ${id} not found`);
+      }
+      const variants = await this.variantModel
+        .find({ product: updated._id })
+        .exec();
+      return this.toProductResponse(updated, variants);
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        throw error;
+      }
+      this.throwIfDuplicate(error);
+      throw error;
+    }
+  }
+
+  async remove(id: string): Promise<Record<string, unknown>> {
+    const product = await this.findProductOrThrow(id);
+    const variants = await this.variantModel
+      .find({ product: product._id })
+      .exec();
+    const variantIds = variants.map((v) => v._id);
+
+    const movementCount = await this.movementModel
+      .countDocuments({ variant: { $in: variantIds } })
+      .exec();
+
+    if (
+      product.status === ProductStatus.Draft &&
+      movementCount === 0
+    ) {
+      await this.variantModel.deleteMany({ product: product._id }).exec();
+      await this.productModel.findByIdAndDelete(id).exec();
+      return {
+        deleted: true,
+        id: product.id,
+      };
+    }
+
+    product.status = ProductStatus.Archived;
+    await product.save();
+    await this.variantModel
+      .updateMany({ product: product._id }, { isActive: false })
+      .exec();
+
+    const refreshed = await this.variantModel
+      .find({ product: product._id })
+      .exec();
+    return this.toProductResponse(product, refreshed);
+  }
+
+  async addVariant(
+    productId: string,
+    dto: CreateVariantDto,
+    createdBy?: string,
+  ): Promise<Record<string, unknown>> {
+    const product = await this.findProductOrThrow(productId);
+    this.assertDiscountPair(dto.discountType, dto.discountValue, 'variant');
+    this.assertVariantDiscountVsPrice(dto);
+
+    try {
+      const variant = await this.createVariantDoc(
+        product._id,
+        product.slug,
+        dto,
+        createdBy,
+      );
+      return this.toVariantResponse(variant, product);
+    } catch (error) {
+      this.throwIfDuplicate(error);
+      throw error;
+    }
+  }
+
+  async updateVariant(
+    productId: string,
+    variantId: string,
+    dto: UpdateVariantDto,
+  ): Promise<Record<string, unknown>> {
+    const product = await this.findProductOrThrow(productId);
+    const variant = await this.findVariantForProduct(productId, variantId);
+
+    const nextType =
+      dto.discountType !== undefined
+        ? dto.discountType
+        : variant.discountType;
+    const nextValue =
+      dto.discountValue !== undefined
+        ? dto.discountValue
+        : variant.discountValue;
+    this.assertDiscountPair(nextType, nextValue, 'variant');
+
+    const nextPrice = dto.price ?? variant.price;
+    this.assertVariantDiscountVsPrice({
+      price: nextPrice,
+      discountType: nextType,
+      discountValue: nextValue,
+    });
+
+    if (dto.stock !== undefined) {
+      throw new BadRequestException(
+        'Use inventory adjust endpoint to change stock',
+      );
+    }
+
+    const payload: Record<string, unknown> = { ...dto };
+    delete payload.stock;
+    if (dto.sku) {
+      payload.sku = dto.sku.trim().toUpperCase();
+    }
+    if (dto.discountType === null) {
+      payload.discountType = null;
+      payload.discountValue = null;
+    }
+
+    try {
+      const updated = await this.variantModel
+        .findByIdAndUpdate(variantId, payload, {
+          new: true,
+          runValidators: true,
+        })
+        .exec();
+      if (!updated) {
+        throw new NotFoundException(`Variant ${variantId} not found`);
+      }
+      return this.toVariantResponse(updated, product);
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        throw error;
+      }
+      this.throwIfDuplicate(error);
+      throw error;
+    }
+  }
+
+  async removeVariant(
+    productId: string,
+    variantId: string,
+  ): Promise<Record<string, unknown>> {
+    await this.findProductOrThrow(productId);
+    const variant = await this.findVariantForProduct(productId, variantId);
+
+    const count = await this.variantModel
+      .countDocuments({ product: productId })
+      .exec();
+    if (count <= 1) {
+      throw new BadRequestException('Cannot delete the last variant');
+    }
+
+    await this.variantModel.findByIdAndDelete(variantId).exec();
+    return {
+      deleted: true,
+      id: variant.id,
+    };
+  }
+
+  async adjustInventory(
+    variantId: string,
+    dto: AdjustInventoryDto,
+    createdBy?: string,
+  ): Promise<Record<string, unknown>> {
+    if (!isValidObjectId(variantId)) {
+      throw new NotFoundException(`Variant ${variantId} not found`);
+    }
+    if (dto.quantity === 0) {
+      throw new BadRequestException('quantity must not be zero');
+    }
+
+    const type = dto.type ?? InventoryMovementType.Adjustment;
+    const variant = await this.variantModel.findById(variantId).exec();
+    if (!variant) {
+      throw new NotFoundException(`Variant ${variantId} not found`);
+    }
+
+    const balanceAfter = variant.stock + dto.quantity;
+    if (balanceAfter < 0) {
+      throw new BadRequestException('Insufficient stock');
+    }
+
+    variant.stock = balanceAfter;
+    await variant.save();
+
+    const movement = await this.movementModel.create({
+      variant: variant._id,
+      type,
+      quantity: dto.quantity,
+      balanceAfter,
+      reason: dto.reason,
+      createdBy: createdBy ? new Types.ObjectId(createdBy) : undefined,
+    });
+
+    return {
+      variant: this.variantToJson(variant),
+      movement: movement.toJSON(),
+    };
+  }
+
+  async listMovements(
+    variantId: string,
+    page = 1,
+    limit = 10,
+  ): Promise<{
+    data: InventoryMovement[];
+    page: number;
+    totalPages: number;
+  }> {
+    if (!isValidObjectId(variantId)) {
+      throw new NotFoundException(`Variant ${variantId} not found`);
+    }
+    const variant = await this.variantModel.findById(variantId).exec();
+    if (!variant) {
+      throw new NotFoundException(`Variant ${variantId} not found`);
+    }
+
+    const skip = (page - 1) * limit;
+    const filter = { variant: variant._id };
+    const [data, total] = await Promise.all([
+      this.movementModel
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .exec(),
+      this.movementModel.countDocuments(filter).exec(),
+    ]);
+
+    return {
+      data,
+      page,
+      totalPages: Math.ceil(total / limit) || 1,
+    };
+  }
+
+  private async createVariantDoc(
+    productId: Types.ObjectId,
+    productSlug: string,
+    dto: CreateVariantDto,
+    createdBy: string | undefined,
+  ): Promise<ProductVariantDocument> {
+    const stock = dto.stock ?? 0;
+    const options = dto.options ?? {};
+    const sku = await this.resolveSku(productSlug, options, dto.sku);
+    const variant = await this.variantModel.create({
+      product: productId,
+      sku,
+      barcode: dto.barcode,
+      options,
+      price: dto.price,
+      compareAtPrice: dto.compareAtPrice,
+      stock,
+      lowStockThreshold: dto.lowStockThreshold ?? 5,
+      isActive: dto.isActive ?? true,
+      images: dto.images ?? [],
+      discountType: dto.discountType ?? null,
+      discountValue: dto.discountValue ?? null,
+    });
+
+    if (stock > 0) {
+      await this.movementModel.create({
+        variant: variant._id,
+        type: InventoryMovementType.Purchase,
+        quantity: stock,
+        balanceAfter: stock,
+        reason: 'Initial stock on create',
+        createdBy: createdBy ? new Types.ObjectId(createdBy) : undefined,
+      });
+    }
+
+    return variant;
+  }
+
+  private async attachVariants(
+    products: ProductDocument[],
+  ): Promise<Record<string, unknown>[]> {
+    if (!products.length) {
+      return [];
+    }
+    const ids = products.map((p) => p._id);
+    const variants = await this.variantModel
+      .find({ product: { $in: ids } })
+      .sort({ createdAt: 1 })
+      .exec();
+    const byProduct = new Map<string, ProductVariantDocument[]>();
+    for (const variant of variants) {
+      const key = variant.product.toString();
+      const list = byProduct.get(key) ?? [];
+      list.push(variant);
+      byProduct.set(key, list);
+    }
+    return products.map((product) =>
+      this.toProductResponse(
+        product,
+        byProduct.get(product._id.toString()) ?? [],
+      ),
+    );
+  }
+
+  private toProductResponse(
+    product: ProductDocument,
+    variants: ProductVariantDocument[],
+  ): Record<string, unknown> {
+    const json = product.toJSON() as unknown as Record<string, unknown>;
+    json.variants = variants.map((v) => this.toVariantResponse(v, product));
+    return json;
+  }
+
+  private toProductResponseFromLean(
+    product: Record<string, unknown>,
+    variants: ProductVariantDocument[] | Record<string, unknown>[],
+  ): Record<string, unknown> {
+    const id = (product._id as Types.ObjectId).toString();
+    const discountSource: DiscountSource = {
+      discountType: product.discountType as DiscountType | null,
+      discountValue: product.discountValue as number | null,
+    };
+    return {
+      ...product,
+      id,
+      category: this.normalizeCategory(product.category),
+      variants: variants.map((v) => {
+        const variantJson =
+          typeof (v as ProductVariantDocument).toJSON === 'function'
+            ? ((v as ProductVariantDocument).toJSON() as unknown as Record<
+                string,
+                unknown
+              >)
+            : this.leanVariantToJson(v as Record<string, unknown>);
+        return this.withEffectivePrice(variantJson, discountSource);
+      }),
+    };
+  }
+
+  private normalizeCategory(category: unknown): unknown {
+    if (!category || typeof category !== 'object') {
+      return category;
+    }
+    const doc = category as Record<string, unknown>;
+    if (doc._id && !doc.id) {
+      return {
+        ...doc,
+        id: (doc._id as Types.ObjectId).toString(),
+      };
+    }
+    return category;
+  }
+
+  private toVariantResponse(
+    variant: ProductVariantDocument,
+    product: DiscountSource,
+  ): Record<string, unknown> {
+    return this.withEffectivePrice(this.variantToJson(variant), product);
+  }
+
+  private withEffectivePrice(
+    variantJson: Record<string, unknown>,
+    product: DiscountSource,
+  ): Record<string, unknown> {
+    const price = Number(variantJson.price ?? 0);
+    const source: DiscountSource =
+      variantJson.discountType != null
+        ? {
+            discountType: variantJson.discountType as DiscountType,
+            discountValue: variantJson.discountValue as number | null,
+          }
+        : product;
+
+    const effectiveDiscount = this.resolveDiscount(source);
+    const effectivePrice = this.computeEffectivePrice(
+      price,
+      effectiveDiscount,
+    );
+
+    return {
+      ...variantJson,
+      effectiveDiscount,
+      effectivePrice,
+    };
+  }
+
+  private resolveDiscount(source: DiscountSource): {
+    discountType: DiscountType | null;
+    discountValue: number | null;
+  } {
+    if (source.discountType == null || source.discountValue == null) {
+      return { discountType: null, discountValue: null };
+    }
+    return {
+      discountType: source.discountType,
+      discountValue: source.discountValue,
+    };
+  }
+
+  private computeEffectivePrice(
+    price: number,
+    discount: {
+      discountType: DiscountType | null;
+      discountValue: number | null;
+    },
+  ): number {
+    if (
+      discount.discountType == null ||
+      discount.discountValue == null
+    ) {
+      return price;
+    }
+    if (discount.discountType === DiscountType.Amount) {
+      return Math.max(0, price - discount.discountValue);
+    }
+    const cut = Math.floor((price * discount.discountValue) / 100);
+    return Math.max(0, price - cut);
+  }
+
+  private variantToJson(
+    variant: ProductVariantDocument,
+  ): Record<string, unknown> {
+    return variant.toJSON() as unknown as Record<string, unknown>;
+  }
+
+  private leanVariantToJson(
+    variant: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const id = (variant._id as Types.ObjectId).toString();
+    let options = variant.options;
+    if (options && typeof options === 'object' && !(options instanceof Array)) {
+      if (options instanceof Map) {
+        options = Object.fromEntries(options);
+      }
+    }
+    return {
+      ...variant,
+      id,
+      options,
+    };
+  }
+
+  private async findProductOrThrow(id: string): Promise<ProductDocument> {
+    if (!isValidObjectId(id)) {
+      throw new NotFoundException(`Product ${id} not found`);
+    }
+    const product = await this.productModel
+      .findById(id)
+      .populate('category')
+      .exec();
+    if (!product) {
+      throw new NotFoundException(`Product ${id} not found`);
+    }
+    return product;
+  }
+
+  private async findVariantForProduct(
+    productId: string,
+    variantId: string,
+  ): Promise<ProductVariantDocument> {
+    if (!isValidObjectId(variantId)) {
+      throw new NotFoundException(`Variant ${variantId} not found`);
+    }
+    const variant = await this.variantModel
+      .findOne({ _id: variantId, product: productId })
+      .exec();
+    if (!variant) {
+      throw new NotFoundException(`Variant ${variantId} not found`);
+    }
+    return variant;
+  }
+
+  private async ensureCategoryExists(categoryId: string): Promise<void> {
+    if (!isValidObjectId(categoryId)) {
+      throw new BadRequestException('Invalid category id');
+    }
+    const category = await this.categoryModel.findById(categoryId).exec();
+    if (!category) {
+      throw new BadRequestException('Category not found');
+    }
+  }
+
+  private assertDiscountPair(
+    type: DiscountType | null | undefined,
+    value: number | null | undefined,
+    label: string,
+  ): void {
+    const hasType = type !== undefined && type !== null;
+    const hasValue = value !== undefined && value !== null;
+
+    if (hasType !== hasValue) {
+      throw new BadRequestException(
+        `${label} discountType and discountValue must both be set or both null`,
+      );
+    }
+    if (!hasType || !hasValue) {
+      return;
+    }
+    if (type === DiscountType.Percentage) {
+      if (value <= 0 || value > 100) {
+        throw new BadRequestException(
+          `${label} percentage discount must be between 1 and 100`,
+        );
+      }
+    }
+    if (type === DiscountType.Amount && value < 0) {
+      throw new BadRequestException(
+        `${label} amount discount must be >= 0`,
+      );
+    }
+  }
+
+  private assertVariantDiscountVsPrice(input: {
+    price: number;
+    discountType?: DiscountType | null;
+    discountValue?: number | null;
+  }): void {
+    if (
+      input.discountType === DiscountType.Amount &&
+      input.discountValue != null &&
+      input.discountValue > input.price
+    ) {
+      throw new BadRequestException(
+        'amount discount cannot exceed variant price',
+      );
+    }
+  }
+
+  private slugify(value: string): string {
+    return value
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  }
+
+  private async resolveSku(
+    productSlug: string,
+    options: Record<string, string> | Map<string, string>,
+    explicitSku?: string,
+  ): Promise<string> {
+    if (explicitSku?.trim()) {
+      return explicitSku.trim().toUpperCase();
+    }
+    const base = this.buildSkuFromOptions(productSlug, options);
+    let candidate = base;
+    let suffix = 0;
+    while (await this.variantModel.exists({ sku: candidate })) {
+      suffix += 1;
+      candidate = `${base}_${suffix}`;
+    }
+    return candidate;
+  }
+
+  private buildSkuFromOptions(
+    productSlug: string,
+    options: Record<string, string> | Map<string, string>,
+  ): string {
+    const base =
+      productSlug.replace(/-/g, '_').toUpperCase() || 'PRODUCT';
+    const entries =
+      options instanceof Map
+        ? Array.from(options.entries())
+        : Object.entries(options);
+    if (!entries.length) {
+      return `${base}_DEFAULT`;
+    }
+    entries.sort(([a], [b]) => a.localeCompare(b));
+    const parts = entries.map(([, value]) =>
+      value
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, ''),
+    );
+    return `${base}_${parts.join('_')}`;
+  }
+
+  private escapeRegex(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  private throwIfDuplicate(error: unknown): void {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as { code: number }).code === 11000
+    ) {
+      const keyPattern = (error as { keyPattern?: Record<string, number> })
+        .keyPattern;
+      if (keyPattern?.sku) {
+        throw new ConflictException('SKU already exists');
+      }
+      throw new ConflictException('Slug already exists');
+    }
+  }
+}

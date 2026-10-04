@@ -1,0 +1,69 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { HydratedDocument, Types } from 'mongoose';
+import { DiscountType } from '../enums/discount-type.enum';
+import { Product } from './product.schema';
+
+export type ProductVariantDocument = HydratedDocument<ProductVariant>;
+
+@Schema({
+  timestamps: true,
+  collection: 'product_variants',
+  toJSON: { virtuals: true },
+  toObject: { virtuals: true },
+})
+export class ProductVariant {
+  @Prop({
+    type: Types.ObjectId,
+    ref: Product.name,
+    required: true,
+    index: true,
+  })
+  product!: Types.ObjectId;
+
+  @Prop({ required: true, unique: true, trim: true, uppercase: true })
+  sku!: string;
+
+  @Prop({ trim: true })
+  barcode?: string;
+
+  @Prop({ type: Map, of: String, default: {} })
+  options!: Map<string, string> | Record<string, string>;
+
+  @Prop({ required: true, min: 0 })
+  price!: number;
+
+  @Prop({ min: 0 })
+  compareAtPrice?: number;
+
+  @Prop({ required: true, min: 0, default: 0 })
+  stock!: number;
+
+  @Prop({ min: 0, default: 5 })
+  lowStockThreshold!: number;
+
+  @Prop({ default: true })
+  isActive!: boolean;
+
+  @Prop({ type: [String], default: [] })
+  images!: string[];
+
+  @Prop({
+    type: String,
+    enum: DiscountType,
+    default: null,
+  })
+  discountType?: DiscountType | null;
+
+  @Prop({ type: Number, default: null })
+  discountValue?: number | null;
+}
+
+export const ProductVariantSchema =
+  SchemaFactory.createForClass(ProductVariant);
+
+ProductVariantSchema.index({
+  product: 1,
+  price: 1,
+  stock: 1,
+  isActive: 1,
+});

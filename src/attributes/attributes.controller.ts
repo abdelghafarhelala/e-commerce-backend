@@ -1,0 +1,63 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { ResponseMessage } from '../common/decorators/response-message.decorator';
+import { Role } from '../users/enums/role.enum';
+import { AttributesService } from './attributes.service';
+import { AttributeQueryDto } from './dto/attribute-query.dto';
+import { CreateAttributeDto } from './dto/create-attribute.dto';
+import { UpdateAttributeDto } from './dto/update-attribute.dto';
+
+@Controller('attributes')
+@UseGuards(JwtAuthGuard, RolesGuard)
+export class AttributesController {
+  constructor(private readonly attributesService: AttributesService) {}
+
+  @Post()
+  @Roles(Role.Admin)
+  @ResponseMessage('attribute created successfully')
+  create(@Body() dto: CreateAttributeDto) {
+    return this.attributesService.create(dto);
+  }
+
+  @Get()
+  @ResponseMessage('attributes retrieved successfully')
+  findAll(@Query() query: AttributeQueryDto) {
+    return this.attributesService.findAll(
+      query.page,
+      query.limit,
+      query.search,
+    );
+  }
+
+  @Get(':id')
+  @ResponseMessage('attribute retrieved successfully')
+  findOne(@Param('id') id: string) {
+    return this.attributesService.findOne(id);
+  }
+
+  @Patch(':id')
+  @Roles(Role.Admin)
+  @ResponseMessage('attribute updated successfully')
+  update(@Param('id') id: string, @Body() dto: UpdateAttributeDto) {
+    return this.attributesService.update(id, dto);
+  }
+
+  @Delete(':id')
+  @Roles(Role.Admin)
+  @ResponseMessage('attribute deleted successfully')
+  remove(@Param('id') id: string) {
+    return this.attributesService.remove(id);
+  }
+}

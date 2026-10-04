@@ -1,0 +1,33 @@
+# Nest e-commerce — docs index
+
+**Instruction for AI agents:** Read every file in this `docs/` folder before exploring or changing code. Prefer these docs over grepping the whole repo unless you need exact current line content.
+
+## Stack
+
+- NestJS 11 + Mongoose 9 + MongoDB
+- JWT auth (`@nestjs/jwt`, Passport JWT)
+- bcrypt for passwords and refresh-token hashes
+- `class-validator` / `class-transformer` with global `ValidationPipe`
+- Port: `3001` (see `.env` `PORT`)
+- Base URL for local clients: `http://localhost:3001`
+- CORS enabled for Flutter web
+
+## Feature docs
+
+| File | Topic |
+|------|--------|
+| [00-overview.md](./00-overview.md) | App bootstrap, modules, env, response envelope |
+| [01-users.md](./01-users.md) | User schema, CRUD, password hashing, admin-only routes |
+| [02-auth.md](./02-auth.md) | Register, login, refresh, JWT payload, guards/roles |
+| [03-categories.md](./03-categories.md) | Categories/subcategories via `parent`, tree API |
+| [04-common.md](./04-common.md) | Response interceptor, exception filter, ValidationPipe |
+| [05-products.md](./05-products.md) | Products, variants, discounts, inventory ledger, filters |
+| [06-attributes.md](./06-attributes.md) | Site-wide attribute definitions (Color, Size, …) |
+
+## Related frontend
+
+Flutter admin dashboard lives in a separate repo:
+
+`/Users/macber/projects/free/e_commerce`
+
+See that project’s `docs/` folder for UI/DI/router details.

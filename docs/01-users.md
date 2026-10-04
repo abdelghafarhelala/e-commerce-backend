@@ -1,0 +1,93 @@
+# Users feature (Nest)
+
+## Location
+
+```
+src/users/
+  schemas/user.schema.ts
+  dto/create-user.dto.ts, update-user.dto.ts, pagination-query.dto.ts
+  enums/role.enum.ts, gender.enum.ts
+  users.controller.ts
+  users.service.ts
+  users.module.ts
+```
+
+## Schema fields
+
+| Field | Notes |
+|-------|--------|
+| `email` | required, unique, lowercase, trim |
+| `phone` | required, trim |
+| `name` | required, trim |
+| `role` | enum `admin` \| `user`, default `user` |
+| `gender` | enum `male` \| `female`, required |
+| `password` | required, `select: false`, bcrypt-hashed in hooks |
+| `refreshTokenHash` | optional, `select: false`, bcrypt hash of current refresh JWT |
+| timestamps | `createdAt`, `updatedAt` |
+
+Password and `refreshTokenHash` are stripped in `toJSON` / `toObject` via `hidePassword` transform.
+
+### Password hashing
+
+- `pre('save')`: hashes when `password` is modified
+- `pre('findOneAndUpdate')`: hashes if update payload contains `password` (supports plain or `$set`)
+- Salt rounds: `10`
+
+## Auth on routes
+
+Controller class level:
+
+```ts
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(Role.Admin)
+```
+
+**All user CRUD requires a valid JWT and `role: admin`.**  
+Public user creation for signup goes through `POST /auth/register`, not `/users`.
+
+## Routes
+
+Base path: `/users`
+
+| Method | Path | Auth | Body / query |
+|--------|------|------|----------------|
+| POST | `/users` | admin | CreateUserDto |
+| GET | `/users` | admin | `?page=&limit=` (defaults 1, 10) |
+| GET | `/users/:id` | admin | — |
+| PATCH | `/users/:id` | admin | UpdateUserDto (partial) |
+| DELETE | `/users/:id` | admin | — |
+
+### CreateUserDto
+
+- `email` (`IsEmail`)
+- `phone`, `name` (non-empty strings)
+- `role` optional enum
+- `gender` required enum
+- `password` string, `@MinLength(4)` (or current min in DTO)
+
+### List response shape (after interceptor)
+
+```json
+{
+  "statusCode": 200,
+  "message": "users retrieved successfully",
+  "data": [ /* users without password */ ],
+  "page": 1,
+  "hasData": true,
+  "totalPages": 3
+}
+```
+
+## Service helpers used by Auth
+
+Exported via `UsersModule.exports: [UsersService]`:
+
+- `findByEmail(email)` — `.select('+password')` for login compare
+- `findByIdWithRefreshToken(id)` — `.select('+refreshTokenHash')`
+- `setRefreshTokenHash(userId, hash | null)`
+
+## Errors
+
+- Missing id → `404` `User {id} not found`
+- Duplicate email → `409` `Email already exists`
+- Non-admin / missing token → `401` / `403` via guards

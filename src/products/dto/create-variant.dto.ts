@@ -1,0 +1,74 @@
+import { Type } from 'class-transformer';
+import {
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsInt,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUrl,
+  Min,
+  MinLength,
+  ValidateIf,
+} from 'class-validator';
+import { DiscountType } from '../enums/discount-type.enum';
+
+export class CreateVariantDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  sku?: string;
+
+  @IsOptional()
+  @IsString()
+  barcode?: string;
+
+  @IsOptional()
+  @IsObject()
+  options?: Record<string, string>;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  price!: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  compareAtPrice?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  stock?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  lowStockThreshold?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @IsUrl({ require_tld: false }, { each: true })
+  images?: string[];
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsEnum(DiscountType)
+  discountType?: DiscountType | null;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  discountValue?: number | null;
+}

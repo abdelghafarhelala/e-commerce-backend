@@ -1,0 +1,73 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { ResponseMessage } from '../common/decorators/response-message.decorator';
+import { Role } from '../users/enums/role.enum';
+import { CategoriesService } from './categories.service';
+import { CategoryQueryDto } from './dto/category-query.dto';
+import { CreateCategoryDto } from './dto/create-category.dto';
+import { UpdateCategoryDto } from './dto/update-category.dto';
+
+@Controller('categories')
+@UseGuards(JwtAuthGuard, RolesGuard)
+export class CategoriesController {
+  constructor(private readonly categoriesService: CategoriesService) {}
+
+  @Post()
+  @Roles(Role.Admin)
+  @ResponseMessage('category created successfully')
+  create(@Body() createCategoryDto: CreateCategoryDto) {
+    return this.categoriesService.create(createCategoryDto);
+  }
+
+  @Get()
+  @ResponseMessage('categories retrieved successfully')
+  findAll(@Query() query: CategoryQueryDto) {
+    return this.categoriesService.findAll(
+      query.page,
+      query.limit,
+      query.parentId,
+      query.all,
+    );
+  }
+
+  @Get('tree')
+  @ResponseMessage('categories tree retrieved successfully')
+  findTree() {
+    return this.categoriesService.findTree();
+  }
+
+  @Get(':id')
+  @ResponseMessage('category retrieved successfully')
+  findOne(@Param('id') id: string) {
+    return this.categoriesService.findOne(id);
+  }
+
+  @Patch(':id')
+  @Roles(Role.Admin)
+  @ResponseMessage('category updated successfully')
+  update(
+    @Param('id') id: string,
+    @Body() updateCategoryDto: UpdateCategoryDto,
+  ) {
+    return this.categoriesService.update(id, updateCategoryDto);
+  }
+
+  @Delete(':id')
+  @Roles(Role.Admin)
+  @ResponseMessage('category deleted successfully')
+  remove(@Param('id') id: string) {
+    return this.categoriesService.remove(id);
+  }
+}
