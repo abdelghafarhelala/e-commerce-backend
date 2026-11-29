@@ -22,10 +22,6 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const config = app.get(ConfigService);
 
-  app.enableCors({
-    origin: true,
-    credentials: true,
-  });
   configureApp(app);
 
   // API docs are useful for attackers too: never expose them in production.

@@ -18,6 +18,10 @@ export const envValidationSchema = Joi.object({
     .uri({ scheme: ['redis', 'rediss'] })
     .required(),
 
+  // Comma-separated browser origins allowed to call the API with credentials.
+  // Outside production, any http://localhost:<port> is also allowed.
+  CORS_ORIGINS: Joi.string().required(),
+
   JWT_ACCESS_SECRET: Joi.string().min(32).required(),
   JWT_ACCESS_EXPIRES: Joi.string().required(),
   JWT_REFRESH_SECRET: Joi.string().min(32).required(),
