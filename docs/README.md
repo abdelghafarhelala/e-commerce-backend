@@ -24,6 +24,13 @@
 | [05-products.md](./05-products.md) | Products, variants, discounts, inventory ledger, filters |
 | [06-attributes.md](./06-attributes.md) | Site-wide attribute definitions (Color, Size, …) |
 
+## Learning roadmap
+
+| File | Topic |
+|------|--------|
+| [ROADMAP.md](./ROADMAP.md) | Full backend learning plan (Phases 0–12) |
+| [phase-0-dev-environment.md](./phase-0-dev-environment.md) | Phase 0: Docker (Mongo replica set + Redis), env validation, Swagger, seed |
+
 ## Related frontend
 
 Flutter admin dashboard lives in a separate repo:
