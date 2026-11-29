@@ -32,6 +32,9 @@ Every product always has **≥1** variant. Creating a product with no `variants`
 
 Money is always **integer cents** (e.g. `19999` = $199.99).
 
+- Enforced in **two layers**: DTOs (`@IsInt()`) and the **schema** (`integerMinorUnits` validator on `price`, `compareAtPrice`, `discountValue`), so seed scripts and direct DB writes can't store decimals either.
+- **Rounding rule:** a percentage discount is `floor(price * value / 100)`, so the customer pays any leftover fraction of a minor unit. Clients format for display only (`15050` → `150.50`).
+
 ## Product fields
 
 | Field | Notes |
@@ -206,3 +209,9 @@ Default SKU (no variants array):
 ## Images note
 
 `coverImage` and `images` are URL strings only. Multipart upload is not implemented.
+
+## Consistency guarantees (Phase 1)
+
+- **Stock changes are atomic:** `adjustInventory` uses one conditional `findOneAndUpdate` with `$inc` (stock check in the filter). No read-modify-write, so no overselling under concurrent requests.
+- **Multi-document writes are transactions:** `create` (product + variants + initial movements), `addVariant`, `adjustInventory` (stock + movement) and `remove` run in `connection.transaction()`. Every query inside gets `{ session }`.
+- **Ledger invariant:** for every variant, `stock` = sum of its inventory movements' `quantity`.

@@ -464,17 +464,50 @@ The same two tools from Steps 3 and 4, in a completely different feature. That's
 
 ---
 
+## What actually happened when we built it (real problems)
+
+Each bug was reproduced by a failing test before it was fixed. The real numbers:
+
+| Bug | Test result on the OLD code |
+|---|---|
+| 1.6 | `role: "admin"` sent → account created as **admin** |
+| 1.5 | Old build answered `Access-Control-Allow-Origin: https://evil.example` |
+| 1.1 | 20 parallel `-1` on stock 10 → **20 succeeded**, final stock **7**, ledger said **−10** |
+| 1.2 | Duplicate 2nd SKU → **orphan product**; failed movement → stock **10 → 7** with no history; failed delete → variants gone, product still there |
+| 1.3 | DB accepted `price: 150.5` and `discountValue: 9.99` written directly |
+| 1.4 | Two devices: the first device's refresh → **401** |
+
+And the surprises along the way:
+
+1. **Jest couldn't load `@nestjs/mongoose`** (`Must use import to load ES Module`). The `@nestjs/*` v12 packages are **ESM-only**. The app runs because Node 26 can `require()` ESM, but Jest has its own module loader. → Run Jest with `NODE_OPTIONS=--experimental-vm-modules` (now in the `test` and `test:e2e` scripts).
+2. **The biggest bug wasn't on the list: every reference field was `Mixed`.** Session queries by user id returned nothing, which led to this finding: `@nestjs/mongoose` v12 only recognizes **`mongoose.Schema.Types.ObjectId`**. With `type: Types.ObjectId` (the BSON class, which all schemas used), its `isMongooseSchemaType()` check fails. It then treats the class as a **nested sub-schema with no props**, i.e. `{}` → `Mixed`. Consequences since day one:
+   - ids sent as strings were **stored as strings** (old database: all 5 `products.category` and 2 `categories.parent`)
+   - queries by string id **silently matched nothing**, so `DELETE /products/:id/variants/:variantId` **always** answered "Cannot delete the last variant"
+   → All schemas now use `MongooseSchema.Types.ObjectId`; a regression test checks every ref path is `ObjectId`; and `npm run migrate:string-refs` converts existing string ids (idempotent: safe to run twice).
+   *Lessons: (a) a "no results" bug can be a **type** bug; (b) check the real BSON types in the database, not what `JSON.stringify` shows you (strings and ObjectIds look identical in JSON); (c) after a major version upgrade, old patterns can **silently** change meaning.*
+3. **The percentage check already existed.** The test for "discount > 100%" passed on the old code. It stays as a regression test, and the guide was corrected. *Read the code before assuming a bug.*
+4. **Kept `/auth/refresh` returning 201.** 200 would be more conventional, but changing a status code can break a client for no real benefit. *Don't change API contracts by accident.*
+5. **Transactions + concurrency = write conflicts.** With Step 4, the 20 parallel stock updates hit `WriteConflict` inside transactions. `connection.transaction()` retries them automatically, so the race test still gives exactly 10 successes.
+6. **Prettier reformatted unrelated files.** Running `prettier --write src` touched files this work didn't change. They were reverted so the PR shows only real changes. *Format only the files you changed.*
+7. **The lint check found pre-existing errors on `master`** (21 in `src`). This branch has fewer (10), and none new in `src`. The e2e tests got an ESLint override for `no-unsafe-*` because supertest's `res.body` is `any`.
+
+**Still to do by hand:**
+- The old Homebrew database (`e-commerceApp`) has **5 admin accounts**. Confirm they're all yours.
+- If you ever use that old data again, run `MONGO_URI=<old uri> npm run migrate:string-refs` first.
+- Tell the Flutter developer about: the CORS allowlist, storing the **new** refresh token after every refresh, the new logout endpoints, and prices in piasters.
+
 ## Done checklist
 
-- [ ] `npm run test:e2e` runs against `ecommerce_test` and never touches dev data
-- [ ] **1.6** Test: register with `role: "admin"` gives `user`. Checked the DB for unexpected admins
-- [ ] **1.5** Test: an unknown origin gets no `Access-Control-Allow-Origin`; an allowed origin does. Flutter developer informed
-- [ ] **1.1** Race test: 20 parallel `-1` on stock 10 gives exactly 10 successes, stock 0, 10 movements
-- [ ] **1.2** Test: product create with a duplicate 2nd SKU leaves **no** product. Test: failed movement leaves stock unchanged
-- [ ] **1.3** Schema rejects non-integer prices; seed uses piasters; the bad-data query returns 0; percentage 1–100 has a test
-- [ ] **1.4** Two devices work at the same time; logout works; reusing an old refresh token revokes the family; parallel refresh with one token gives only one success
-- [ ] One PR per step, each with its tests, merged into `master`
-- [ ] `docs/` updated (02-auth, 05-products, 00-overview env table)
+- [x] `npm run test:e2e` runs against `ecommerce_test` and never touches dev data
+- [x] **1.6** Test: register with `role: "admin"` gives `user`. Checked the DBs for admins (old db: 5 to confirm by hand)
+- [x] **1.5** Test: an unknown origin gets no `Access-Control-Allow-Origin`; an allowed origin does
+- [ ] Flutter developer informed (CORS allowlist, refresh-token rotation, logout endpoints, prices in piasters)
+- [x] **1.1** Race test: 20 parallel `-1` on stock 10 gives exactly 10 successes, stock 0, 10 movements
+- [x] **1.2** Test: product create with a duplicate 2nd SKU leaves **no** product. Test: failed movement leaves stock unchanged
+- [x] **1.3** Schema rejects non-integer prices; seed uses piasters; the bad-data query returns 0; percentage 1–100 has a test
+- [x] **1.4** Two devices work at the same time; logout works; reusing an old refresh token revokes the family; parallel refresh with one token gives only one success
+- [ ] One PR (one commit per step, since the steps build on each other), merged into `master`
+- [x] `docs/` updated (02-auth, 05-products, 00-overview env table)
 
 ## Concepts you should be able to explain after this phase
 
