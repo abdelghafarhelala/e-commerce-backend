@@ -1,8 +1,9 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
+import { configureApp } from './app.setup';
 
 function setupSwagger(app: INestApplication) {
   const config = new DocumentBuilder()
@@ -25,15 +26,7 @@ async function bootstrap() {
     origin: true,
     credentials: true,
   });
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true,
-      transformOptions: {
-        exposeDefaultValues: true,
-      },
-    }),
-  );
+  configureApp(app);
 
   // API docs are useful for attackers too: never expose them in production.
   if (config.get<string>('NODE_ENV') !== 'production') {

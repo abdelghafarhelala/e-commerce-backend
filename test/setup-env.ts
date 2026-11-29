@@ -1,0 +1,6 @@
+// Runs before every e2e test file (jest "setupFiles").
+// Real environment variables win over .env (dotenv never overrides them),
+// so tests always use the separate `ecommerce_test` database.
+process.env.NODE_ENV = 'test';
+process.env.MONGO_URI =
+  'mongodb://localhost:27018/ecommerce_test?replicaSet=rs0';
