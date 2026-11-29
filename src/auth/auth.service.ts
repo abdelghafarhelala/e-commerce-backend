@@ -2,10 +2,11 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import bcrypt from 'bcrypt';
-import { CreateUserDto } from '../users/dto/create-user.dto';
+import { Role } from '../users/enums/role.enum';
 import { UserDocument } from '../users/schemas/user.schema';
 import { UsersService } from '../users/users.service';
 import { LoginDto } from './dto/login.dto';
+import { RegisterDto } from './dto/register.dto';
 
 const SALT_ROUNDS = 10;
 
@@ -23,10 +24,13 @@ export class AuthService {
     this.refreshExpires = configService.getOrThrow('JWT_REFRESH_EXPIRES');
   }
 
-  async register(createUserDto: CreateUserDto) {
-    const user = (await this.usersService.create(
-      createUserDto,
-    )) as UserDocument;
+  async register(registerDto: RegisterDto) {
+    // Defense in depth: even if RegisterDto changes one day, public sign-up
+    // can only ever create a normal user.
+    const user = (await this.usersService.create({
+      ...registerDto,
+      role: Role.User,
+    })) as UserDocument;
     return this.withUser(user);
   }
 
