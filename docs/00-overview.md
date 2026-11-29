@@ -6,7 +6,7 @@ Backend API for an e-commerce system. Admin dashboard (Flutter) and a future sho
 
 ## Entry and config
 
-- [`src/main.ts`](../src/main.ts): creates the Nest app, enables CORS (`origin: true`, `credentials: true`), registers global `ValidationPipe` with `whitelist: true`, `transform: true`, `exposeDefaultValues: true`, sets up Swagger at `/docs` when `NODE_ENV !== production`, listens on `PORT` read from `ConfigService` (default `3001`).
+- [`src/main.ts`](../src/main.ts): creates the Nest app, calls `configureApp()` from [`src/app.setup.ts`](../src/app.setup.ts) (CORS allowlist from `CORS_ORIGINS` + global `ValidationPipe` with `whitelist: true`, `transform: true`, `exposeDefaultValues: true`; e2e tests call the same function), sets up Swagger at `/docs` when `NODE_ENV !== production`, listens on `PORT` read from `ConfigService` (default `3001`).
 - [`src/app.module.ts`](../src/app.module.ts): loads `ConfigModule` globally, validates env with Joi, connects Mongo via `MongooseModule.forRootAsync` reading `MONGO_URI`, imports `UsersModule`, `AuthModule`, `CategoriesModule`, `ProductsModule`, `AttributesModule`, registers global `ResponseInterceptor` and `AllExceptionsFilter`.
 
 ## Environment (`.env`)
@@ -22,10 +22,14 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_PRODUCTS` | Used by `npm run seed` only |
 | `JWT_ACCESS_SECRET` | Signs/verifies access tokens |
 | `JWT_ACCESS_EXPIRES` | Access token TTL (e.g. `90m`) |
-| `JWT_REFRESH_SECRET` | Signs/verifies refresh tokens |
-| `JWT_REFRESH_EXPIRES` | Refresh token TTL (e.g. `30d`) |
+| `REFRESH_TOKEN_TTL_DAYS` | Session / refresh token lifetime in days (default `30`). Refresh tokens are opaque strings in the `sessions` collection, not JWTs |
+| `CORS_ORIGINS` | Comma-separated browser origins allowed with credentials. Outside production any `http://localhost:<port>` is also allowed |
 
 ## Local infrastructure and tooling
+
+- **Tests:** `npm run test:e2e` runs e2e tests ([`test/`](../test)) against the Docker Mongo, database `ecommerce_test` (set in `test/setup-env.ts`; the helper refuses any db not ending in `_test`). Jest runs with `--experimental-vm-modules` because `@nestjs/*` v12 packages are ESM-only.
+- **Schemas:** reference fields must use `MongooseSchema.Types.ObjectId` (`import { Schema as MongooseSchema } from 'mongoose'`). `Types.ObjectId` silently becomes `Mixed` with `@nestjs/mongoose` v12. Money fields use the `integerMinorUnits` validator ([`src/common/validators/money.ts`](../src/common/validators/money.ts)).
+- **Migrations:** [`src/database/migrations/`](../src/database/migrations), run via npm scripts (e.g. `npm run migrate:string-refs`).
 
 - [`docker-compose.yml`](../docker-compose.yml): `mongo` (8.0, single-member replica set `rs0`, port **27018**) and `redis` (7, port 6379), both with healthchecks.
 - Swagger UI at `/docs` (set up in `main.ts`; the `@nestjs/swagger` CLI plugin in `nest-cli.json` reads DTOs + class-validator decorators automatically). Controllers carry `@ApiTags`, and guarded ones carry `@ApiBearerAuth`.

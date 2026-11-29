@@ -8,6 +8,15 @@ export interface AccessTokenPayload {
   sub: string;
   email: string;
   role: Role;
+  /** Session (device) id, used by logout. */
+  sid: string;
+}
+
+export interface AuthenticatedUser {
+  userId: string;
+  email: string;
+  role: Role;
+  sessionId: string;
 }
 
 @Injectable()
@@ -20,11 +29,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  validate(payload: AccessTokenPayload) {
+  validate(payload: AccessTokenPayload): AuthenticatedUser {
     return {
       userId: payload.sub,
       email: payload.email,
       role: payload.role,
+      sessionId: payload.sid,
     };
   }
 }

@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { Category } from '../../categories/schemas/category.schema';
+import { integerMinorUnits } from '../../common/validators/money';
 import { DiscountType } from '../enums/discount-type.enum';
 import { ProductStatus } from '../enums/product-status.enum';
 
@@ -34,7 +35,7 @@ export class Product {
   images!: string[];
 
   @Prop({
-    type: Types.ObjectId,
+    type: MongooseSchema.Types.ObjectId,
     ref: Category.name,
     required: true,
     index: true,
@@ -59,7 +60,8 @@ export class Product {
   })
   discountType?: DiscountType | null;
 
-  @Prop({ type: Number, default: null })
+  /** Percentage (1-100) or amount in minor units. */
+  @Prop({ type: Number, default: null, validate: integerMinorUnits })
   discountValue?: number | null;
 }
 

@@ -7,73 +7,85 @@ src/auth/
   auth.controller.ts
   auth.service.ts
   auth.module.ts
-  dto/login.dto.ts, refresh-token.dto.ts
+  dto/login.dto.ts, register.dto.ts, refresh-token.dto.ts
+  schemas/session.schema.ts
   strategies/jwt.strategy.ts
   guards/jwt-auth.guard.ts, roles.guard.ts
   decorators/roles.decorator.ts
 ```
 
-## Routes (public — no JWT)
+## Routes
 
 Base path: `/auth`
 
-| Method | Path | Status | Body | Response `data` |
-|--------|------|--------|------|-----------------|
-| POST | `/auth/register` | 201 | same as CreateUserDto | `{ accessToken, refreshToken, user }` |
-| POST | `/auth/login` | 200 (`@HttpCode(OK)`) | `{ email, password }` | `{ accessToken, refreshToken, user }` |
-| POST | `/auth/refresh` | 201 | `{ refreshToken }` | `{ accessToken, refreshToken }` only |
+| Method | Path | Auth | Status | Body | Response `data` |
+|--------|------|------|--------|------|-----------------|
+| POST | `/auth/register` | public | 201 | `RegisterDto` (CreateUserDto **without `role`**) | `{ accessToken, refreshToken, user }` |
+| POST | `/auth/login` | public | 200 | `{ email, password }` | `{ accessToken, refreshToken, user }` |
+| POST | `/auth/refresh` | public | 201 | `{ refreshToken }` | `{ accessToken, refreshToken }` (**new** refresh token) |
+| POST | `/auth/logout` | JWT | 200 | — | `null` (revokes this device's session) |
+| POST | `/auth/logout-all` | JWT | 200 | — | `null` (revokes every session of the user) |
+| GET | `/auth/sessions` | JWT | 200 | — | active sessions: `{ id, userAgent, ip, createdAt, expiresAt, current }[]` |
 
-Password hashing on register uses the User schema `pre('save')` hook via `UsersService.create`.
+## Register / login rules
 
-## Login / register rules
+- **Public register always creates `role: user`.** `RegisterDto` has no `role` field (stripped by `whitelist: true`), and `AuthService.register` forces `Role.User` (defense in depth). Admins are created via `POST /users` (admin-only).
+- Wrong email or password → same `401` message: `Invalid email or password` (no leak of which one failed)
+- Password hashing uses the User schema `pre('save')` hook via `UsersService.create`
 
-- Wrong email or password → same `401` message: `Invalid email or password` (no leak which failed)
-- Login uses `bcrypt.compare` against stored hash
-- Tokens issued after successful register/login; refresh token bcrypt-hashed into `user.refreshTokenHash`
-- One active refresh token per user (new login/refresh replaces the hash)
+## Sessions (one per device)
 
-## JWT design
+Collection `sessions` ([schema](../src/auth/schemas/session.schema.ts)):
 
-### Access token
-
-- Secret: `JWT_ACCESS_SECRET`
-- Expiry: `JWT_ACCESS_EXPIRES`
-- Payload: `{ sub: userId, email, role }`
-- Sent by clients as `Authorization: Bearer …`
-- Verified by `JwtStrategy` (`ExtractJwt.fromAuthHeaderAsBearerToken`)
+| Field | Meaning |
+|---|---|
+| `user` | ObjectId of the user |
+| `tokenHash` | SHA-256 of the refresh token (`select: false`, never returned) |
+| `familyId` | Shared by all rotations of one login |
+| `userAgent`, `ip` | From the login request, shown in `GET /auth/sessions` |
+| `revokedAt` | `null` while active |
+| `expiresAt` | TTL index: MongoDB deletes the row after this date |
 
 ### Refresh token
 
-- Secret: `JWT_REFRESH_SECRET` (different from access)
-- Expiry: `JWT_REFRESH_EXPIRES`
-- Payload: `{ sub: userId }`
-- Verified in `AuthService.refresh`; must also match stored `refreshTokenHash`
+- An **opaque random string** (32 random bytes, base64url), **not a JWT**. Lifetime: `REFRESH_TOKEN_TTL_DAYS` (default 30).
+- Stored only as a SHA-256 hash. A fast hash is fine because the token is random (unguessable), and it lets us look the session up by hash.
+- **Rotation:** every `/auth/refresh` revokes the presented session and creates a new one in the same family, in one transaction. The "use once" revoke is a single atomic `findOneAndUpdate`, so parallel refreshes with the same token give exactly one success.
+- **Reuse detection:** if an already-revoked token is presented again, the whole family is revoked (someone replayed a stolen or old token), and the device must log in again.
+
+### ⚠️ Client contract (Flutter)
+
+- After **every** refresh, store the **new** `refreshToken`. The old one stops working immediately.
+- Don't fire several refreshes in parallel with the same token: only one wins, and the rest look like token reuse, which logs the device out. Queue requests behind a single in-flight refresh.
+
+## JWT design (access token)
+
+- Secret: `JWT_ACCESS_SECRET`; expiry: `JWT_ACCESS_EXPIRES`
+- Payload: `{ sub: userId, email, role, sid: sessionId }`
+- Sent as `Authorization: Bearer …`, verified by `JwtStrategy`
+- Stateless: after logout the access token still works **until it expires**. Keep `JWT_ACCESS_EXPIRES` short (e.g. `15m`).
 
 ## Guards and roles (for other modules)
 
 ### JwtAuthGuard
 
-`AuthGuard('jwt')` — requires valid access token. Puts on `request.user`:
+`AuthGuard('jwt')`: requires a valid access token. Puts on `request.user`:
 
 ```ts
-{ userId, email, role }
+{ userId, email, role, sessionId }   // type AuthenticatedUser
 ```
 
 ### Roles decorator + RolesGuard
 
 - `@Roles(Role.Admin)` stores metadata key `roles`
 - `RolesGuard`: if no roles metadata → allow (JWT alone is enough)
-- If roles required and `request.user.role` not included → `403` `Admin access required`
+- If roles are required and `request.user.role` is not included → `403` `Admin access required`
 
 ### Typical patterns
 
 1. **Admin only (users CRUD):** class `@UseGuards(JwtAuthGuard, RolesGuard)` + `@Roles(Role.Admin)`
 2. **Any authenticated user (category reads):** class `@UseGuards(JwtAuthGuard, RolesGuard)`, method without `@Roles`
 3. **Admin writes on same controller:** method-level `@Roles(Role.Admin)` on POST/PATCH/DELETE
-
-## JwtModule
-
-Registered with access secret/expiry. Refresh signing uses explicit `secret` / `expiresIn` in `signAsync` options.
 
 ## Circular DI
 

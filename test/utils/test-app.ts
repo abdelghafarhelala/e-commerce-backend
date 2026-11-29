@@ -1,0 +1,77 @@
+import { INestApplication } from '@nestjs/common';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+import { Connection, Model } from 'mongoose';
+import request from 'supertest';
+import { App } from 'supertest/types';
+import { AppModule } from '../../src/app.module';
+import { configureApp } from '../../src/app.setup';
+import { Gender } from '../../src/users/enums/gender.enum';
+import { Role } from '../../src/users/enums/role.enum';
+
+export const ADMIN = { email: 'admin@test.com', password: 'Admin12345' };
+
+export interface TestContext {
+  app: INestApplication<App>;
+  http: () => ReturnType<typeof request>;
+  getModel: <T>(name: string) => Model<T>;
+  resetDb: () => Promise<void>;
+  loginAsAdmin: () => Promise<string>;
+  createCategory: (token: string, name?: string) => Promise<string>;
+  close: () => Promise<void>;
+}
+
+/** Builds the real app (same configureApp as main.ts) against ecommerce_test. */
+export async function createTestApp(): Promise<TestContext> {
+  const moduleRef = await Test.createTestingModule({
+    imports: [AppModule],
+  }).compile();
+
+  const app = moduleRef.createNestApplication<INestApplication<App>>();
+  configureApp(app);
+  await app.init();
+
+  const connection = app.get<Connection>(getConnectionToken());
+  if (!connection.name.endsWith('_test')) {
+    // Never let a test wipe a real database.
+    throw new Error(`Refusing to run tests against "${connection.name}"`);
+  }
+
+  const http = () => request(app.getHttpServer());
+  const getModel = <T>(name: string) => app.get<Model<T>>(getModelToken(name));
+
+  return {
+    app,
+    http,
+    getModel,
+    resetDb: async () => {
+      await Promise.all(
+        Object.values(connection.collections).map((c) => c.deleteMany({})),
+      );
+    },
+    loginAsAdmin: async () => {
+      const users = getModel<Record<string, unknown>>('User');
+      if (!(await users.exists({ email: ADMIN.email }))) {
+        // create() (not insertMany) so the password hook hashes it.
+        await users.create({
+          ...ADMIN,
+          name: 'Admin',
+          phone: '+201000000000',
+          gender: Gender.Male,
+          role: Role.Admin,
+        });
+      }
+      const res = await http().post('/auth/login').send(ADMIN).expect(200);
+      return res.body.data.accessToken as string;
+    },
+    createCategory: async (token, name = 'Test Category') => {
+      const res = await http()
+        .post('/categories')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ name })
+        .expect(201);
+      return res.body.data.id as string;
+    },
+    close: () => app.close(),
+  };
+}

@@ -1,10 +1,28 @@
-import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
-import { CreateUserDto } from '../users/dto/create-user.dto';
-import { AuthService } from './auth.service';
+import { AuthService, type ClientInfo } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
+import { RegisterDto } from './dto/register.dto';
+import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import type { AuthenticatedUser } from './strategies/jwt.strategy';
+
+type AuthRequest = Request & { user: AuthenticatedUser };
+
+function clientInfo(req: Request): ClientInfo {
+  return { userAgent: req.headers['user-agent'], ip: req.ip };
+}
 
 @ApiTags('auth')
 @Controller('auth')
@@ -13,20 +31,54 @@ export class AuthController {
 
   @Post('register')
   @ResponseMessage('register successfully')
-  register(@Body() createUserDto: CreateUserDto) {
-    return this.authService.register(createUserDto);
+  register(@Body() registerDto: RegisterDto, @Req() req: Request) {
+    return this.authService.register(registerDto, clientInfo(req));
   }
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage('login successfully')
-  login(@Body() loginDto: LoginDto) {
-    return this.authService.login(loginDto);
+  login(@Body() loginDto: LoginDto, @Req() req: Request) {
+    return this.authService.login(loginDto, clientInfo(req));
   }
 
+  /** Rotates: returns a NEW refresh token; the one sent is now revoked. */
   @Post('refresh')
   @ResponseMessage('token refreshed successfully')
-  refresh(@Body() refreshTokenDto: RefreshTokenDto) {
-    return this.authService.refresh(refreshTokenDto.refreshToken);
+  refresh(@Body() refreshTokenDto: RefreshTokenDto, @Req() req: Request) {
+    return this.authService.refresh(
+      refreshTokenDto.refreshToken,
+      clientInfo(req),
+    );
+  }
+
+  /** Logs out this device only. */
+  @Post('logout')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ResponseMessage('logged out successfully')
+  async logout(@Req() req: AuthRequest) {
+    await this.authService.logout(req.user.sessionId, req.user.userId);
+    return null;
+  }
+
+  /** Logs out every device of this user. */
+  @Post('logout-all')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ResponseMessage('logged out from all devices')
+  async logoutAll(@Req() req: AuthRequest) {
+    await this.authService.logoutAll(req.user.userId);
+    return null;
+  }
+
+  /** Active devices of the current user. */
+  @Get('sessions')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  sessions(@Req() req: AuthRequest) {
+    return this.authService.listSessions(req.user.userId, req.user.sessionId);
   }
 }

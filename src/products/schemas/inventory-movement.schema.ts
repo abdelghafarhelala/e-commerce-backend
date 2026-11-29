@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { User } from '../../users/schemas/user.schema';
 import { InventoryMovementType } from '../enums/inventory-movement-type.enum';
 import { ProductVariant } from './product-variant.schema';
@@ -14,7 +14,7 @@ export type InventoryMovementDocument = HydratedDocument<InventoryMovement>;
 })
 export class InventoryMovement {
   @Prop({
-    type: Types.ObjectId,
+    type: MongooseSchema.Types.ObjectId,
     ref: ProductVariant.name,
     required: true,
     index: true,
@@ -44,7 +44,7 @@ export class InventoryMovement {
   refId?: string;
 
   @Prop({
-    type: Types.ObjectId,
+    type: MongooseSchema.Types.ObjectId,
     ref: User.name,
   })
   createdBy?: Types.ObjectId;
