@@ -21,7 +21,8 @@
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "db:reset": "docker compose down -v && docker compose up -d --wait",
-    "seed": "ts-node -r tsconfig-paths/register src/database/seed.ts"
+    "seed": "ts-node -r tsconfig-paths/register src/database/seed.ts",
+    "migrate:string-refs": "ts-node -r tsconfig-paths/register src/database/migrations/2026-11-29-string-refs-to-objectid.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",

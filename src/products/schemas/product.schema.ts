@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { Category } from '../../categories/schemas/category.schema';
 import { integerMinorUnits } from '../../common/validators/money';
 import { DiscountType } from '../enums/discount-type.enum';
@@ -35,7 +35,7 @@ export class Product {
   images!: string[];
 
   @Prop({
-    type: Types.ObjectId,
+    type: MongooseSchema.Types.ObjectId,
     ref: Category.name,
     required: true,
     index: true,
