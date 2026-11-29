@@ -6,19 +6,30 @@ Backend API for an e-commerce system. Admin dashboard (Flutter) and a future sho
 
 ## Entry and config
 
-- [`src/main.ts`](../src/main.ts): creates the Nest app, enables CORS (`origin: true`, `credentials: true`), registers global `ValidationPipe` with `whitelist: true`, `transform: true`, `exposeDefaultValues: true`, listens on `process.env.PORT ?? 3000` (local `.env` sets `PORT=3001`).
-- [`src/app.module.ts`](../src/app.module.ts): loads `ConfigModule` globally, connects Mongo via `MongooseModule.forRootAsync` reading `MONGO_URI`, imports `UsersModule`, `AuthModule`, `CategoriesModule`, `ProductsModule`, `AttributesModule`, registers global `ResponseInterceptor` and `AllExceptionsFilter`.
+- [`src/main.ts`](../src/main.ts): creates the Nest app, enables CORS (`origin: true`, `credentials: true`), registers global `ValidationPipe` with `whitelist: true`, `transform: true`, `exposeDefaultValues: true`, sets up Swagger at `/docs` when `NODE_ENV !== production`, listens on `PORT` read from `ConfigService` (default `3001`).
+- [`src/app.module.ts`](../src/app.module.ts): loads `ConfigModule` globally, validates env with Joi, connects Mongo via `MongooseModule.forRootAsync` reading `MONGO_URI`, imports `UsersModule`, `AuthModule`, `CategoriesModule`, `ProductsModule`, `AttributesModule`, registers global `ResponseInterceptor` and `AllExceptionsFilter`.
 
 ## Environment (`.env`)
 
+All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../src/config/env.validation.ts)), and the app refuses to start if any are invalid. Template: [`.env.example`](../.env.example).
+
 | Key | Role |
 |-----|------|
-| `MONGO_URI` | Mongo connection string |
-| `PORT` | HTTP port (local: `3001`) |
+| `NODE_ENV` | `development` \| `test` \| `production` (default `development`). Swagger is off in production, and the seed refuses to run there |
+| `MONGO_URI` | Mongo connection string. Docker: `mongodb://localhost:27018/ecommerce?replicaSet=rs0` (replica set, so transactions work) |
+| `REDIS_URL` | Redis (Docker: `redis://localhost:6379`). Not used yet; needed from Phase 5 |
+| `PORT` | HTTP port (default `3001`) |
+| `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_PRODUCTS` | Used by `npm run seed` only |
 | `JWT_ACCESS_SECRET` | Signs/verifies access tokens |
 | `JWT_ACCESS_EXPIRES` | Access token TTL (e.g. `90m`) |
 | `JWT_REFRESH_SECRET` | Signs/verifies refresh tokens |
 | `JWT_REFRESH_EXPIRES` | Refresh token TTL (e.g. `30d`) |
+
+## Local infrastructure and tooling
+
+- [`docker-compose.yml`](../docker-compose.yml): `mongo` (8.0, single-member replica set `rs0`, port **27018**) and `redis` (7, port 6379), both with healthchecks.
+- Swagger UI at `/docs` (set up in `main.ts`; the `@nestjs/swagger` CLI plugin in `nest-cli.json` reads DTOs + class-validator decorators automatically). Controllers carry `@ApiTags`, and guarded ones carry `@ApiBearerAuth`.
+- [`src/database/seed.ts`](../src/database/seed.ts): deterministic (`faker.seed(42)`), idempotent dev seed. Uses `create()` for users (so the password hook runs) and batched `insertMany` for products, variants, and movements.
 
 ## Module map
 
