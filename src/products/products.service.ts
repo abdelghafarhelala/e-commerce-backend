@@ -4,8 +4,15 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Model, PipelineStage, Types } from 'mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import {
+  ClientSession,
+  Connection,
+  isValidObjectId,
+  Model,
+  PipelineStage,
+  Types,
+} from 'mongoose';
 import {
   Category,
   CategoryDocument,
@@ -37,6 +44,8 @@ type DiscountSource = {
 @Injectable()
 export class ProductsService {
   constructor(
+    @InjectConnection()
+    private readonly connection: Connection,
     @InjectModel(Product.name)
     private readonly productModel: Model<ProductDocument>,
     @InjectModel(ProductVariant.name)
@@ -74,40 +83,56 @@ export class ProductsService {
 
     const slug = dto.slug?.trim().toLowerCase() || this.slugify(dto.name);
 
+    const variantInputs: CreateVariantDto[] = hasVariants
+      ? dto.variants!
+      : [
+          {
+            options: {},
+            price: dto.price!,
+            stock: dto.stock ?? 0,
+          },
+        ];
+
     try {
-      const product = await this.productModel.create({
-        name: dto.name,
-        slug,
-        description: dto.description,
-        coverImage: dto.coverImage,
-        images: dto.images ?? [],
-        category: dto.category,
-        brand: dto.brand,
-        status: dto.status ?? ProductStatus.Draft,
-        discountType: dto.discountType ?? null,
-        discountValue: dto.discountValue ?? null,
-      });
+      // All-or-nothing: product + every variant + their initial-stock
+      // movements. If any write fails (e.g. duplicate SKU on variant 2),
+      // MongoDB rolls back everything written so far. No orphan product.
+      const { product, variants } = await this.connection.transaction(
+        async (session) => {
+          const [product] = await this.productModel.create(
+            [
+              {
+                name: dto.name,
+                slug,
+                description: dto.description,
+                coverImage: dto.coverImage,
+                images: dto.images ?? [],
+                category: dto.category,
+                brand: dto.brand,
+                status: dto.status ?? ProductStatus.Draft,
+                discountType: dto.discountType ?? null,
+                discountValue: dto.discountValue ?? null,
+              },
+            ],
+            { session },
+          );
 
-      const variantInputs: CreateVariantDto[] = hasVariants
-        ? dto.variants!
-        : [
-            {
-              options: {},
-              price: dto.price!,
-              stock: dto.stock ?? 0,
-            },
-          ];
-
-      const variants: ProductVariantDocument[] = [];
-      for (const input of variantInputs) {
-        const variant = await this.createVariantDoc(
-          product._id,
-          slug,
-          input,
-          createdBy,
-        );
-        variants.push(variant);
-      }
+          // Sequential on purpose: no Promise.all inside one session.
+          const variants: ProductVariantDocument[] = [];
+          for (const input of variantInputs) {
+            variants.push(
+              await this.createVariantDoc(
+                product._id,
+                slug,
+                input,
+                createdBy,
+                session,
+              ),
+            );
+          }
+          return { product, variants };
+        },
+      );
 
       const populated = await this.productModel
         .findById(product._id)
@@ -120,9 +145,7 @@ export class ProductsService {
     }
   }
 
-  async findAll(
-    query: ProductQueryDto,
-  ): Promise<{
+  async findAll(query: ProductQueryDto): Promise<{
     data: Record<string, unknown>[];
     page: number;
     totalPages: number;
@@ -359,19 +382,25 @@ export class ProductsService {
       .exec();
 
     if (product.status === ProductStatus.Draft && movementCount === 0) {
-      await this.variantModel.deleteMany({ product: product._id }).exec();
-      await this.productModel.findByIdAndDelete(id).exec();
+      await this.connection.transaction(async (session) => {
+        await this.variantModel
+          .deleteMany({ product: product._id }, { session })
+          .exec();
+        await this.productModel.findByIdAndDelete(id, { session }).exec();
+      });
       return {
         deleted: true,
         id: product.id,
       };
     }
 
-    product.status = ProductStatus.Archived;
-    await product.save();
-    await this.variantModel
-      .updateMany({ product: product._id }, { isActive: false })
-      .exec();
+    await this.connection.transaction(async (session) => {
+      product.status = ProductStatus.Archived;
+      await product.save({ session });
+      await this.variantModel
+        .updateMany({ product: product._id }, { isActive: false }, { session })
+        .exec();
+    });
 
     const refreshed = await this.variantModel
       .find({ product: product._id })
@@ -389,11 +418,15 @@ export class ProductsService {
     this.assertVariantDiscountVsPrice(dto);
 
     try {
-      const variant = await this.createVariantDoc(
-        product._id,
-        product.slug,
-        dto,
-        createdBy,
+      // Variant + its initial-stock movement: both or neither.
+      const variant = await this.connection.transaction((session) =>
+        this.createVariantDoc(
+          product._id,
+          product.slug,
+          dto,
+          createdBy,
+          session,
+        ),
       );
       return this.toVariantResponse(variant, product);
     } catch (error) {
@@ -500,37 +533,57 @@ export class ProductsService {
     // ($inc) happen together inside MongoDB, so two concurrent requests can't
     // both read the same old value (no lost update, no overselling).
     // Never do read -> calculate in JS -> save for values many requests change.
+    //
+    // The transaction makes "change stock" + "write the movement" one unit:
+    // if the movement can't be written, the stock change is rolled back, so
+    // the ledger always explains the stock. (Atomic update = no race;
+    // transaction = no partial write. We need both.)
     const filter =
       dto.quantity < 0
         ? { _id: variantId, stock: { $gte: -dto.quantity } }
         : { _id: variantId };
-    const variant = await this.variantModel
-      .findOneAndUpdate(
-        filter,
-        { $inc: { stock: dto.quantity } },
-        { new: true },
-      )
-      .exec();
 
-    if (!variant) {
-      const exists = await this.variantModel.exists({ _id: variantId });
-      if (!exists) {
-        throw new NotFoundException(`Variant ${variantId} not found`);
-      }
-      throw new BadRequestException('Insufficient stock');
-    }
+    const { variant, movement } = await this.connection.transaction(
+      async (session) => {
+        const variant = await this.variantModel
+          .findOneAndUpdate(
+            filter,
+            { $inc: { stock: dto.quantity } },
+            { new: true, session },
+          )
+          .exec();
 
-    // The real value after OUR update, straight from the database.
-    const balanceAfter = variant.stock;
+        if (!variant) {
+          const exists = await this.variantModel
+            .exists({ _id: variantId })
+            .session(session);
+          if (!exists) {
+            throw new NotFoundException(`Variant ${variantId} not found`);
+          }
+          throw new BadRequestException('Insufficient stock');
+        }
 
-    const movement = await this.movementModel.create({
-      variant: variant._id,
-      type,
-      quantity: dto.quantity,
-      balanceAfter,
-      reason: dto.reason,
-      createdBy: createdBy ? new Types.ObjectId(createdBy) : undefined,
-    });
+        // The real value after OUR update, straight from the database.
+        const balanceAfter = variant.stock;
+
+        // Array form: create(doc, { session }) would treat the options
+        // object as a second document!
+        const [movement] = await this.movementModel.create(
+          [
+            {
+              variant: variant._id,
+              type,
+              quantity: dto.quantity,
+              balanceAfter,
+              reason: dto.reason,
+              createdBy: createdBy ? new Types.ObjectId(createdBy) : undefined,
+            },
+          ],
+          { session },
+        );
+        return { variant, movement };
+      },
+    );
 
     return {
       variant: this.variantToJson(variant),
@@ -579,34 +632,45 @@ export class ProductsService {
     productSlug: string,
     dto: CreateVariantDto,
     createdBy: string | undefined,
+    session: ClientSession,
   ): Promise<ProductVariantDocument> {
     const stock = dto.stock ?? 0;
     const options = dto.options ?? {};
-    const sku = await this.resolveSku(productSlug, options, dto.sku);
-    const variant = await this.variantModel.create({
-      product: productId,
-      sku,
-      barcode: dto.barcode,
-      options,
-      price: dto.price,
-      compareAtPrice: dto.compareAtPrice,
-      stock,
-      lowStockThreshold: dto.lowStockThreshold ?? 5,
-      isActive: dto.isActive ?? true,
-      images: dto.images ?? [],
-      discountType: dto.discountType ?? null,
-      discountValue: dto.discountValue ?? null,
-    });
+    const sku = await this.resolveSku(productSlug, options, dto.sku, session);
+    const [variant] = await this.variantModel.create(
+      [
+        {
+          product: productId,
+          sku,
+          barcode: dto.barcode,
+          options,
+          price: dto.price,
+          compareAtPrice: dto.compareAtPrice,
+          stock,
+          lowStockThreshold: dto.lowStockThreshold ?? 5,
+          isActive: dto.isActive ?? true,
+          images: dto.images ?? [],
+          discountType: dto.discountType ?? null,
+          discountValue: dto.discountValue ?? null,
+        },
+      ],
+      { session },
+    );
 
     if (stock > 0) {
-      await this.movementModel.create({
-        variant: variant._id,
-        type: InventoryMovementType.Purchase,
-        quantity: stock,
-        balanceAfter: stock,
-        reason: 'Initial stock on create',
-        createdBy: createdBy ? new Types.ObjectId(createdBy) : undefined,
-      });
+      await this.movementModel.create(
+        [
+          {
+            variant: variant._id,
+            type: InventoryMovementType.Purchase,
+            quantity: stock,
+            balanceAfter: stock,
+            reason: 'Initial stock on create',
+            createdBy: createdBy ? new Types.ObjectId(createdBy) : undefined,
+          },
+        ],
+        { session },
+      );
     }
 
     return variant;
@@ -865,7 +929,8 @@ export class ProductsService {
   private async resolveSku(
     productSlug: string,
     options: Record<string, string> | Map<string, string>,
-    explicitSku?: string,
+    explicitSku: string | undefined,
+    session: ClientSession,
   ): Promise<string> {
     if (explicitSku?.trim()) {
       return explicitSku.trim().toUpperCase();
@@ -873,7 +938,11 @@ export class ProductsService {
     const base = this.buildSkuFromOptions(productSlug, options);
     let candidate = base;
     let suffix = 0;
-    while (await this.variantModel.exists({ sku: candidate })) {
+    // With the session, this also sees SKUs created earlier in the same
+    // transaction (e.g. two variants of the same new product).
+    while (
+      await this.variantModel.exists({ sku: candidate }).session(session)
+    ) {
       suffix += 1;
       candidate = `${base}_${suffix}`;
     }
