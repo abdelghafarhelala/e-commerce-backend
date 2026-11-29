@@ -55,9 +55,9 @@ function slugify(text: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-/** Prices as numbers with 2 decimals. (Phase 1 moves money to integers.) */
-function randomPrice(min: number, max: number): number {
-  return Math.round(faker.number.float({ min, max }) * 100) / 100;
+/** Money is an integer in minor units (piasters): 15050 = 150.50 EGP. */
+function randomPrice(minPiasters: number, maxPiasters: number): number {
+  return faker.number.int({ min: minPiasters, max: maxPiasters });
 }
 
 /** insertMany in chunks: one round trip per BATCH_SIZE docs, not per doc. */
@@ -187,7 +187,7 @@ async function bootstrap() {
       discountValue: hasDiscount ? faker.number.int({ min: 5, max: 40 }) : null,
     });
 
-    const basePrice = randomPrice(50, 5000);
+    const basePrice = randomPrice(5_000, 500_000); // 50.00 - 5,000.00 EGP
     const colors = faker.helpers.arrayElements(COLORS, { min: 1, max: 2 });
     const sizes = faker.helpers.arrayElements(SIZES, { min: 1, max: 2 });
     let v = 0;

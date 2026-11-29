@@ -376,7 +376,7 @@ Floating-point numbers can't represent most decimals exactly. Add tax, discounts
    db.product_variants.countDocuments({ $expr: { $ne: ["$price", { $trunc: "$price" }] } })
    ```
    Here it's all seed data, so `npm run seed` fixes it. In a real project you'd write a **migration script**, and you'd hit the hard question: *"Is `150` here 150 pounds or 150 piasters?"* **When the unit isn't recorded, you can't migrate safely.** That's why you decide the money format **once, on day one**, and document it. (Migrations are covered properly in Phase 9.)
-4. **Percentage validation:** `discountValue` with `discountType: percentage` should be `≤ 100`. Today `150%` is accepted and then silently clamped to a price of 0.
+4. **Percentage validation:** `discountValue` with `discountType: percentage` must be 1–100. *This one turned out to be already handled* by `assertDiscountPair()`. When we wrote the test, it passed on the old code. That's still useful: the test now guards it (a **regression test**), and it's a reminder to **read the code before assuming a bug**.
 5. **Rounding rule:** `Math.floor` on the discount means the customer pays the extra piaster. That's a **business decision**, so write it down in `docs/05-products.md`.
 6. **Format only at the edge:** the API sends `15050`, and the Flutter app shows `150.50 EGP`. Document this in Swagger so the Flutter developer doesn't divide by 100 twice. 🙂
 
@@ -471,7 +471,7 @@ The same two tools from Steps 3 and 4, in a completely different feature. That's
 - [ ] **1.5** Test: an unknown origin gets no `Access-Control-Allow-Origin`; an allowed origin does. Flutter developer informed
 - [ ] **1.1** Race test: 20 parallel `-1` on stock 10 gives exactly 10 successes, stock 0, 10 movements
 - [ ] **1.2** Test: product create with a duplicate 2nd SKU leaves **no** product. Test: failed movement leaves stock unchanged
-- [ ] **1.3** Schema rejects non-integer prices; seed uses piasters; the bad-data query returns 0; percentage ≤ 100
+- [ ] **1.3** Schema rejects non-integer prices; seed uses piasters; the bad-data query returns 0; percentage 1–100 has a test
 - [ ] **1.4** Two devices work at the same time; logout works; reusing an old refresh token revokes the family; parallel refresh with one token gives only one success
 - [ ] One PR per step, each with its tests, merged into `master`
 - [ ] `docs/` updated (02-auth, 05-products, 00-overview env table)
