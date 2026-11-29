@@ -44,6 +44,8 @@ You don't have yet: Cart, Orders, Checkout, Payments, background jobs, caching, 
 
 ## Phase 1 — Fix the bugs that are already in the code (≈ 1–2 weeks)
 
+📄 Step-by-step guide: [phase-1-fix-existing-bugs.md](./phase-1-fix-existing-bugs.md)
+
 This is the most important phase. These are the bugs that show up in real production code.
 
 ### 1.1 Race condition in inventory (lost update)
@@ -75,10 +77,10 @@ Two requests arrive at the same time. Both read `5`, both write `2`. You sold 6 
 - **Fix**: `connection.startSession()` + `session.withTransaction(...)`, and pass `{ session }` to every query inside it.
 - **Concepts**: ACID, atomicity, transaction retries (`TransientTransactionError`), keeping transactions short.
 
-### 1.3 Money stored as floating-point numbers
-`price: number` → `0.1 + 0.2 = 0.30000000000000004`. Once you add discounts, tax, and totals, the numbers will drift.
-- **Fix**: store money as **integers in the smallest unit** (piasters/cents), e.g. `price: 15050` = 150.50 EGP. Do all the math in integers and format only in the response. (Mongo `Decimal128` is another option.)
-- **Concepts**: data migration. You must convert the data that already exists, which is your first migration (see Phase 9).
+### 1.3 Money is not guaranteed to be an integer
+The DTOs already require integer prices in the smallest unit (`@IsInt()`, "price in cents"), which is the right design: `price: 15050` = 150.50 EGP, because `0.1 + 0.2 = 0.30000000000000004`. But the **schema** doesn't enforce it, and the Phase 0 seed inserted decimal prices through `insertMany` (which skips DTOs).
+- **Fix**: an integer validator in the schema (`Number.isInteger`), a seed that uses piasters, a query that finds existing bad data, and `percentage ≤ 100`.
+- **Concepts**: validate at the database layer too, not only the API; why you can't migrate data whose unit was never recorded (full migrations in Phase 9).
 
 ### 1.4 Refresh token: one per user
 `issueTokens()` saves a single `refreshTokenHash` on the user. Log in on a phone, then on the dashboard → the phone gets logged out. There's also no logout endpoint, and a stolen refresh token stays valid for 30 days.

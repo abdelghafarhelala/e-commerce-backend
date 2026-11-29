@@ -30,6 +30,7 @@
 |------|--------|
 | [ROADMAP.md](./ROADMAP.md) | Full backend learning plan (Phases 0–12) |
 | [phase-0-dev-environment.md](./phase-0-dev-environment.md) | Phase 0: Docker (Mongo replica set + Redis), env validation, Swagger, seed |
+| [phase-1-fix-existing-bugs.md](./phase-1-fix-existing-bugs.md) | Phase 1: register-as-admin, CORS, inventory race, transactions, money as integers, sessions |
 
 ## Related frontend
 
