@@ -351,7 +351,7 @@ Then open a PR into `main` and review your own diff before merging.
 | `port is already allocated` | Something else uses that port (e.g. Homebrew Mongo on 27017) | Use a different host port, or stop the other service |
 | `Server selection timed out` / `ECONNREFUSED 127.0.0.1:27018` | Container not running or not healthy yet | `docker compose ps`, `docker compose logs mongo` |
 | `getaddrinfo ENOTFOUND <container-id>` | The replica set announced an address the Mac can't reach | `host` in `rs.initiate` must be `localhost:27018` |
-| `Transaction numbers are only allowed on a replica set member` | `MONGO_URI` still points to the old standalone Mongo | Check the port and `?replicaSet=rs0` |
+| `Transaction numbers are only allowed on a replica set member` or `This MongoDB deployment does not support retryable writes` | `MONGO_URI` still points to the old standalone Mongo (newer `mongosh`/drivers show the second message) | Check the port and `?replicaSet=rs0` |
 | `"JWT_ACCESS_SECRET" length must be at least 32` | Joi validation working as intended 🙂 | Use a longer secret |
 | Admin login fails after seeding | Password inserted with `insertMany` → not hashed | Use `create()` / `UsersService` |
 | `E11000 duplicate key error` while seeding | Non-unique slug/SKU | Add an index suffix |
