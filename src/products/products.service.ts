@@ -5,13 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { isValidObjectId, Model, PipelineStage, Types } from 'mongoose';
 import {
-  isValidObjectId,
-  Model,
-  PipelineStage,
-  Types,
-} from 'mongoose';
-import { Category, CategoryDocument } from '../categories/schemas/category.schema';
+  Category,
+  CategoryDocument,
+} from '../categories/schemas/category.schema';
 import { AdjustInventoryDto } from './dto/adjust-inventory.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { CreateVariantDto } from './dto/create-variant.dto';
@@ -74,8 +72,7 @@ export class ProductsService {
       }
     }
 
-    const slug =
-      dto.slug?.trim().toLowerCase() || this.slugify(dto.name);
+    const slug = dto.slug?.trim().toLowerCase() || this.slugify(dto.name);
 
     try {
       const product = await this.productModel.create({
@@ -125,7 +122,11 @@ export class ProductsService {
 
   async findAll(
     query: ProductQueryDto,
-  ): Promise<{ data: Record<string, unknown>[]; page: number; totalPages: number }> {
+  ): Promise<{
+    data: Record<string, unknown>[];
+    page: number;
+    totalPages: number;
+  }> {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
     const skip = (page - 1) * limit;
@@ -306,9 +307,7 @@ export class ProductsService {
     const product = await this.findProductOrThrow(id);
 
     const nextType =
-      dto.discountType !== undefined
-        ? dto.discountType
-        : product.discountType;
+      dto.discountType !== undefined ? dto.discountType : product.discountType;
     const nextValue =
       dto.discountValue !== undefined
         ? dto.discountValue
@@ -359,10 +358,7 @@ export class ProductsService {
       .countDocuments({ variant: { $in: variantIds } })
       .exec();
 
-    if (
-      product.status === ProductStatus.Draft &&
-      movementCount === 0
-    ) {
+    if (product.status === ProductStatus.Draft && movementCount === 0) {
       await this.variantModel.deleteMany({ product: product._id }).exec();
       await this.productModel.findByIdAndDelete(id).exec();
       return {
@@ -415,9 +411,7 @@ export class ProductsService {
     const variant = await this.findVariantForProduct(productId, variantId);
 
     const nextType =
-      dto.discountType !== undefined
-        ? dto.discountType
-        : variant.discountType;
+      dto.discountType !== undefined ? dto.discountType : variant.discountType;
     const nextValue =
       dto.discountValue !== undefined
         ? dto.discountValue
@@ -501,18 +495,33 @@ export class ProductsService {
     }
 
     const type = dto.type ?? InventoryMovementType.Adjustment;
-    const variant = await this.variantModel.findById(variantId).exec();
-    if (!variant) {
-      throw new NotFoundException(`Variant ${variantId} not found`);
-    }
 
-    const balanceAfter = variant.stock + dto.quantity;
-    if (balanceAfter < 0) {
+    // ONE atomic operation: the stock check (in the filter) and the change
+    // ($inc) happen together inside MongoDB, so two concurrent requests can't
+    // both read the same old value (no lost update, no overselling).
+    // Never do read -> calculate in JS -> save for values many requests change.
+    const filter =
+      dto.quantity < 0
+        ? { _id: variantId, stock: { $gte: -dto.quantity } }
+        : { _id: variantId };
+    const variant = await this.variantModel
+      .findOneAndUpdate(
+        filter,
+        { $inc: { stock: dto.quantity } },
+        { new: true },
+      )
+      .exec();
+
+    if (!variant) {
+      const exists = await this.variantModel.exists({ _id: variantId });
+      if (!exists) {
+        throw new NotFoundException(`Variant ${variantId} not found`);
+      }
       throw new BadRequestException('Insufficient stock');
     }
 
-    variant.stock = balanceAfter;
-    await variant.save();
+    // The real value after OUR update, straight from the database.
+    const balanceAfter = variant.stock;
 
     const movement = await this.movementModel.create({
       variant: variant._id,
@@ -699,10 +708,7 @@ export class ProductsService {
         : product;
 
     const effectiveDiscount = this.resolveDiscount(source);
-    const effectivePrice = this.computeEffectivePrice(
-      price,
-      effectiveDiscount,
-    );
+    const effectivePrice = this.computeEffectivePrice(price, effectiveDiscount);
 
     return {
       ...variantJson,
@@ -731,10 +737,7 @@ export class ProductsService {
       discountValue: number | null;
     },
   ): number {
-    if (
-      discount.discountType == null ||
-      discount.discountValue == null
-    ) {
+    if (discount.discountType == null || discount.discountValue == null) {
       return price;
     }
     if (discount.discountType === DiscountType.Amount) {
@@ -831,9 +834,7 @@ export class ProductsService {
       }
     }
     if (type === DiscountType.Amount && value < 0) {
-      throw new BadRequestException(
-        `${label} amount discount must be >= 0`,
-      );
+      throw new BadRequestException(`${label} amount discount must be >= 0`);
     }
   }
 
@@ -883,8 +884,7 @@ export class ProductsService {
     productSlug: string,
     options: Record<string, string> | Map<string, string>,
   ): string {
-    const base =
-      productSlug.replace(/-/g, '_').toUpperCase() || 'PRODUCT';
+    const base = productSlug.replace(/-/g, '_').toUpperCase() || 'PRODUCT';
     const entries =
       options instanceof Map
         ? Array.from(options.entries())
