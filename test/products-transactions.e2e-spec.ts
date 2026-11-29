@@ -1,4 +1,4 @@
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import { createTestApp, TestContext } from './utils/test-app';
 
 /**
@@ -73,7 +73,7 @@ describe('Products transactions (e2e)', () => {
       .expect(201);
     const variantId = res.body.data.variants[0].id as string;
 
-    const movementModel = t.getModel('InventoryMovement') as Model<unknown>;
+    const movementModel = t.getModel('InventoryMovement');
     jest
       .spyOn(movementModel, 'create')
       .mockRejectedValueOnce(new Error('simulated crash after stock update'));

@@ -61,7 +61,6 @@ describe('Inventory (e2e)', () => {
         .lean();
       const ledgerSum = movements.reduce((sum, m) => sum + m.quantity, 0);
 
-      // eslint-disable-next-line no-console
       console.log({
         succeeded,
         rejected,
