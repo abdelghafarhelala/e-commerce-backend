@@ -101,6 +101,8 @@ The DTOs already require integer prices in the smallest unit (`@IsInt()`, "price
 
 ## Phase 2 — Cart (≈ 1 week)
 
+📄 Step-by-step guide: [phase-2-cart.md](./phase-2-cart.md)
+
 **Build**: add/update/remove items, get the cart, guest cart (by `cartId` cookie/header), merge the guest cart into the user cart on login.
 
 **Problems you will hit**
