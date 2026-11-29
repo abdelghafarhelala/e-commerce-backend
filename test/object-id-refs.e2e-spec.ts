@@ -27,6 +27,7 @@ describe('ObjectId references (e2e)', () => {
     ['InventoryMovement', 'variant'],
     ['InventoryMovement', 'createdBy'],
     ['Category', 'parent'],
+    ['Session', 'user'],
   ])('%s.%s is an ObjectId path (not Mixed)', (model, path) => {
     expect(t.getModel(model).schema.path(path).instance).toBe('ObjectId');
   });

@@ -24,8 +24,9 @@ export const envValidationSchema = Joi.object({
 
   JWT_ACCESS_SECRET: Joi.string().min(32).required(),
   JWT_ACCESS_EXPIRES: Joi.string().required(),
-  JWT_REFRESH_SECRET: Joi.string().min(32).required(),
-  JWT_REFRESH_EXPIRES: Joi.string().required(),
+  // Refresh tokens are random strings stored as sessions (not JWTs),
+  // so they need a lifetime but no signing secret.
+  REFRESH_TOKEN_TTL_DAYS: Joi.number().integer().min(1).default(30),
 
   SEED_ADMIN_EMAIL: Joi.string().email().optional(),
   SEED_ADMIN_PASSWORD: Joi.string().min(8).optional(),
