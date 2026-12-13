@@ -45,7 +45,9 @@ AppModule
 ├── AuthModule  (imports UsersModule via forwardRef)
 ├── CategoriesModule
 ├── ProductsModule
-└── AttributesModule
+├── AttributesModule
+├── StorefrontModule  (public /store reads; uses ProductsService + CategoriesService)
+└── CartModule        (guest + user carts; registers Cart, ProductVariant, Product models)
 ```
 
 ## Request / response conventions

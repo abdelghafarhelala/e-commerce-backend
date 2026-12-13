@@ -35,11 +35,11 @@ import {
   ProductVariantDocument,
 } from './schemas/product-variant.schema';
 import { Product, ProductDocument } from './schemas/product.schema';
-
-type DiscountSource = {
-  discountType?: DiscountType | null;
-  discountValue?: number | null;
-};
+import {
+  computeEffectivePrice,
+  DiscountSource,
+  effectiveDiscountFor,
+} from './pricing';
 
 @Injectable()
 export class ProductsService {
@@ -308,6 +308,44 @@ export class ProductsService {
     });
 
     return { data, page, totalPages: Math.ceil(total / limit) || 1 };
+  }
+
+  /**
+   * Storefront list: ALWAYS published products, only active variants, no
+   * admin-only fields. The status is forced here, never taken from the query.
+   */
+  async findPublished(query: Omit<ProductQueryDto, 'status'>): Promise<{
+    data: Record<string, unknown>[];
+    page: number;
+    totalPages: number;
+  }> {
+    const result = await this.findAll({
+      ...query,
+      status: ProductStatus.Published,
+    });
+    return {
+      ...result,
+      data: result.data.map((product) => this.toStorefrontProduct(product)),
+    };
+  }
+
+  /** Storefront detail by slug; drafts and archived products are a 404. */
+  async findPublishedBySlug(slug: string): Promise<Record<string, unknown>> {
+    const product = await this.productModel
+      .findOne({
+        slug: slug.trim().toLowerCase(),
+        status: ProductStatus.Published,
+      })
+      .populate('category')
+      .exec();
+    if (!product) {
+      throw new NotFoundException(`Product ${slug} not found`);
+    }
+    const variants = await this.variantModel
+      .find({ product: product._id, isActive: true })
+      .sort({ createdAt: 1 })
+      .exec();
+    return this.toStorefrontProduct(this.toProductResponse(product, variants));
   }
 
   async findOne(id: string): Promise<Record<string, unknown>> {
@@ -702,6 +740,28 @@ export class ProductsService {
     );
   }
 
+  /**
+   * What a shopper may see of a product. The exact stock count and
+   * thresholds are business data: shoppers only get `inStock`.
+   */
+  private toStorefrontProduct(
+    product: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const variants = (product.variants as Record<string, unknown>[])
+      .filter((variant) => variant.isActive !== false)
+      .map((variant) => {
+        const visible: Record<string, unknown> = {
+          ...variant,
+          inStock: Number(variant.stock) > 0,
+        };
+        delete visible.stock;
+        delete visible.lowStockThreshold;
+        delete visible.isActive;
+        return visible;
+      });
+    return { ...product, variants };
+  }
+
   private toProductResponse(
     product: ProductDocument,
     variants: ProductVariantDocument[],
@@ -763,52 +823,17 @@ export class ProductsService {
     product: DiscountSource,
   ): Record<string, unknown> {
     const price = Number(variantJson.price ?? 0);
-    const source: DiscountSource =
-      variantJson.discountType != null
-        ? {
-            discountType: variantJson.discountType as DiscountType,
-            discountValue: variantJson.discountValue as number | null,
-          }
-        : product;
-
-    const effectiveDiscount = this.resolveDiscount(source);
-    const effectivePrice = this.computeEffectivePrice(price, effectiveDiscount);
+    const effectiveDiscount = effectiveDiscountFor(
+      variantJson as DiscountSource,
+      product,
+    );
+    const effectivePrice = computeEffectivePrice(price, effectiveDiscount);
 
     return {
       ...variantJson,
       effectiveDiscount,
       effectivePrice,
     };
-  }
-
-  private resolveDiscount(source: DiscountSource): {
-    discountType: DiscountType | null;
-    discountValue: number | null;
-  } {
-    if (source.discountType == null || source.discountValue == null) {
-      return { discountType: null, discountValue: null };
-    }
-    return {
-      discountType: source.discountType,
-      discountValue: source.discountValue,
-    };
-  }
-
-  private computeEffectivePrice(
-    price: number,
-    discount: {
-      discountType: DiscountType | null;
-      discountValue: number | null;
-    },
-  ): number {
-    if (discount.discountType == null || discount.discountValue == null) {
-      return price;
-    }
-    if (discount.discountType === DiscountType.Amount) {
-      return Math.max(0, price - discount.discountValue);
-    }
-    const cut = Math.floor((price * discount.discountValue) / 100);
-    return Math.max(0, price - cut);
   }
 
   private variantToJson(
