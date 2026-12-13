@@ -33,6 +33,7 @@
 | [phase-0-dev-environment.md](./phase-0-dev-environment.md) | Phase 0: Docker (Mongo replica set + Redis), env validation, Swagger, seed |
 | [phase-1-fix-existing-bugs.md](./phase-1-fix-existing-bugs.md) | Phase 1: register-as-admin, CORS, inventory race, transactions, money as integers, sessions |
 | [phase-2-cart.md](./phase-2-cart.md) | Phase 2: storefront reads, cart (guest token, atomic updates, recompute, merge, TTL) |
+| [phase-3-orders-checkout.md](./phase-3-orders-checkout.md) | Phase 3: addresses, order snapshots, order numbers, checkout transaction, idempotency keys, state machine, cancel, IDOR |
 
 ## Related frontend
 

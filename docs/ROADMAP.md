@@ -121,6 +121,8 @@ The DTOs already require integer prices in the smallest unit (`@IsInt()`, "price
 
 ## Phase 3 — Orders & Checkout (≈ 2–3 weeks) ⭐ the core of backend work
 
+📄 Step-by-step guide: [phase-3-orders-checkout.md](./phase-3-orders-checkout.md)
+
 **Build**: addresses, `POST /checkout` → creates an order, order history, admin order management, cancel/return.
 
 **Problems you will hit**
