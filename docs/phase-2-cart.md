@@ -338,18 +338,39 @@ A guest adds 2 items, then logs in. The user **already** has a cart from last we
 
 ---
 
+## Questions that came up
+
+**"Users may add many items. Isn't referencing a better fit than embedding?"**
+Ask *how many, at most?* A cart is capped at 50 lines × ~100 bytes ≈ 5 KB, against a 16 MB document limit. Embedding gives one read, one atomic update, no transaction, and no orphan items when the TTL deletes the cart. Reference instead when a list grows **without limit** (order history, reviews, messages) or its items live their own life.
+*In MySQL* there's no embedding: `carts` + `cart_items` with `PRIMARY KEY (cart_id, variant_id)`, `ON DELETE CASCADE`, and an atomic `INSERT … ON DUPLICATE KEY UPDATE quantity = quantity + VALUES(quantity)` for the two-tabs race. Note the difference: a MySQL `UNIQUE` index allows many `NULL`s, so MySQL doesn't need the partial index that MongoDB does.
+
+**"When a cart expires, is it deleted or kept as expired?"**
+**Deleted.** The TTL monitor (about once a minute, not exact) removes the document. If you ever need abandoned-cart emails or analytics, act **before** expiry (a Phase 5 job) or copy the cart elsewhere, because a TTL index keeps no history. MySQL has no TTL: a scheduled `DELETE … WHERE expires_at < NOW() LIMIT 1000` in batches does the same job.
+
+## What actually happened when we built it
+
+1. **OrbStack wasn't running after a restart**, so all 29 existing tests timed out after 30 s each. *A "every test fails the same way" result usually means infrastructure, not code.* `open -a OrbStack` + `npm run db:up` fixed it, and the data survived in the Docker volumes.
+2. **The price math was private to `ProductsService`.** Instead of copying `computeEffectivePrice()` into the cart, it moved to `src/products/pricing.ts`, used by both. *Two copies of business rules always drift apart.*
+3. **All 22 cart tests passed on the first run.** That's suspicious, so the "constant number of queries" test was checked: it only asserted `≤ 3`, which a broken counter (0 queries) would also pass. Adding `≥ 3` proved the counter works (exactly 3: cart, variants, products). *A test that can't fail proves nothing.*
+4. **Atomic limits, not only atomic quantities.** The per-line max went into the `$inc` filter (`quantity: { $lte: 99 - q }`) and the line limit into the `$push` filter (`'items.49': { $exists: false }`), so the database enforces both even under concurrency. The stock check stays a plain read (feedback only), and the code says so.
+5. **Concurrent first adds for a user** go through an upsert; the partial unique index is the last line of defense (E11000 → read the cart the other request created). The test with 10 parallel first adds ends with exactly **one** cart.
+6. **Merge inside a transaction can run twice** (automatic retries), so the notice list is reset at the start of the callback. Otherwise a retried transaction would report every notice twice.
+7. **Lint:** the test override from Phase 1 got two more rules (`no-unsafe-call`, `no-unsafe-return`) for `.find()` on untyped response bodies; 4 real unnecessary type assertions in the service were removed.
+8. **Checked on the real app:** the storefront hides stock counts, a client-sent `price: 1` was ignored, merge worked, and the old guest token returns 404 afterwards.
+
 ## Done checklist
 
-- [ ] Guests can browse `/store/*`; drafts, archived products and inactive variants never appear
-- [ ] Cart DTOs accept only `variantId` + `quantity`; a test proves a sent `price` is ignored
-- [ ] Partial unique indexes: many guest carts allowed, one cart per user enforced by the DB
-- [ ] Guest token: random, sent as `X-Cart-Token`, stored as SHA-256 only
-- [ ] No token → guest; invalid token → 401
-- [ ] 10 parallel adds of the same variant → one line, quantity 10
-- [ ] `GET /cart` recomputes prices and shows `PRICE_CHANGED`, `OUT_OF_STOCK`, `ITEM_UNAVAILABLE` notices; totals are integers; a constant number of queries regardless of item count
-- [ ] Merge follows the written rule, runs in a transaction, and is safe to call twice
-- [ ] TTL index on `expiresAt` with sliding expiry; expired carts are treated as missing
-- [ ] `docs/` has a cart doc (`07-cart.md`); the Flutter contract has been shared with the Flutter developer
+- [x] Guests can browse `/store/*`; drafts, archived products and inactive variants never appear
+- [x] Cart DTOs accept only `variantId` + `quantity`; a test proves a sent `price` is ignored
+- [x] Partial unique indexes: many guest carts allowed, one cart per user enforced by the DB
+- [x] Guest token: random, sent as `X-Cart-Token`, stored as SHA-256 only
+- [x] No token → guest; invalid token → 401
+- [x] 10 parallel adds of the same variant → one line with the summed quantity
+- [x] `GET /cart` recomputes prices and shows `PRICE_CHANGED`, `OUT_OF_STOCK`, `ITEM_UNAVAILABLE` notices; totals are integers; 3 queries regardless of item count
+- [x] Merge follows the written rule, runs in a transaction, and is safe to call twice
+- [x] TTL index on `expiresAt` with sliding expiry; expired carts are treated as missing
+- [x] `docs/07-cart.md` written
+- [ ] Flutter contract shared with the Flutter developer
 - [ ] PR merged into `master`
 
 ## Concepts you should be able to explain after this phase

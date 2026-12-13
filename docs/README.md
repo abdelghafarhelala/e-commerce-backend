@@ -23,6 +23,7 @@
 | [04-common.md](./04-common.md) | Response interceptor, exception filter, ValidationPipe |
 | [05-products.md](./05-products.md) | Products, variants, discounts, inventory ledger, filters |
 | [06-attributes.md](./06-attributes.md) | Site-wide attribute definitions (Color, Size, …) |
+| [07-cart.md](./07-cart.md) | Storefront (public catalog), cart, guest token, merge, notices, Flutter contract |
 
 ## Learning roadmap
 
