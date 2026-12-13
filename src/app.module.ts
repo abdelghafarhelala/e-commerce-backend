@@ -9,6 +9,7 @@ import { envValidationSchema } from './config/env.validation';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
 import { ProductsModule } from './products/products.module';
+import { StorefrontModule } from './storefront/storefront.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -29,6 +30,7 @@ import { UsersModule } from './users/users.module';
     CategoriesModule,
     ProductsModule,
     AttributesModule,
+    StorefrontModule,
   ],
   controllers: [],
   providers: [
