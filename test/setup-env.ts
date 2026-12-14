@@ -4,3 +4,5 @@
 process.env.NODE_ENV = 'test';
 process.env.MONGO_URI =
   'mongodb://localhost:27018/ecommerce_test?replicaSet=rs0';
+// Cron jobs off: tests call the jobs directly, with a moved clock.
+process.env.JOBS_ENABLED = 'false';
