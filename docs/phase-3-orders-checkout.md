@@ -250,7 +250,7 @@ The app sends `POST /checkout`. The server creates the order, but the response i
 | New key | Run checkout, store the key on the order |
 | Same key, **same** request body, order exists | Return the **existing order** (`200`, not a new one) |
 | Same key, **different** body | `422 IDEMPOTENCY_KEY_REUSED`: the client has a bug |
-| Same key, first request **still running** | `409 REQUEST_IN_PROGRESS`, retry later |
+| Same key, first request **still running** | Waits (the transaction retries on the write conflict), then returns the **first request's order**. See "What actually happened" #3 |
 | Missing key | `400` (required on `/checkout`) |
 
 - **Unique index `{ user, idempotencyKey }`** is the real guard: if two identical requests run at the **same time**, both pass the "does an order with this key exist?" check, but only one insert succeeds. The other gets `E11000` → its transaction rolls back (stock is returned automatically) → it answers with the order the winner created.
@@ -357,7 +357,7 @@ Cancelling a `pending` or `confirmed` order must:
 
 - **Checkout screen opens → generate a UUID** and keep it while on that screen. Send it as `Idempotency-Key` on every attempt and retry. Make a new one only when the cart or address changes.
 - Send `expectedTotal` = the total the user is looking at.
-- Handle the `409` codes: `CART_NOT_READY` (show the cart notices), `TOTAL_CHANGED` (show the new total and ask to confirm), `OUT_OF_STOCK` (send the user back to the cart), `REQUEST_IN_PROGRESS` (wait and retry with the **same** key).
+- Handle the `409` codes: `CART_NOT_READY` (show the cart notices), `TOTAL_CHANGED` (show the new total and ask to confirm), `OUT_OF_STOCK` (send the user back to the cart).
 - On a network error **after** tapping "Place order": **retry with the same key**. Never create a new key, or you risk two orders.
 - Show orders by `orderNumber`; status changes come with `statusHistory`.
 
@@ -381,19 +381,30 @@ Cancelling a `pending` or `confirmed` order must:
 
 ---
 
+## What actually happened when we built it
+
+1. **Errors needed a machine-readable `code`.** The global exception filter only returned `message`, so the Flutter app would have had to compare English sentences. New `ApiException(status, code, message, details)`; the filter adds `code` and puts `details` in `data`. Every older error keeps its exact shape. *Clients branch on codes, never on messages.*
+2. **The response interceptor forced 201 on every POST**, so an idempotent replay couldn't answer 200. A handler can now set `res.locals.statusCode`; the interceptor uses it when present.
+3. **`REQUEST_IN_PROGRESS` turned out to be unnecessary.** The guide planned a `409` when the same key arrives while the first request is still running. In practice, the second request's transaction hits a **write conflict** on the same stock and order documents, and MongoDB's transaction helper **retries** it. By the time it retries, the first request has committed, the insert fails on the unique `{ user, idempotencyKey }` index, the transaction rolls back (stock untouched), and the request answers with the **winner's order**. The client just gets the same order twice, which is better than a 409. The test (5 parallel requests, one key) proves one order and stock taken once.
+4. **Simulating "someone bought it in the meantime".** You can't reliably time two HTTP requests to hit that gap. The test wraps `CartService.getCheckoutCart` with a spy that, right after the cart check, sets the second item's stock to 0. Then it checks that the **first** item's stock (already taken inside the transaction) was put back. *When a race is hard to trigger, inject it.*
+5. **The roadmap's "done when" test ran in 0.4 s:** 50 parallel checkouts on stock 10 → exactly **10 orders**, 40 × `409 OUT_OF_STOCK`, stock 0, ledger sums to 0, 40 carts still full. All 40 losers passed the cart check and lost **inside** the transaction. That's proof that the atomic conditional `$inc`, not the earlier check, is what prevents overselling.
+6. **The cart check lives in one place.** Checkout reuses `CartService` (`getCheckoutCart`, `emptyInTransaction`) instead of re-implementing "is this line ok?", and both use `products/pricing.ts`. Checkout still re-reads the catalog to snapshot the lines, because the order must store the **base price and discount**, which the cart view doesn't expose.
+7. **Checked on the real app:** checkout `201 ORD-2026-000001`; the same key again `200` with the same number; cancel `200`; a later checkout with an empty cart → `CART_EMPTY` (the empty-cart check runs before the total check).
+
 ## Done checklist
 
-- [ ] Address book with "exactly one default" enforced by a partial unique index
-- [ ] Orders snapshot items (name, sku, options, image, prices, discount) and the address; a test renames/reprices the product afterwards and the order is unchanged
-- [ ] Order numbers `ORD-YYYY-NNNNNN` from an atomic counter; the inside/outside decision is in a comment
-- [ ] Checkout: one transaction for stock + movements + order + cart; a failure on any line leaves stock and cart untouched
-- [ ] **50 parallel checkouts on stock 10 → exactly 10 orders, stock 0, 10 sale movements**
-- [ ] `expectedTotal` mismatch → 409 `TOTAL_CHANGED`; not-ok cart lines → 409 `CART_NOT_READY`
-- [ ] Idempotency: same key twice → one order; 5 parallel requests with one key → one order and stock taken once; same key with a different body → 422
-- [ ] State machine: invalid transitions → 409; two parallel transitions → only one wins; `statusHistory` records who and why
-- [ ] Cancel returns stock in the same transaction; cancelling twice returns stock once
-- [ ] IDOR: another user's order → 404 for read and cancel
-- [ ] `docs/08-orders.md` written; Flutter contract shared
+- [x] Address book with "exactly one default" enforced by a partial unique index (10 parallel switches → one default)
+- [x] Orders snapshot items (name, sku, options, image, prices, discount) and the address; a test renames/reprices the product afterwards and the order is unchanged
+- [x] Order numbers `ORD-YYYY-NNNNNN` from an atomic counter; the inside/outside decision is in a comment
+- [x] Checkout: one transaction for stock + movements + order + cart; a failure on any line leaves stock and cart untouched
+- [x] **50 parallel checkouts on stock 10 → exactly 10 orders, stock 0, 10 sale movements**
+- [x] `expectedTotal` mismatch → 409 `TOTAL_CHANGED`; not-ok cart lines → 409 `CART_NOT_READY`
+- [x] Idempotency: same key twice → one order; 5 parallel requests with one key → one order and stock taken once; same key with a different body → 422
+- [x] State machine: invalid transitions → 409; two parallel transitions → only one wins; `statusHistory` records who and why
+- [x] Cancel returns stock in the same transaction; cancelling twice (or 5 times in parallel) returns stock once
+- [x] IDOR: another user's order → 404 for read and cancel
+- [x] `docs/08-orders.md` written
+- [ ] Flutter contract shared with the Flutter developer
 - [ ] PR merged into `master`
 
 ## Concepts you should be able to explain after this phase

@@ -24,6 +24,7 @@
 | [05-products.md](./05-products.md) | Products, variants, discounts, inventory ledger, filters |
 | [06-attributes.md](./06-attributes.md) | Site-wide attribute definitions (Color, Size, …) |
 | [07-cart.md](./07-cart.md) | Storefront (public catalog), cart, guest token, merge, notices, Flutter contract |
+| [08-orders.md](./08-orders.md) | Addresses, checkout (transaction, idempotency, error codes), order state machine, cancel, admin orders, Flutter contract |
 
 ## Learning roadmap
 

@@ -23,6 +23,7 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 | `JWT_ACCESS_SECRET` | Signs/verifies access tokens |
 | `JWT_ACCESS_EXPIRES` | Access token TTL (e.g. `90m`) |
 | `REFRESH_TOKEN_TTL_DAYS` | Session / refresh token lifetime in days (default `30`). Refresh tokens are opaque strings in the `sessions` collection, not JWTs |
+| `SHIPPING_FEE` / `FREE_SHIPPING_THRESHOLD` | Checkout shipping in piasters (defaults `5000` = 50 EGP, free from `100000` = 1,000 EGP) |
 | `CORS_ORIGINS` | Comma-separated browser origins allowed with credentials. Outside production any `http://localhost:<port>` is also allowed |
 
 ## Local infrastructure and tooling
@@ -47,7 +48,9 @@ AppModule
 ├── ProductsModule
 ├── AttributesModule
 ├── StorefrontModule  (public /store reads; uses ProductsService + CategoriesService)
-└── CartModule        (guest + user carts; registers Cart, ProductVariant, Product models)
+├── CartModule        (guest + user carts; exports CartService)
+├── AddressesModule   (address book; exports AddressesService)
+└── OrdersModule      (checkout, orders, admin orders; uses CartService + AddressesService)
 ```
 
 ## Request / response conventions

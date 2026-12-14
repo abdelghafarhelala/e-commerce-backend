@@ -1,0 +1,92 @@
+# Addresses, checkout and orders (Nest)
+
+## Location
+
+```
+src/addresses/            address book (governorates.ts, schema with one-default index)
+src/orders/
+  order-state.ts          OrderStatus, PaymentMethod, TRANSITIONS table (the state machine)
+  schemas/order.schema.ts Order + embedded OrderItem / ShippingAddress / StatusChange snapshots
+  schemas/counter.schema.ts
+  order-number.service.ts ORD-YYYY-NNNNNN from an atomic counter
+  checkout.service.ts     POST /checkout (the transaction + idempotency)
+  orders.service.ts       reads, transitions, cancel
+  checkout.controller.ts, orders.controller.ts (OrdersController + AdminOrdersController)
+src/common/errors/api-exception.ts   errors with a machine-readable `code`
+```
+
+## Error bodies with codes
+
+`ApiException(status, code, message, details)` → `{ statusCode, message, code, data: details }`. Clients branch on `code`, never on `message`. Errors without a code keep the old shape (`data: null`).
+
+## Addresses (JWT)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/addresses` | Own addresses, default first |
+| POST | `/addresses` | `{ fullName, phone, governorate, city, street, building?, floor?, apartment?, landmark?, isDefault? }`; max 10; the first is the default |
+| PATCH | `/addresses/:id` | Own only (else 404) |
+| DELETE | `/addresses/:id` | Own only |
+| POST | `/addresses/:id/default` | Switch the default (transaction) |
+
+- `phone`: `01[0125]XXXXXXXX` or `+201[0125]XXXXXXXX`. `governorate`: one of the 27 slugs in `governorates.ts`.
+- **One default per user** is enforced by a partial unique index `{ user }` where `isDefault: true`.
+
+## Checkout (JWT)
+
+```http
+POST /checkout
+Idempotency-Key: <one UUID per checkout attempt>
+{ "addressId": "…", "paymentMethod": "cod", "expectedTotal": 37100, "notes": "optional" }
+```
+
+| Result | When |
+|---|---|
+| **201** + order | Order created |
+| **200** + the same order | Same key + same body already succeeded (idempotent replay, nothing taken again) |
+| 400 | Missing/invalid `Idempotency-Key`; `CART_EMPTY` |
+| 404 | Address not found / not the user's |
+| 409 `CART_NOT_READY` | A cart line isn't `ok`; `data.notices` lists why |
+| 409 `TOTAL_CHANGED` | `expectedTotal` ≠ server total; `data: { expectedTotal, subtotal, shippingFee, total }` |
+| 409 `OUT_OF_STOCK` | Stock taken by someone else meanwhile; `data: { variantId, sku }`; nothing changed |
+| 422 `IDEMPOTENCY_KEY_REUSED` | Same key, different body |
+
+Flow: replay check → own address → recompute cart (`CartService.getCheckoutCart`) → snapshot lines from the catalog → totals (`SHIPPING_FEE`, free from `FREE_SHIPPING_THRESHOLD`) → order number (outside the transaction) → **transaction:** per line, sorted by variant id, `findOneAndUpdate({ _id, isActive, stock: { $gte: qty } }, { $inc: { stock: -qty } })`; `sale` movements (`refType: 'order'`, `refId: orderNumber`); create order; empty cart.
+
+**Idempotency:** unique index `{ user, idempotencyKey }`; `requestHash` = SHA-256 of `{ addressId, paymentMethod, expectedTotal, notes }`. Parallel requests with the same key: the losers' transactions roll back on the duplicate key and they answer with the winner's order.
+
+## Order document
+
+`orderNumber`, `user`, embedded `items[]` (`variant`, `product`, `name`, `sku`, `options`, `image`, `unitPrice`, `discountType`, `discountValue`, `finalUnitPrice`, `quantity`, `lineTotal`), `shippingAddress` (copy), `subtotal`, `shippingFee`, `total` (integers, piasters), `currency`, `paymentMethod` (`cod`), `status`, `statusHistory[]` (`from`, `to`, `at`, `by`, `byRole`, `reason`), `notes`. `idempotencyKey` and `requestHash` are never returned.
+
+Everything shown on an order is a **snapshot**: renaming/repricing the product or editing the address doesn't change existing orders.
+
+## Status machine
+
+```
+pending → confirmed → processing → shipped → delivered → returned
+   └────────┴─────────────┴──→ cancelled
+```
+
+- `TRANSITIONS` in `order-state.ts` is the only source of allowed changes. Invalid → 409 `INVALID_STATUS_TRANSITION` with `data.allowed`.
+- Updates are atomic with the expected current status in the filter; a concurrent change → 409 `ORDER_STATUS_CHANGED` with the current status.
+- **Cancel** = status + stock back (`$inc`) + `return` movements in one transaction. Customers: own orders in `pending`/`confirmed`. Admins: also `processing`. Not cancellable → 409 `ORDER_NOT_CANCELLABLE`. A second cancel is refused, so stock is returned once.
+- `delivered → returned` does **not** restock automatically (a person inspects the item first).
+
+## Order routes
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/orders` | JWT | Own orders, newest first, `?page&limit` |
+| GET | `/orders/:orderNumber` | JWT | Own order; others → 404 |
+| POST | `/orders/:orderNumber/cancel` | JWT | `{ reason? }` |
+| GET | `/admin/orders` | admin | `?status&from&to&orderNumber&email&page&limit` |
+| GET | `/admin/orders/:orderNumber` | admin | Any order |
+| PATCH | `/admin/orders/:orderNumber/status` | admin | `{ status, reason? }` (`cancelled` restocks) |
+
+## Client contract (Flutter)
+
+- Generate a UUID when the checkout screen opens; send it as `Idempotency-Key` on every attempt **and every retry**. Make a new one only when the cart or the address changes.
+- After a network error on "Place order", **retry with the same key**. A new key could create a second order.
+- Send `expectedTotal` = the total on screen. On `TOTAL_CHANGED`, show `data.total` and ask the user to confirm; on `CART_NOT_READY` / `OUT_OF_STOCK`, send them back to the cart.
+- Show orders by `orderNumber`; the timeline is `statusHistory`.
