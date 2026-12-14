@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { MongooseModule } from '@nestjs/mongoose';
+import { AddressesModule } from './addresses/addresses.module';
 import { AttributesModule } from './attributes/attributes.module';
 import { AuthModule } from './auth/auth.module';
 import { CartModule } from './cart/cart.module';
@@ -33,6 +34,7 @@ import { UsersModule } from './users/users.module';
     AttributesModule,
     StorefrontModule,
     CartModule,
+    AddressesModule,
   ],
   controllers: [],
   providers: [
