@@ -32,6 +32,15 @@ services:
       interval: 5s
       retries: 10
 
+  # Fake SMTP server: every email the app sends locally lands in its inbox
+  # (http://localhost:8025) instead of reaching real people.
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: ecommerce-mailpit
+    ports:
+      - '1025:1025' # SMTP
+      - '8025:8025' # web inbox
+
 volumes:
   mongo_data:
   redis_data:

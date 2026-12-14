@@ -90,8 +90,41 @@ export const envValidationSchema = Joi.object({
     .default('http://localhost:3001'),
   // Signs the fake provider's webhooks. Never used with a real provider.
   FAKE_PAYMENT_WEBHOOK_SECRET: Joi.string().default('fake-webhook-secret'),
-  // Cron jobs (payment deadline, reconciliation). Tests call the jobs directly.
+  // Scheduled jobs (payment deadline, reconciliation, outbox relay, daily
+  // report) are registered in Redis at startup. Tests turn this off and call
+  // the jobs directly.
   JOBS_ENABLED: Joi.boolean().default(true),
+
+  // Background jobs (Phase 5).
+  // api: HTTP only (adds jobs, never runs them). worker: runs jobs, no HTTP.
+  // all: both in one process (local development).
+  APP_ROLE: Joi.string().valid('api', 'worker', 'all').default('all'),
+  // Redis key prefix for the queues (lets several apps share one Redis).
+  QUEUE_PREFIX: Joi.string().default('shop'),
+  // First retry delay; it doubles on every attempt.
+  JOB_BACKOFF_MS: Joi.number().integer().min(1).default(5000),
+  // smtp: real sending (Mailpit locally). fake: kept in memory (tests).
+  EMAIL_TRANSPORT: Joi.string().valid('smtp', 'fake').default('smtp'),
+  SMTP_URL: Joi.string()
+    .uri({ scheme: ['smtp', 'smtps'] })
+    .default('smtp://localhost:1025'),
+  EMAIL_FROM: Joi.string().default('Shop <no-reply@shop.test>'),
+  // Comma-separated. Empty: every admin user gets the alerts.
+  ADMIN_ALERT_EMAILS: Joi.string().allow('').default(''),
+  // The page (web or app deep link) that receives ?token=... to reset a password.
+  PASSWORD_RESET_URL: Joi.string()
+    .uri()
+    .default('http://localhost:3000/reset-password'),
+  // "Yesterday" for the daily report is computed in this time zone.
+  REPORT_TIMEZONE: Joi.string()
+    .custom((tz: string) => {
+      new Intl.DateTimeFormat('en', { timeZone: tz }); // throws if unknown
+      return tz;
+    })
+    .default('Africa/Cairo')
+    .messages({ 'any.custom': '{{#label}} must be an IANA time zone' }),
+  // Bull Board at /admin/queues (basic auth, user "admin"). Unset: no dashboard.
+  QUEUE_DASHBOARD_PASSWORD: Joi.string().min(16).optional(),
   ...paymobKeys(),
   ...xpayKeys(),
 

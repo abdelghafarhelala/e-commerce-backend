@@ -110,3 +110,46 @@ describe('env validation: payments', () => {
     expect(error?.details[0].path[0]).toBe('PAYMENT_PROVIDER');
   });
 });
+
+/** Phase 5, Step 0: queues, emails and reports. */
+describe('env validation: background jobs', () => {
+  const base = {
+    MONGO_URI: 'mongodb://localhost:27018/x',
+    REDIS_URL: 'redis://localhost:6379',
+    CORS_ORIGINS: 'http://localhost',
+    JWT_ACCESS_SECRET: 'x'.repeat(32),
+    JWT_ACCESS_EXPIRES: '15m',
+  };
+  const check = (extra: Record<string, unknown>) =>
+    envValidationSchema.validate({ ...base, ...extra }) as {
+      error?: { details: { path: (string | number)[] }[] };
+      value: Record<string, unknown>;
+    };
+
+  it('runs API and worker in one process by default, mails to Mailpit', () => {
+    const { error, value } = check({});
+    expect(error).toBeUndefined();
+    expect(value).toMatchObject({
+      APP_ROLE: 'all',
+      EMAIL_TRANSPORT: 'smtp',
+      SMTP_URL: 'smtp://localhost:1025',
+      REPORT_TIMEZONE: 'Africa/Cairo',
+    });
+  });
+
+  it('rejects an unknown role and an unknown time zone', () => {
+    const bad = check({ APP_ROLE: 'both', REPORT_TIMEZONE: 'Mars/Olympus' });
+    expect(bad.error?.details.map((d) => d.path[0])).toEqual([
+      'APP_ROLE',
+      'REPORT_TIMEZONE',
+    ]);
+  });
+
+  it('a queue dashboard password, when set, must be long', () => {
+    const weak = check({ QUEUE_DASHBOARD_PASSWORD: 'admin' });
+    expect(weak.error?.details[0].path[0]).toBe('QUEUE_DASHBOARD_PASSWORD');
+    expect(check({ QUEUE_DASHBOARD_PASSWORD: 'x'.repeat(16) }).error).toBe(
+      undefined,
+    );
+  });
+});
