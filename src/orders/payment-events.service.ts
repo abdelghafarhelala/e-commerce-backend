@@ -1,28 +1,75 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
-import { Model } from 'mongoose';
-import type { PaymentEvent } from '../payments/payment-provider';
+import { ClientSession, Connection, Model } from 'mongoose';
+import { OutboxService } from '../outbox/outbox.service';
+import { PaymentAttemptsService } from '../payments/payment-attempts.service';
+import type { PaymentEvent, ProviderName } from '../payments/payment-provider';
+import {
+  PaymentStatus,
+  paymentStatusesBefore,
+} from '../payments/payment-state';
+import { Payment, PaymentDocument } from '../payments/schemas/payment.schema';
 import {
   WebhookEvent,
   WebhookEventDocument,
   WebhookEventResult,
 } from '../payments/schemas/webhook-event.schema';
+import { OrderPaymentStatus, OrderStatus } from './order-state';
+import { OrdersService, SYSTEM_ACTOR } from './orders.service';
+import { Order, OrderDocument } from './schemas/order.schema';
 
 export interface EventOutcome {
   result: WebhookEventResult | 'duplicate';
   note: string | null;
 }
 
+interface Decision extends EventOutcome {
+  /** Runs AFTER the commit (HTTP calls, e.g. a refund). */
+  after?: () => Promise<void>;
+}
+
+const processed = (note: string | null = null): Decision => ({
+  result: WebhookEventResult.Processed,
+  note,
+});
+const ignored = (note: string): Decision => ({
+  result: WebhookEventResult.Ignored,
+  note,
+});
+const flagged = (note: string): Decision => ({
+  result: WebhookEventResult.Flagged,
+  note,
+});
+
+/** E11000 on the webhook_events {provider, eventId} index = already received. */
+const isDuplicateEvent = (error: unknown) => {
+  const e = error as { code?: number; keyPattern?: Record<string, unknown> };
+  return e?.code === 11000 && !!e.keyPattern && 'eventId' in e.keyPattern;
+};
+
 /**
  * What a provider event MEANS for our payments and orders.
- * Webhooks and reconciliation both come through here (one path).
+ * Webhooks and reconciliation both come through here: ONE place decides
+ * what "paid" means.
+ *
+ * Everything happens in one transaction, starting with inserting the event:
+ * - a duplicate (same eventId) fails on the unique index -> "duplicate";
+ * - if processing crashes, the event row is rolled back too, so the
+ *   provider's retry is processed normally (not mistaken for a duplicate).
  */
 @Injectable()
 export class PaymentEventsService {
   constructor(
+    @InjectConnection() private readonly connection: Connection,
     @InjectModel(WebhookEvent.name)
     private readonly eventModel: Model<WebhookEventDocument>,
+    @InjectModel(Payment.name)
+    private readonly paymentModel: Model<PaymentDocument>,
+    @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
+    private readonly paymentAttempts: PaymentAttemptsService,
+    private readonly ordersService: OrdersService,
+    private readonly outbox: OutboxService,
   ) {}
 
   /** A request with a bad signature: keep it (attack detection), do nothing. */
@@ -43,7 +90,143 @@ export class PaymentEventsService {
     event: PaymentEvent,
     payload: unknown,
   ): Promise<EventOutcome> {
-    await this.eventModel.create({ provider, eventId: event.eventId, payload });
-    return { result: WebhookEventResult.Ignored, note: 'not processed yet' };
+    let decision: Decision;
+    try {
+      decision = await this.connection.transaction(async (session) => {
+        const [stored] = await this.eventModel.create(
+          [{ provider, eventId: event.eventId, payload }],
+          { session },
+        );
+        const d = await this.apply(provider, event, session);
+        await this.eventModel.updateOne(
+          { _id: stored._id },
+          { $set: { processedAt: new Date(), result: d.result, note: d.note } },
+          { session },
+        );
+        return d;
+      });
+    } catch (error) {
+      if (isDuplicateEvent(error)) {
+        return { result: 'duplicate', note: null };
+      }
+      throw error;
+    }
+    if (decision.after) {
+      await decision.after();
+    }
+    return { result: decision.result, note: decision.note };
+  }
+
+  // ---------------------------------------------------------------------------
+
+  private async apply(
+    provider: string,
+    event: PaymentEvent,
+    session: ClientSession,
+  ): Promise<Decision> {
+    const payment = await this.paymentModel
+      .findOne({
+        provider: provider as ProviderName,
+        providerRef: event.providerRef,
+      })
+      .session(session)
+      .exec();
+    if (!payment) {
+      return flagged(`unknown payment reference ${event.providerRef}`);
+    }
+    // Never trust the amount just because the signature is valid: a session
+    // created with a tampered amount is still "validly" paid.
+    if (
+      event.amount !== payment.amount ||
+      event.currency !== payment.currency
+    ) {
+      return flagged(
+        `amount/currency mismatch: got ${event.amount} ${event.currency}, ` +
+          `expected ${payment.amount} ${payment.currency}`,
+      );
+    }
+
+    const next = event.status as PaymentStatus;
+    // Forward-only, with the allowed "from" statuses IN the filter.
+    const moved = await this.paymentModel
+      .findOneAndUpdate(
+        { _id: payment._id, status: { $in: paymentStatusesBefore(next) } },
+        {
+          $set: {
+            status: next,
+            lastEventAt: event.occurredAt,
+            ...(event.providerTransactionId
+              ? { providerTransactionId: event.providerTransactionId }
+              : {}),
+          },
+        },
+        { new: true, session },
+      )
+      .exec();
+    if (!moved) {
+      return ignored(`stale: payment is already ${payment.status}`);
+    }
+
+    if (next === PaymentStatus.Succeeded) {
+      return this.onSucceeded(moved, event, session);
+    }
+    return processed();
+  }
+
+  private async onSucceeded(
+    payment: PaymentDocument,
+    event: PaymentEvent,
+    session: ClientSession,
+  ): Promise<Decision> {
+    const order = await this.orderModel
+      .findById(payment.order)
+      .session(session)
+      .exec();
+    if (!order) {
+      return flagged('payment for a missing order');
+    }
+    if (order.paymentStatus !== OrderPaymentStatus.Unpaid) {
+      // Two attempts both succeeded: the customer paid twice.
+      return flagged(
+        `order already ${order.paymentStatus}: this payment needs a refund`,
+      );
+    }
+    if (order.status === OrderStatus.AwaitingPayment) {
+      const updated = await this.orderModel
+        .findOneAndUpdate(
+          { _id: order._id, status: OrderStatus.AwaitingPayment },
+          {
+            $set: {
+              status: OrderStatus.Pending,
+              paymentStatus: OrderPaymentStatus.Paid,
+              paidAt: event.occurredAt,
+              paymentDeadline: null,
+            },
+            $push: {
+              statusHistory: this.ordersService.historyEntry(
+                OrderStatus.AwaitingPayment,
+                OrderStatus.Pending,
+                SYSTEM_ACTOR,
+                'payment received',
+              ),
+            },
+          },
+          { new: true, session },
+        )
+        .exec();
+      if (!updated) {
+        // Changed under us: abort, the transaction is retried with fresh data.
+        throw new Error('order changed while processing a payment');
+      }
+      await this.paymentAttempts.expireOpen(order._id, session);
+      await this.outbox.add(
+        'order.paid',
+        { orderNumber: order.orderNumber },
+        session,
+        `order.paid:${order.orderNumber}`,
+      );
+      return processed();
+    }
+    return flagged(`payment received for an order that is ${order.status}`);
   }
 }

@@ -18,6 +18,7 @@ import { ResponseMessage } from '../common/decorators/response-message.decorator
 import {
   InvalidWebhookSignatureError,
   PAYMENT_PROVIDER,
+  type PaymentEvent,
   type PaymentProvider,
 } from '../payments/payment-provider';
 import { PaymentEventsService } from './payment-events.service';
@@ -51,7 +52,7 @@ export class PaymentWebhooksController {
       throw new BadRequestException('raw body missing');
     }
     const payload = readPayload(req.rawBody);
-    let event;
+    let event: PaymentEvent;
     try {
       event = this.provider.parseWebhook({
         rawBody: req.rawBody,
