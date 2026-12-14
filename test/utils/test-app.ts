@@ -33,6 +33,15 @@ export async function createTestApp(): Promise<TestContext> {
   });
   configureApp(app);
   await app.init();
+  // Listen once, on 127.0.0.1 explicitly, for the whole suite.
+  // Without this, supertest calls listen(0) for every request: that binds the
+  // IPv6 wildcard "::", and macOS may hand it a port another program already
+  // holds on 127.0.0.1 (editor language servers, OrbStack, desktop apps). Supertest
+  // then sends the request to 127.0.0.1:<port>, the more specific socket wins,
+  // and the OTHER program answers: random 404/401/200 or ECONNRESET.
+  // Bound to 127.0.0.1 itself, the kernel never gives us a port that is taken
+  // there, and supertest reuses this server instead of opening one per request.
+  await app.listen(0, '127.0.0.1');
 
   const connection = app.get<Connection>(getConnectionToken());
   if (!connection.name.endsWith('_test')) {
