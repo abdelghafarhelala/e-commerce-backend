@@ -410,13 +410,57 @@ Rules to write down: who may refund (admin only), full refunds only in this phas
 
 ## Concepts you should be able to explain after this phase
 
-- Why webhooks, not redirects, are the source of truth
-- HMAC signatures, raw bodies, and why comparisons must be constant-time
-- At-least-once delivery, and why every consumer must be idempotent
-- Out-of-order events, and state machines that only move forward
-- Ports and adapters: why the provider sits behind an interface
-- Why external calls happen after a transaction commits
-- Reconciliation as the safety net for lost messages
-- The dual-write problem and the transactional outbox
-- Reservations, deadlines, and the late-payment edge case
-- Why your servers should never see card numbers (PCI DSS)
+### 1. Why webhooks, not redirects, are the source of truth
+The redirect happens **in the customer's browser**. Two things go wrong with it:
+- **It can be faked.** `https://shop/return?success=true&order=ORD-…` is just a URL. Anyone can type it.
+- **It can be lost.** The customer pays, then the phone loses signal, the app is killed, or the WebView is closed before the page loads. The money was taken, but your server never hears about it.
+
+The webhook goes **from the provider's server to yours**, it's **signed**, and the provider **retries it** until you answer 200. So the redirect only says "the customer is back, go and check"; the webhook (or reconciliation) is what changes the payment state.
+
+### 2. HMAC signatures, raw bodies, and why comparisons must be constant-time
+- **HMAC** = a hash of the message mixed with a **secret only you and the provider know**: `HMAC-SHA512(secret, message)`. An attacker can't compute a valid signature without the secret, and changing one byte of the message changes the whole signature. So a valid signature proves *who sent it* and *that it wasn't changed*.
+- **Raw body:** the signature is computed over **exact bytes**. If your framework parses the JSON and you re-serialize it, `{"a":1, "b":2}` can become `{"a":1,"b":2}`: same data, different bytes, different hash, so the check fails. That's why we keep `req.rawBody` (Stripe-style). Paymob signs selected *fields* instead, so for Paymob the order of those fields is what matters.
+- **Constant-time:** `a === b` stops at the **first different character**. A signature starting with the right character takes a few nanoseconds longer to reject. With enough requests an attacker can measure this and guess the signature character by character. `crypto.timingSafeEqual` always compares **every** byte, so the time reveals nothing.
+
+### 3. At-least-once delivery, and why every consumer must be idempotent
+A network can't guarantee "exactly once". If the provider sends a webhook and your `200` gets lost on the way back, the provider can't know whether you got it, so it **sends it again**. Providers choose "at least once" (never lose a message, sometimes duplicate it) over "at most once" (never duplicate, sometimes lose it), because losing a payment is worse.
+
+So **duplicates are normal, not a bug**, and the receiver must make them harmless: processing the same event twice must have the same effect as once (**idempotent**). We do that with a unique index on `{provider, eventId}`: the second insert fails with E11000, and we answer 200 without doing anything. The same idea as Phase 3's `Idempotency-Key`, but now *we* are the server receiving retries.
+
+### 4. Out-of-order events, and state machines that only move forward
+Events travel separately, through retries and different servers, so **"pending" sent at 10:00 can arrive after "succeeded" sent at 10:01**. If you apply events in arrival order, the payment goes back to pending, which is wrong.
+
+The fix: a **state machine** (created → pending → succeeded → refunded) where only forward moves are allowed, enforced **in the update filter**: `updateOne({ _id, status: { $in: allowedFrom } }, { $set: { status: next } })`. A stale event matches nothing, so it's recorded as `ignored`. Using the filter (not "read, check in JS, then write") also makes it safe when two events arrive at the same moment, the same as the order transitions in Phase 3.
+
+### 5. Ports and adapters: why the provider sits behind an interface
+- The **port** is the interface your app needs (`createPayment`, `parseWebhook`, `fetchStatus`, `refund`), written in **your** words (`PaymentEvent`, amounts in piasters).
+- **Adapters** translate that to each provider (Paymob's `amount_cents` and HMAC field list, Stripe's signed body…).
+
+Benefits: tests use a **fake adapter** with no network and no secrets; provider quirks live in **one file**; switching or adding a provider doesn't touch checkout or order code. Also called **hexagonal architecture**. You'll see it in real teams for anything external: email, SMS, storage, shipping companies.
+
+### 6. Why external calls happen after a transaction commits
+- **A transaction can be retried or rolled back; an HTTP call can't be undone.** `connection.transaction()` re-runs its callback on transient errors. A provider call inside it would create **two** payment sessions. If the transaction then aborts, the provider has a payment for an order that doesn't exist.
+- **Locks and time.** The provider may take 2–10 seconds. Meanwhile the transaction stays open, holding the stock documents, and other checkouts wait or conflict.
+- **Order of facts.** Committing first means the order **exists** before any money can move, so a webhook always finds something to attach to.
+
+The cost: the call can fail **after** the commit. So we design for it: the order stays `awaiting_payment`, the response says `PAYMENT_NOT_STARTED`, and `POST /orders/:n/pay` retries.
+
+### 7. Reconciliation as the safety net for lost messages
+Even with retries, webhooks get lost: your server was deploying, the tunnel URL changed, the provider gave up after N retries. Webhooks are a **push** channel; reconciliation is **pull**: periodically ask the provider "what is the status of payment X?" for payments stuck in `created/pending`.
+
+Key rule: the answer goes through **the same processing code as a webhook**. One place decides what "paid" means, and deduplication still works if the real webhook arrives later. Banks and finance teams do the same thing at a bigger scale: they compare their records with the provider's daily settlement file, and every difference becomes a ticket.
+
+### 8. The dual-write problem and the transactional outbox
+"Mark the order paid" (database) and "send the email" (another system) can't share one transaction. Whatever order you do them in, a crash in between leaves them disagreeing: paid but never told, or told but not paid. Doing the email *inside* the transaction is worse, because the transaction can be retried (duplicate emails) or rolled back (email for nothing).
+
+**Outbox:** don't do the side effect; **write a row saying it must be done** (`outbox: {type: 'order.paid', …}`) **in the same transaction** as the order change. Both are committed or neither is. A separate worker later reads pending rows, sends the email, and marks them sent. If it crashes it retries, so delivery is at-least-once, and the receiver must be idempotent again (concept 3).
+
+### 9. Reservations, deadlines, and the late-payment edge case
+- **Reservation:** stock is taken **at checkout**, before payment, so two customers can't both pay for the last item. But reserved stock that is never paid blocks real buyers, so…
+- **Deadline:** unpaid card orders are released after N minutes by a job (stock back, order cancelled, attempts expired). The job reuses Phase 3's cancel logic.
+- **Late payment:** the customer pays **after** the release. Now you have money for a cancelled order. You need a **written rule**: try to re-reserve the stock atomically; if it works, revive the order; if not, refund automatically. Making the provider's session expire *before* your deadline reduces how often this happens, but never to zero, because clocks and networks disagree.
+
+### 10. Why your servers should never see card numbers (PCI DSS)
+**PCI DSS** is the card industry's security standard. If card numbers **pass through** your servers (even if you never store them), your servers, network, logs, deploy pipeline and staff fall under hundreds of requirements and audits. A single `console.log(req.body)` could leak thousands of cards.
+
+With **hosted checkout**, the customer types the card **on the provider's page**. You only receive a reference and a status. You're in the smallest compliance scope (a short self-assessment), and a breach of your database leaks no card data. The rule for any team: **never build your own card form unless the company is ready to become a PCI-audited payment company.**
