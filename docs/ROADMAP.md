@@ -165,6 +165,8 @@ The DTOs already require integer prices in the smallest unit (`@IsInt()`, "price
 
 ## Phase 5 — Background jobs & queues (≈ 1–2 weeks)
 
+📄 Step-by-step guide: [phase-5-background-jobs.md](./phase-5-background-jobs.md)
+
 **Build**: BullMQ + Redis (`@nestjs/bullmq`). Jobs: send emails (order confirmation, password reset), release expired stock reservations, low-stock alerts (you already have `lowStockThreshold`), a nightly sales report.
 
 **Problems you will hit**

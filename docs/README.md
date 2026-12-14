@@ -37,6 +37,7 @@
 | [phase-2-cart.md](./phase-2-cart.md) | Phase 2: storefront reads, cart (guest token, atomic updates, recompute, merge, TTL) |
 | [phase-3-orders-checkout.md](./phase-3-orders-checkout.md) | Phase 3: addresses, order snapshots, order numbers, checkout transaction, idempotency keys, state machine, cancel, IDOR |
 | [phase-4-payments.md](./phase-4-payments.md) | Phase 4: provider abstraction, card checkout + reservation, signed webhooks, idempotent event processing, deadlines and late payments, reconciliation, outbox, refunds |
+| [phase-5-background-jobs.md](./phase-5-background-jobs.md) | Phase 5: BullMQ queues, worker process, outbox relay, retries/backoff/dead letters, idempotent consumers, schedulers on many servers, low-stock alerts, password reset, nightly report, graceful shutdown |
 
 ## Related frontend
 
