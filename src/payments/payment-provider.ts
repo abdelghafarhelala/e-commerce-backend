@@ -7,7 +7,7 @@
 
 export const PAYMENT_PROVIDER = Symbol('PAYMENT_PROVIDER');
 
-export type ProviderName = 'fake' | 'paymob';
+export type ProviderName = 'fake' | 'paymob' | 'xpay';
 
 export type PaymentEventStatus =
   'pending' | 'succeeded' | 'failed' | 'refunded';
@@ -40,8 +40,11 @@ export interface WebhookRequest {
 export interface PaymentEvent {
   /** Unique per event: the deduplication key. */
   eventId: string;
-  /** Links the event to our Payment attempt. */
-  providerRef: string;
+  /**
+   * Links the event to our Payment attempt. null when the provider's event
+   * doesn't carry it (e.g. XPay refunds): then providerTransactionId does.
+   */
+  providerRef: string | null;
   providerTransactionId: string | null;
   status: PaymentEventStatus;
   amount: number;
@@ -61,8 +64,12 @@ export interface PaymentProvider {
 
   createPayment(input: CreatePaymentInput): Promise<CreatedPayment>;
 
-  /** Verifies the signature and maps the payload. Throws InvalidWebhookSignatureError. */
-  parseWebhook(req: WebhookRequest): PaymentEvent;
+  /**
+   * Verifies the signature and maps the payload. Throws
+   * InvalidWebhookSignatureError. null = genuine, but an event type we
+   * don't use (answer 200, do nothing).
+   */
+  parseWebhook(req: WebhookRequest): PaymentEvent | null;
 
   /** Asks the provider directly (reconciliation). null = nothing known yet. */
   fetchStatus(providerRef: string): Promise<PaymentEvent | null>;

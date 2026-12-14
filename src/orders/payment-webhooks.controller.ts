@@ -52,7 +52,7 @@ export class PaymentWebhooksController {
       throw new BadRequestException('raw body missing');
     }
     const payload = readPayload(req.rawBody);
-    let event: PaymentEvent;
+    let event: PaymentEvent | null;
     try {
       event = this.provider.parseWebhook({
         rawBody: req.rawBody,
@@ -65,6 +65,9 @@ export class PaymentWebhooksController {
         throw new UnauthorizedException('invalid signature');
       }
       throw error;
+    }
+    if (!event) {
+      return { result: 'ignored' }; // genuine, but a type we don't use
     }
     // 200 for duplicates and ignored events too: anything else makes the
     // provider retry (and eventually disable our endpoint).

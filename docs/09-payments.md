@@ -9,6 +9,7 @@ Built in [Phase 4](./phase-4-payments.md). Cash on delivery (`cod`) is unchanged
 | [`src/payments/payment-provider.ts`](../src/payments/payment-provider.ts) | The **port**: `PaymentProvider` (`createPayment`, `parseWebhook`, `fetchStatus`, `refund`) and `PaymentEvent`, in our words (piasters, our statuses) |
 | [`src/payments/providers/fake.provider.ts`](../src/payments/providers/fake.provider.ts) | In-memory adapter for tests and local dev. Signs webhooks with HMAC-SHA256 over the **raw body** (header `x-fake-signature`). Test helpers: `webhook()`, `setStatus()`, `failNextCreate()`, `failNextRefund()`, `refunds` |
 | [`src/payments/providers/paymob.provider.ts`](../src/payments/providers/paymob.provider.ts) | Paymob adapter: Intention API, Unified Checkout URL, HMAC-SHA512 over a fixed field list (`hmac` query param). ⚠️ Verify endpoints against Paymob's docs with one sandbox payment |
+| [`src/payments/providers/xpay.provider.ts`](../src/payments/providers/xpay.provider.ts) | XPay adapter (from docs.xpay.app): Checkout Sessions (`providerRef` = `cs_…`), webhooks `XPay-Signature: t=…,v1=…` = HMAC-SHA256 of `t.rawBody` (max 5 min old), paid only when `paymentStatus === "paid"`, refunds by payment intent with an `Idempotency-Key`. Refund events carry no session id, so they're matched by `providerTransactionId` (the payment intent) |
 | [`src/payments/providers/signature.ts`](../src/payments/providers/signature.ts) | `safeEqualHex`: constant-time comparison (`timingSafeEqual`) |
 | [`src/payments/payment-state.ts`](../src/payments/payment-state.ts) | Payment state machine (forward-only) |
 | [`src/payments/payment-attempts.service.ts`](../src/payments/payment-attempts.service.ts) | Starts an attempt at the provider (idempotent per order + key), `latestFor`, `expireOpen` |
@@ -112,6 +113,15 @@ Money arrives for a cancelled order:
 5. Still `unpaid` after a minute: show "We're confirming your payment, we'll notify you" and let the order screen refresh later (reconciliation may confirm it a few minutes later).
 6. Show `paymentDeadline` on unpaid orders: "Unpaid orders are cancelled after 15 minutes."
 7. Refund states to display: `refund_pending` "Refund in progress", `refunded` "Refunded".
+
+## Trying it with XPay test mode
+1. `.env`: `PAYMENT_PROVIDER=xpay`, `XPAY_SECRET_KEY=sk_test_…` (Developers → API keys; the `pk_` key isn't needed).
+2. `cloudflared tunnel --url http://localhost:3001` → `APP_PUBLIC_URL=https://….trycloudflare.com`.
+3. XPay dashboard → Developers → Webhooks → Add endpoint: `https://<tunnel>/payments/webhooks/xpay`, events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `refund.created`, `refund.updated`. Copy the `whsec_…` secret (shown once) into `XPAY_WEBHOOK_SECRET`.
+4. Start the app, checkout with `paymentMethod: "card"`, open `checkoutUrl`, pay with `5123 4500 0000 0008`, expiry `01/39` (approved; `05/39` = declined), CVC `100`, and choose success on the 3-D Secure test page.
+5. XPay sessions live at least **30 minutes**, longer than our 15-minute deadline: a customer can pay after the release. That's the late-payment rule (re-reserve or refund).
+
+Tests always use the fake provider (`test/setup-env.ts` forces it), whatever `.env` says.
 
 ## Trying it with the Paymob sandbox
 1. Paymob **test** account; put the test keys in `.env` with `PAYMENT_PROVIDER=paymob`.

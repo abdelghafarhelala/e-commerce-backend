@@ -1,0 +1,246 @@
+import { createHmac } from 'node:crypto';
+import { InvalidWebhookSignatureError } from '../payment-provider';
+import { XPayPaymentProvider } from './xpay.provider';
+
+/**
+ * XPay (Egypt) adapter, from docs.xpay.app. Webhooks are signed like
+ * Stripe: header `XPay-Signature: t=<unix>,v1=<hex>`, HMAC-SHA256 of
+ * `${t}.${rawBody}`, rejected when older than 5 minutes.
+ */
+describe('XPayPaymentProvider', () => {
+  const secret = 'whsec_test_123';
+  const now = 1_800_000_000; // seconds
+  const provider = new XPayPaymentProvider({
+    secretKey: 'sk_test_abc',
+    webhookSecret: secret,
+    baseUrl: 'https://api.xpay.app',
+    publicUrl: 'https://shop.test',
+    sessionMinutes: 30,
+    now: () => now * 1000,
+  });
+
+  const sign = (raw: string, t = now) =>
+    `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${raw}`).digest('hex')}`;
+
+  const event = (type: string, object: Record<string, unknown>) =>
+    JSON.stringify({
+      id: 'evt_test_1',
+      object: 'event',
+      type,
+      created: '2026-12-14T10:00:00.000Z',
+      livemode: false,
+      data: { object },
+    });
+
+  const session = (over: Record<string, unknown> = {}) => ({
+    id: 'cs_test_1',
+    object: 'checkout.session',
+    status: 'complete',
+    paymentStatus: 'paid',
+    currency: 'EGP',
+    amountTotal: 25000,
+    paymentIntentId: 'pi_test_1',
+    ...over,
+  });
+
+  const parse = (raw: string, signature: string | undefined) =>
+    provider.parseWebhook({
+      rawBody: Buffer.from(raw),
+      query: {},
+      headers: signature ? { 'xpay-signature': signature } : {},
+    });
+
+  describe('webhook signature', () => {
+    const raw = event('checkout.session.completed', session());
+
+    it('accepts a correctly signed event', () => {
+      expect(parse(raw, sign(raw))).toMatchObject({ status: 'succeeded' });
+    });
+
+    it('rejects a changed body, a wrong secret, or no header', () => {
+      expect(() => parse(raw.replace('25000', '100'), sign(raw))).toThrow(
+        InvalidWebhookSignatureError,
+      );
+      const wrong = `t=${now},v1=${createHmac('sha256', 'whsec_other').update(`${now}.${raw}`).digest('hex')}`;
+      expect(() => parse(raw, wrong)).toThrow(InvalidWebhookSignatureError);
+      expect(() => parse(raw, undefined)).toThrow(InvalidWebhookSignatureError);
+      expect(() => parse(raw, 'garbage')).toThrow(InvalidWebhookSignatureError);
+    });
+
+    it('rejects a correctly signed but OLD event (replay attack)', () => {
+      expect(() => parse(raw, sign(raw, now - 301))).toThrow(
+        /too old|timestamp/,
+      );
+      expect(parse(raw, sign(raw, now - 299))).not.toBeNull();
+    });
+  });
+
+  describe('mapping events to OUR shape', () => {
+    const map = (type: string, object: Record<string, unknown>) => {
+      const raw = event(type, object);
+      return parse(raw, sign(raw));
+    };
+
+    it('completed + paid -> succeeded, with the session id as our reference', () => {
+      expect(map('checkout.session.completed', session())).toEqual({
+        eventId: 'evt_test_1',
+        providerRef: 'cs_test_1',
+        providerTransactionId: 'pi_test_1',
+        status: 'succeeded',
+        amount: 25000,
+        currency: 'EGP',
+        occurredAt: new Date('2026-12-14T10:00:00.000Z'),
+      });
+    });
+
+    it('completed but UNPAID (e.g. Fawry reference issued) -> pending, never paid', () => {
+      expect(
+        map('checkout.session.completed', session({ paymentStatus: 'unpaid' }))
+          ?.status,
+      ).toBe('pending');
+    });
+
+    it('async success, async failure and expiry', () => {
+      expect(
+        map('checkout.session.async_payment_succeeded', session())?.status,
+      ).toBe('succeeded');
+      expect(
+        map(
+          'checkout.session.async_payment_failed',
+          session({ paymentStatus: 'unpaid' }),
+        )?.status,
+      ).toBe('failed');
+      expect(
+        map(
+          'checkout.session.expired',
+          session({ status: 'expired', paymentStatus: 'unpaid' }),
+        )?.status,
+      ).toBe('failed');
+    });
+
+    it('a succeeded refund -> refunded, found by payment intent (no session id on refunds)', () => {
+      expect(
+        map('refund.updated', {
+          id: 're_1',
+          object: 'refund',
+          status: 'succeeded',
+          amount: 25000,
+          currency: 'EGP',
+          paymentIntentId: 'pi_test_1',
+        }),
+      ).toMatchObject({
+        status: 'refunded',
+        providerRef: null,
+        providerTransactionId: 'pi_test_1',
+        amount: 25000,
+      });
+    });
+
+    it('events we do not use are verified, then ignored (null)', () => {
+      expect(map('customer.created', { id: 'cus_1' })).toBeNull();
+      expect(
+        map('refund.created', {
+          id: 're_1',
+          status: 'pending',
+          amount: 1,
+          currency: 'EGP',
+          paymentIntentId: 'pi_1',
+        }),
+      ).toBeNull();
+    });
+  });
+
+  describe('API calls', () => {
+    let calls: { url: string; init: RequestInit }[];
+    beforeEach(() => {
+      calls = [];
+      jest.spyOn(global, 'fetch').mockImplementation((url, init) => {
+        calls.push({ url: url as string, init: init ?? {} });
+        return Promise.resolve(
+          new Response(
+            JSON.stringify(
+              session({
+                status: 'open',
+                paymentStatus: 'unpaid',
+                url: 'https://checkout.xpay.app/c/cs_test_1',
+              }),
+            ),
+            { status: 201 },
+          ),
+        );
+      });
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it('createPayment: hosted session in piasters, bearer key, idempotency key, order in metadata', async () => {
+      const created = await provider.createPayment({
+        orderNumber: 'ORD-2026-000001',
+        amount: 25000,
+        currency: 'EGP',
+        customer: {
+          name: 'Sara Ali',
+          email: 's@x.com',
+          phone: '+201001234567',
+        },
+        idempotencyKey: 'ORD-2026-000001:k1',
+      });
+      expect(created).toEqual({
+        providerRef: 'cs_test_1',
+        checkoutUrl: 'https://checkout.xpay.app/c/cs_test_1',
+      });
+
+      const [call] = calls;
+      expect(call.url).toBe('https://api.xpay.app/checkout/sessions');
+      const headers = call.init.headers as Record<string, string>;
+      expect(headers.Authorization).toBe('Bearer sk_test_abc');
+      expect(headers['Idempotency-Key']).toBe('ORD-2026-000001:k1');
+      const body = JSON.parse(call.init.body as string) as unknown;
+      expect(body).toMatchObject({
+        mode: 'payment',
+        currency: 'EGP',
+        lineItems: [
+          {
+            quantity: 1,
+            priceData: {
+              currency: 'EGP',
+              unitAmount: 25000,
+              productData: { name: 'Order ORD-2026-000001' },
+            },
+          },
+        ],
+        afterCompletion: {
+          type: 'redirect',
+          redirect: { url: 'https://shop.test/payments/return' },
+        },
+        metadata: { orderNumber: 'ORD-2026-000001' },
+        expiresAfterMinutes: 30,
+      });
+    });
+
+    it('refund: by payment intent, full amount, idempotency key', async () => {
+      await provider.refund({
+        providerTransactionId: 'pi_test_1',
+        amount: 25000,
+        idempotencyKey: 'refund:ORD-2026-000001',
+      });
+      const [call] = calls;
+      expect(call.url).toBe('https://api.xpay.app/refunds');
+      expect(
+        (call.init.headers as Record<string, string>)['Idempotency-Key'],
+      ).toBe('refund:ORD-2026-000001');
+      expect(JSON.parse(call.init.body as string)).toMatchObject({
+        paymentIntentId: 'pi_test_1',
+        amount: 25000,
+      });
+    });
+
+    it('fetchStatus reads the session (reconciliation)', async () => {
+      const result = await provider.fetchStatus('cs_test_1');
+      expect(calls[0].url).toBe(
+        'https://api.xpay.app/checkout/sessions/cs_test_1',
+      );
+      expect(calls[0].init.method).toBe('GET');
+      expect(result?.status).toBe('pending'); // open + unpaid
+    });
+  });
+});

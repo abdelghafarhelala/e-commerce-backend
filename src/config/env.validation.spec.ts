@@ -48,6 +48,30 @@ describe('env validation: payments', () => {
     expect(error).toBeUndefined();
   });
 
+  it('xpay needs its secret key and webhook secret, in the right format', () => {
+    const missing = envValidationSchema
+      .validate({ ...base, PAYMENT_PROVIDER: 'xpay' })
+      .error?.details.map((d) => d.path[0]);
+    expect(missing).toEqual(
+      expect.arrayContaining(['XPAY_SECRET_KEY', 'XPAY_WEBHOOK_SECRET']),
+    );
+    const publishableByMistake = envValidationSchema.validate({
+      ...base,
+      PAYMENT_PROVIDER: 'xpay',
+      XPAY_SECRET_KEY: 'pk_test_123',
+      XPAY_WEBHOOK_SECRET: 'whsec_1',
+    }).error;
+    expect(publishableByMistake?.details[0].path[0]).toBe('XPAY_SECRET_KEY');
+    expect(
+      envValidationSchema.validate({
+        ...base,
+        PAYMENT_PROVIDER: 'xpay',
+        XPAY_SECRET_KEY: 'sk_test_123',
+        XPAY_WEBHOOK_SECRET: 'whsec_1',
+      }).error,
+    ).toBeUndefined();
+  });
+
   it('rejects an unknown provider', () => {
     const { error } = envValidationSchema.validate({
       ...base,

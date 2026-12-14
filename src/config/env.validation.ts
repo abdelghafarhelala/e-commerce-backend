@@ -1,5 +1,23 @@
 import Joi from 'joi';
 
+/** Required only when PAYMENT_PROVIDER=xpay. */
+function xpayKeys() {
+  const whenXPay = (schema: Joi.Schema) =>
+    schema.when('PAYMENT_PROVIDER', {
+      is: 'xpay',
+      then: Joi.required(),
+      otherwise: Joi.optional(),
+    });
+  return {
+    // sk_test_... / rk_test_... (server only). The pk_ key isn't needed:
+    // customers pay on XPay's hosted page.
+    XPAY_SECRET_KEY: whenXPay(Joi.string().pattern(/^(sk|rk)_(test|live)_/)),
+    // whsec_... of the webhook endpoint (Developers > Webhooks).
+    XPAY_WEBHOOK_SECRET: whenXPay(Joi.string().pattern(/^whsec_/)),
+    XPAY_BASE_URL: Joi.string().uri().default('https://api.xpay.app'),
+  };
+}
+
 /** Required only when PAYMENT_PROVIDER=paymob (tests/CI run without them). */
 function paymobKeys() {
   const whenPaymob = (schema: Joi.Schema) =>
@@ -50,7 +68,9 @@ export const envValidationSchema = Joi.object({
   FREE_SHIPPING_THRESHOLD: Joi.number().integer().min(0).default(100000),
 
   // Payments (Phase 4). Tests and CI use the fake provider: no secrets.
-  PAYMENT_PROVIDER: Joi.string().valid('fake', 'paymob').default('fake'),
+  PAYMENT_PROVIDER: Joi.string()
+    .valid('fake', 'paymob', 'xpay')
+    .default('fake'),
   // Unpaid card orders give their stock back after this many minutes.
   PAYMENT_DEADLINE_MINUTES: Joi.number().integer().min(1).default(15),
   // Payments still "created/pending" after this long are checked with the provider.
@@ -64,6 +84,7 @@ export const envValidationSchema = Joi.object({
   // Cron jobs (payment deadline, reconciliation). Tests call the jobs directly.
   JOBS_ENABLED: Joi.boolean().default(true),
   ...paymobKeys(),
+  ...xpayKeys(),
 
   SEED_ADMIN_EMAIL: Joi.string().email().optional(),
   SEED_ADMIN_PASSWORD: Joi.string().min(8).optional(),

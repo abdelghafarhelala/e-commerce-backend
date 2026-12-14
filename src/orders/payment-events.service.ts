@@ -144,14 +144,25 @@ export class PaymentEventsService {
     session: ClientSession,
   ): Promise<Decision> {
     const payment = await this.paymentModel
-      .findOne({
-        provider: provider as ProviderName,
-        providerRef: event.providerRef,
-      })
+      .findOne(
+        // Refund events of some providers (XPay) carry only the payment
+        // intent: then the transaction id finds the attempt.
+        event.providerRef
+          ? {
+              provider: provider as ProviderName,
+              providerRef: event.providerRef,
+            }
+          : {
+              provider: provider as ProviderName,
+              providerTransactionId: event.providerTransactionId,
+            },
+      )
       .session(session)
       .exec();
     if (!payment) {
-      return flagged(`unknown payment reference ${event.providerRef}`);
+      return flagged(
+        `unknown payment reference ${event.providerRef ?? event.providerTransactionId}`,
+      );
     }
     // Never trust the amount just because the signature is valid: a session
     // created with a tampered amount is still "validly" paid.

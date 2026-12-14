@@ -5,6 +5,7 @@ import { PaymentAttemptsService } from './payment-attempts.service';
 import { PAYMENT_PROVIDER, PaymentProvider } from './payment-provider';
 import { FakePaymentProvider } from './providers/fake.provider';
 import { PaymobPaymentProvider } from './providers/paymob.provider';
+import { XPayPaymentProvider } from './providers/xpay.provider';
 import { Payment, PaymentSchema } from './schemas/payment.schema';
 import {
   WebhookEvent,
@@ -28,6 +29,19 @@ const models = MongooseModule.forFeature([
       inject: [ConfigService],
       useFactory: (config: ConfigService): PaymentProvider => {
         const publicUrl = config.getOrThrow<string>('APP_PUBLIC_URL');
+        if (config.get<string>('PAYMENT_PROVIDER') === 'xpay') {
+          return new XPayPaymentProvider({
+            secretKey: config.getOrThrow('XPAY_SECRET_KEY'),
+            webhookSecret: config.getOrThrow('XPAY_WEBHOOK_SECRET'),
+            baseUrl: config.getOrThrow('XPAY_BASE_URL'),
+            publicUrl,
+            // XPay's minimum is 30 min, more than our deadline: late
+            // payments can happen, and the late-payment rule handles them.
+            sessionMinutes: Number(
+              config.getOrThrow('PAYMENT_DEADLINE_MINUTES'),
+            ),
+          });
+        }
         if (config.get<string>('PAYMENT_PROVIDER') === 'paymob') {
           return new PaymobPaymentProvider({
             secretKey: config.getOrThrow('PAYMOB_SECRET_KEY'),

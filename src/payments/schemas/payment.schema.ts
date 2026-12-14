@@ -30,7 +30,7 @@ export class Payment {
   @Prop({ required: true })
   orderNumber!: string;
 
-  @Prop({ type: String, enum: ['fake', 'paymob'], required: true })
+  @Prop({ type: String, enum: ['fake', 'paymob', 'xpay'], required: true })
   provider!: ProviderName;
 
   /** The provider's id for this payment session. */
@@ -71,3 +71,8 @@ export const PaymentSchema = SchemaFactory.createForClass(Payment);
 PaymentSchema.index({ provider: 1, providerRef: 1 }, { unique: true });
 PaymentSchema.index({ order: 1, idempotencyKey: 1 }, { unique: true });
 PaymentSchema.index({ status: 1, createdAt: 1 }); // reconciliation scans
+// Refund webhooks that only carry the provider's transaction id.
+PaymentSchema.index(
+  { provider: 1, providerTransactionId: 1 },
+  { partialFilterExpression: { providerTransactionId: { $type: 'string' } } },
+);

@@ -153,6 +153,7 @@ export class PaymentJobsService {
           this.provider.name,
           {
             ...event,
+            providerRef: payment.providerRef,
             eventId: `reconcile:${payment.providerRef}:${event.status}`,
           },
           { source: 'reconciliation', event },
