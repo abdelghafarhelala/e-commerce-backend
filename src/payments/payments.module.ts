@@ -1,14 +1,26 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { MongooseModule } from '@nestjs/mongoose';
 import { PAYMENT_PROVIDER, PaymentProvider } from './payment-provider';
 import { FakePaymentProvider } from './providers/fake.provider';
 import { PaymobPaymentProvider } from './providers/paymob.provider';
+import { Payment, PaymentSchema } from './schemas/payment.schema';
+import {
+  WebhookEvent,
+  WebhookEventSchema,
+} from './schemas/webhook-event.schema';
+
+const models = MongooseModule.forFeature([
+  { name: Payment.name, schema: PaymentSchema },
+  { name: WebhookEvent.name, schema: WebhookEventSchema },
+]);
 
 /**
  * Knows HOW to talk to the payment provider. It does not know what a payment
  * means for an order: that's the orders module (dependencies point one way).
  */
 @Module({
+  imports: [models],
   providers: [
     {
       provide: PAYMENT_PROVIDER,
@@ -34,6 +46,6 @@ import { PaymobPaymentProvider } from './providers/paymob.provider';
       },
     },
   ],
-  exports: [PAYMENT_PROVIDER],
+  exports: [PAYMENT_PROVIDER, models],
 })
 export class PaymentsModule {}

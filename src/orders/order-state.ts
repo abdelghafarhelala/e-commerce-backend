@@ -7,9 +7,13 @@
  *                 │                ▲                 │
  * pending ──► confirmed ──► processing ──► shipped ──► delivered ──► returned
  *
- * (Phase 4 adds `awaiting_payment` -> `pending` for online payments.)
+ * Card orders start one step earlier (Phase 4):
+ *
+ * awaiting_payment ──► pending ──► ...      (paid in time: only a PAYMENT does this)
+ *        └───────────► cancelled            (deadline passed / customer gave up)
  */
 export enum OrderStatus {
+  AwaitingPayment = 'awaiting_payment',
   Pending = 'pending',
   Confirmed = 'confirmed',
   Processing = 'processing',
@@ -21,9 +25,19 @@ export enum OrderStatus {
 
 export enum PaymentMethod {
   CashOnDelivery = 'cod',
+  Card = 'card',
+}
+
+/** Money, separate from the delivery status: a cancelled order can still be "paid". */
+export enum OrderPaymentStatus {
+  Unpaid = 'unpaid',
+  Paid = 'paid',
+  RefundPending = 'refund_pending',
+  Refunded = 'refunded',
 }
 
 export const TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
+  [OrderStatus.AwaitingPayment]: [OrderStatus.Pending, OrderStatus.Cancelled],
   [OrderStatus.Pending]: [OrderStatus.Confirmed, OrderStatus.Cancelled],
   [OrderStatus.Confirmed]: [OrderStatus.Processing, OrderStatus.Cancelled],
   [OrderStatus.Processing]: [OrderStatus.Shipped, OrderStatus.Cancelled],
@@ -35,8 +49,14 @@ export const TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
 
 /** A customer may cancel their own order only before it is being prepared. */
 export const CUSTOMER_CANCELLABLE: readonly OrderStatus[] = [
+  OrderStatus.AwaitingPayment,
   OrderStatus.Pending,
   OrderStatus.Confirmed,
+];
+
+/** Only a verified payment may make these moves, never an admin's click. */
+export const PAYMENT_ONLY_TRANSITIONS: readonly [OrderStatus, OrderStatus][] = [
+  [OrderStatus.AwaitingPayment, OrderStatus.Pending],
 ];
 
 export function canTransition(from: OrderStatus, to: OrderStatus): boolean {

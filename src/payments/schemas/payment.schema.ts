@@ -1,0 +1,67 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
+import { integerMinorUnits } from '../../common/validators/money';
+import type { ProviderName } from '../payment-provider';
+import { PaymentStatus } from '../payment-state';
+
+export type PaymentDocument = HydratedDocument<Payment>;
+
+/**
+ * One payment ATTEMPT for an order. Separate collection (not embedded):
+ * an order can have several attempts, and webhooks look attempts up by
+ * the provider's reference.
+ */
+@Schema({
+  timestamps: true,
+  collection: 'payments',
+  toJSON: { virtuals: true },
+  toObject: { virtuals: true },
+})
+export class Payment {
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Order', required: true })
+  order!: Types.ObjectId;
+
+  @Prop({ required: true })
+  orderNumber!: string;
+
+  @Prop({ type: String, enum: ['fake', 'paymob'], required: true })
+  provider!: ProviderName;
+
+  /** The provider's id for this payment session. */
+  @Prop({ required: true })
+  providerRef!: string;
+
+  /** Known once the customer actually paid (needed for refunds). */
+  @Prop({ type: String, default: null })
+  providerTransactionId!: string | null;
+
+  /** Copied from order.total: what the provider must confirm. */
+  @Prop({ required: true, min: 0, validate: integerMinorUnits })
+  amount!: number;
+
+  @Prop({ required: true })
+  currency!: string;
+
+  @Prop({
+    type: String,
+    enum: PaymentStatus,
+    default: PaymentStatus.Created,
+  })
+  status!: PaymentStatus;
+
+  @Prop({ required: true })
+  checkoutUrl!: string;
+
+  /** When the provider last told us something about this attempt. */
+  @Prop({ type: Date, default: null })
+  lastEventAt!: Date | null;
+
+  /** Ours: the same key never creates a second attempt (or session). */
+  @Prop({ required: true })
+  idempotencyKey!: string;
+}
+
+export const PaymentSchema = SchemaFactory.createForClass(Payment);
+PaymentSchema.index({ provider: 1, providerRef: 1 }, { unique: true });
+PaymentSchema.index({ order: 1, idempotencyKey: 1 }, { unique: true });
+PaymentSchema.index({ status: 1, createdAt: 1 }); // reconciliation scans
