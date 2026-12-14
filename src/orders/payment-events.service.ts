@@ -25,8 +25,11 @@ import {
   WebhookEventDocument,
   WebhookEventResult,
 } from '../payments/schemas/webhook-event.schema';
-import { OrderPaymentStatus, OrderStatus } from './order-state';
-import { DEADLINE_REASON } from './payment-jobs.service';
+import {
+  DEADLINE_REASON,
+  OrderPaymentStatus,
+  OrderStatus,
+} from './order-state';
 import { OrdersService, SYSTEM_ACTOR } from './orders.service';
 import { Order, OrderDocument } from './schemas/order.schema';
 

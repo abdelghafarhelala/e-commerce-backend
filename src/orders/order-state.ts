@@ -62,3 +62,6 @@ export const PAYMENT_ONLY_TRANSITIONS: readonly [OrderStatus, OrderStatus][] = [
 export function canTransition(from: OrderStatus, to: OrderStatus): boolean {
   return TRANSITIONS[from].includes(to);
 }
+
+/** statusHistory reason written by the payment-deadline job. */
+export const DEADLINE_REASON = 'payment deadline passed';
