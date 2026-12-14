@@ -16,6 +16,8 @@ import { User, UserSchema } from '../users/schemas/user.schema';
 import { CheckoutController } from './checkout.controller';
 import { CheckoutService } from './checkout.service';
 import { OrderNumberService } from './order-number.service';
+import { AdminOrdersController, OrdersController } from './orders.controller';
+import { OrdersService } from './orders.service';
 import { Counter, CounterSchema } from './schemas/counter.schema';
 import { Order, OrderSchema } from './schemas/order.schema';
 
@@ -33,7 +35,7 @@ import { Order, OrderSchema } from './schemas/order.schema';
     CartModule,
     AddressesModule,
   ],
-  controllers: [CheckoutController],
-  providers: [CheckoutService, OrderNumberService],
+  controllers: [CheckoutController, OrdersController, AdminOrdersController],
+  providers: [CheckoutService, OrderNumberService, OrdersService],
 })
 export class OrdersModule {}
