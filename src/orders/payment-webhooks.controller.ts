@@ -1,0 +1,93 @@
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  NotFoundException,
+  Param,
+  Post,
+  type RawBodyRequest,
+  Req,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
+import { ResponseMessage } from '../common/decorators/response-message.decorator';
+import {
+  InvalidWebhookSignatureError,
+  PAYMENT_PROVIDER,
+  type PaymentProvider,
+} from '../payments/payment-provider';
+import { PaymentEventsService } from './payment-events.service';
+
+/**
+ * PUBLIC endpoints (the provider has no JWT). Trust comes only from the
+ * signature, checked over the exact bytes received (main.ts creates the app
+ * with rawBody: true; so does the test app).
+ */
+@ApiTags('payments')
+@Controller('payments')
+export class PaymentWebhooksController {
+  constructor(
+    @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
+    private readonly events: PaymentEventsService,
+  ) {}
+
+  @Post('webhooks/:provider')
+  @HttpCode(HttpStatus.OK)
+  @ApiExcludeEndpoint()
+  @ResponseMessage('received')
+  async receive(
+    @Param('provider') name: string,
+    @Req() req: RawBodyRequest<Request>,
+  ) {
+    if (name !== this.provider.name) {
+      throw new NotFoundException();
+    }
+    if (!req.rawBody) {
+      // A setup bug, not the provider's fault: the app lost the raw bytes.
+      throw new BadRequestException('raw body missing');
+    }
+    const payload = readPayload(req.rawBody);
+    let event;
+    try {
+      event = this.provider.parseWebhook({
+        rawBody: req.rawBody,
+        query: req.query as Record<string, string | undefined>,
+        headers: req.headers,
+      });
+    } catch (error) {
+      if (error instanceof InvalidWebhookSignatureError) {
+        await this.events.recordRejected(name, payload, error.message);
+        throw new UnauthorizedException('invalid signature');
+      }
+      throw error;
+    }
+    // 200 for duplicates and ignored events too: anything else makes the
+    // provider retry (and eventually disable our endpoint).
+    const outcome = await this.events.handle(name, event, payload);
+    return { result: outcome.result };
+  }
+
+  /**
+   * Where the provider sends the customer's BROWSER after paying. Its query
+   * string (?success=true...) is typed by whoever holds the browser, so it
+   * changes nothing: the app shows "Checking your payment..." and polls
+   * GET /orders/:orderNumber until paymentStatus changes.
+   */
+  @Get('return')
+  @ResponseMessage('checking your payment')
+  paymentReturn() {
+    return { status: 'checking' };
+  }
+}
+
+function readPayload(raw: Buffer): unknown {
+  try {
+    return JSON.parse(raw.toString('utf8'));
+  } catch {
+    return { unparsable: raw.toString('utf8').slice(0, 2000) };
+  }
+}

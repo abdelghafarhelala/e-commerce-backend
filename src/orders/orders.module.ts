@@ -19,6 +19,8 @@ import { CheckoutService } from './checkout.service';
 import { OrderNumberService } from './order-number.service';
 import { AdminOrdersController, OrdersController } from './orders.controller';
 import { OrdersService } from './orders.service';
+import { PaymentEventsService } from './payment-events.service';
+import { PaymentWebhooksController } from './payment-webhooks.controller';
 import { Counter, CounterSchema } from './schemas/counter.schema';
 import { Order, OrderSchema } from './schemas/order.schema';
 
@@ -37,7 +39,17 @@ import { Order, OrderSchema } from './schemas/order.schema';
     AddressesModule,
     PaymentsModule,
   ],
-  controllers: [CheckoutController, OrdersController, AdminOrdersController],
-  providers: [CheckoutService, OrderNumberService, OrdersService],
+  controllers: [
+    CheckoutController,
+    OrdersController,
+    AdminOrdersController,
+    PaymentWebhooksController,
+  ],
+  providers: [
+    CheckoutService,
+    OrderNumberService,
+    OrdersService,
+    PaymentEventsService,
+  ],
 })
 export class OrdersModule {}
