@@ -24,6 +24,7 @@
 | [05-products.md](./05-products.md) | Products, variants, discounts, inventory ledger, filters |
 | [06-attributes.md](./06-attributes.md) | Site-wide attribute definitions (Color, Size, …) |
 | [07-cart.md](./07-cart.md) | Storefront (public catalog), cart, guest token, merge, notices, Flutter contract |
+| [08-orders.md](./08-orders.md) | Addresses, checkout (transaction, idempotency, error codes), order state machine, cancel, admin orders, Flutter contract |
 
 ## Learning roadmap
 
@@ -33,6 +34,7 @@
 | [phase-0-dev-environment.md](./phase-0-dev-environment.md) | Phase 0: Docker (Mongo replica set + Redis), env validation, Swagger, seed |
 | [phase-1-fix-existing-bugs.md](./phase-1-fix-existing-bugs.md) | Phase 1: register-as-admin, CORS, inventory race, transactions, money as integers, sessions |
 | [phase-2-cart.md](./phase-2-cart.md) | Phase 2: storefront reads, cart (guest token, atomic updates, recompute, merge, TTL) |
+| [phase-3-orders-checkout.md](./phase-3-orders-checkout.md) | Phase 3: addresses, order snapshots, order numbers, checkout transaction, idempotency keys, state machine, cancel, IDOR |
 
 ## Related frontend
 

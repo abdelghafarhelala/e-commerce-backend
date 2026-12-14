@@ -101,6 +101,27 @@ export class CartService {
     return this.buildView(await this.findCart(owner));
   }
 
+  /**
+   * For checkout: the user's cart recomputed from the catalog (same logic as
+   * GET /cart), plus its id so checkout can empty it inside its transaction.
+   */
+  async getCheckoutCart(
+    userId: string,
+  ): Promise<{ cartId: Types.ObjectId | null; view: CartView }> {
+    const cart = await this.findCart({ userId });
+    return { cartId: cart?._id ?? null, view: await this.buildView(cart) };
+  }
+
+  /** Empties a cart as part of a caller's transaction (checkout). */
+  async emptyInTransaction(
+    cartId: Types.ObjectId,
+    session: ClientSession,
+  ): Promise<void> {
+    await this.cartModel
+      .updateOne({ _id: cartId }, { $set: { items: [] } }, { session })
+      .exec();
+  }
+
   // ==================================================================== write
 
   async addItem(owner: CartOwner, dto: AddCartItemDto): Promise<CartView> {

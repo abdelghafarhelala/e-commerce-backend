@@ -1,0 +1,105 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
+import { ResponseMessage } from '../common/decorators/response-message.decorator';
+import { Role } from '../users/enums/role.enum';
+import {
+  AdminOrderQueryDto,
+  CancelOrderDto,
+  OrderListQueryDto,
+  UpdateOrderStatusDto,
+} from './dto/order-query.dto';
+import { OrdersService } from './orders.service';
+
+type AuthRequest = Request & { user: AuthenticatedUser };
+
+/** The customer's own orders. */
+@ApiTags('orders')
+@ApiBearerAuth()
+@Controller('orders')
+@UseGuards(JwtAuthGuard)
+export class OrdersController {
+  constructor(private readonly ordersService: OrdersService) {}
+
+  @Get()
+  @ResponseMessage('orders retrieved successfully')
+  list(@Req() req: AuthRequest, @Query() query: OrderListQueryDto) {
+    return this.ordersService.listMine(req.user.userId, query);
+  }
+
+  @Get(':orderNumber')
+  @ResponseMessage('order retrieved successfully')
+  findOne(@Req() req: AuthRequest, @Param('orderNumber') orderNumber: string) {
+    return this.ordersService.findMine(req.user.userId, orderNumber);
+  }
+
+  @Post(':orderNumber/cancel')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('order cancelled')
+  cancel(
+    @Req() req: AuthRequest,
+    @Param('orderNumber') orderNumber: string,
+    @Body() dto: CancelOrderDto,
+  ) {
+    // req.user.role is "user" here even for admins acting as customers:
+    // the customer route always scopes to the caller's own orders.
+    return this.ordersService.cancel(
+      orderNumber,
+      { ...req.user, role: Role.User },
+      dto.reason,
+    );
+  }
+}
+
+/** Order management for the admin dashboard. */
+@ApiTags('admin orders')
+@ApiBearerAuth()
+@Controller('admin/orders')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(Role.Admin)
+export class AdminOrdersController {
+  constructor(private readonly ordersService: OrdersService) {}
+
+  @Get()
+  @ResponseMessage('orders retrieved successfully')
+  list(@Query() query: AdminOrderQueryDto) {
+    return this.ordersService.adminList(query);
+  }
+
+  @Get(':orderNumber')
+  @ResponseMessage('order retrieved successfully')
+  findOne(@Param('orderNumber') orderNumber: string) {
+    return this.ordersService.adminFind(orderNumber);
+  }
+
+  @Patch(':orderNumber/status')
+  @ResponseMessage('order status updated')
+  changeStatus(
+    @Req() req: AuthRequest,
+    @Param('orderNumber') orderNumber: string,
+    @Body() dto: UpdateOrderStatusDto,
+  ) {
+    return this.ordersService.changeStatus(
+      orderNumber,
+      dto.status,
+      req.user,
+      dto.reason,
+    );
+  }
+}

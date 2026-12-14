@@ -1,0 +1,181 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
+import { Governorate } from '../../addresses/governorates';
+import { integerMinorUnits } from '../../common/validators/money';
+import { DiscountType } from '../../products/enums/discount-type.enum';
+import { ProductVariant } from '../../products/schemas/product-variant.schema';
+import { Product } from '../../products/schemas/product.schema';
+import { User } from '../../users/schemas/user.schema';
+import { OrderStatus, PaymentMethod } from '../order-state';
+
+export type OrderDocument = HydratedDocument<Order>;
+
+/**
+ * An order is a HISTORICAL RECORD. Everything shown on it is COPIED
+ * (snapshotted) at checkout, never re-read from the catalog: renaming or
+ * repricing a product next month must not change old orders or invoices.
+ * The ids are kept only for links and reports.
+ */
+@Schema({ _id: false })
+export class OrderItem {
+  @Prop({
+    type: MongooseSchema.Types.ObjectId,
+    ref: ProductVariant.name,
+    required: true,
+  })
+  variant!: Types.ObjectId;
+
+  @Prop({
+    type: MongooseSchema.Types.ObjectId,
+    ref: Product.name,
+    required: true,
+  })
+  product!: Types.ObjectId;
+
+  @Prop({ required: true })
+  name!: string;
+
+  @Prop({ required: true })
+  sku!: string;
+
+  @Prop({ type: Object, default: {} })
+  options!: Record<string, string>;
+
+  @Prop({ type: String, default: null })
+  image!: string | null;
+
+  /** Price before discount, minor units. */
+  @Prop({ required: true, min: 0, validate: integerMinorUnits })
+  unitPrice!: number;
+
+  @Prop({ type: String, enum: DiscountType, default: null })
+  discountType!: DiscountType | null;
+
+  @Prop({ type: Number, default: null, validate: integerMinorUnits })
+  discountValue!: number | null;
+
+  /** What the customer pays per unit, minor units. */
+  @Prop({ required: true, min: 0, validate: integerMinorUnits })
+  finalUnitPrice!: number;
+
+  @Prop({ required: true, min: 1 })
+  quantity!: number;
+
+  @Prop({ required: true, min: 0, validate: integerMinorUnits })
+  lineTotal!: number;
+}
+export const OrderItemSchema = SchemaFactory.createForClass(OrderItem);
+
+/** Copy of the address at checkout: later edits to the address book don't matter. */
+@Schema({ _id: false })
+export class ShippingAddress {
+  @Prop({ required: true }) fullName!: string;
+  @Prop({ required: true }) phone!: string;
+  @Prop({ type: String, enum: Governorate, required: true })
+  governorate!: Governorate;
+  @Prop({ required: true }) city!: string;
+  @Prop({ required: true }) street!: string;
+  @Prop() building?: string;
+  @Prop() floor?: string;
+  @Prop() apartment?: string;
+  @Prop() landmark?: string;
+}
+export const ShippingAddressSchema =
+  SchemaFactory.createForClass(ShippingAddress);
+
+/** Who changed the status, when, and why. Support asks this on day one. */
+@Schema({ _id: false })
+export class StatusChange {
+  @Prop({ type: String, enum: OrderStatus, default: null })
+  from!: OrderStatus | null;
+
+  @Prop({ type: String, enum: OrderStatus, required: true })
+  to!: OrderStatus;
+
+  @Prop({ type: Date, required: true })
+  at!: Date;
+
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: User.name, default: null })
+  by!: Types.ObjectId | null;
+
+  @Prop({ type: String, required: true })
+  byRole!: string;
+
+  @Prop({ type: String, default: null })
+  reason!: string | null;
+}
+export const StatusChangeSchema = SchemaFactory.createForClass(StatusChange);
+
+function hideInternals(
+  _doc: unknown,
+  ret: Record<string, unknown>,
+): Record<string, unknown> {
+  delete ret.idempotencyKey;
+  delete ret.requestHash;
+  return ret;
+}
+
+@Schema({
+  timestamps: true,
+  collection: 'orders',
+  toJSON: { virtuals: true, transform: hideInternals },
+  toObject: { virtuals: true },
+})
+export class Order {
+  /** Human-readable, e.g. ORD-2026-000123. */
+  @Prop({ required: true, unique: true })
+  orderNumber!: string;
+
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: User.name, required: true })
+  user!: Types.ObjectId;
+
+  /** Embedded: bounded (comes from a cart of <= 50 lines) and never changed. */
+  @Prop({ type: [OrderItemSchema], required: true })
+  items!: OrderItem[];
+
+  @Prop({ type: ShippingAddressSchema, required: true })
+  shippingAddress!: ShippingAddress;
+
+  @Prop({ required: true, min: 0, validate: integerMinorUnits })
+  subtotal!: number;
+
+  @Prop({ required: true, min: 0, validate: integerMinorUnits })
+  shippingFee!: number;
+
+  @Prop({ required: true, min: 0, validate: integerMinorUnits })
+  total!: number;
+
+  @Prop({ required: true, default: 'EGP' })
+  currency!: string;
+
+  @Prop({ type: String, enum: PaymentMethod, required: true })
+  paymentMethod!: PaymentMethod;
+
+  @Prop({ type: String, enum: OrderStatus, required: true })
+  status!: OrderStatus;
+
+  @Prop({ type: [StatusChangeSchema], default: [] })
+  statusHistory!: StatusChange[];
+
+  /** Client-chosen key that makes POST /checkout safe to retry. */
+  @Prop({ required: true })
+  idempotencyKey!: string;
+
+  /** SHA-256 of the request body: detects "same key, different request". */
+  @Prop({ required: true })
+  requestHash!: string;
+
+  @Prop({ trim: true, maxlength: 500 })
+  notes?: string;
+}
+
+export const OrderSchema = SchemaFactory.createForClass(Order);
+
+// The REAL idempotency guard: two identical requests racing can both pass
+// the "already exists?" check, but only one insert can win.
+OrderSchema.index(
+  { user: 1, idempotencyKey: 1 },
+  { unique: true, name: 'one_order_per_idempotency_key' },
+);
+OrderSchema.index({ user: 1, createdAt: -1 }); // "my orders"
+OrderSchema.index({ status: 1, createdAt: -1 }); // admin lists

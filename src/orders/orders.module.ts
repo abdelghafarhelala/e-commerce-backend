@@ -1,0 +1,41 @@
+import { Module } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+import { AddressesModule } from '../addresses/addresses.module';
+import { AuthModule } from '../auth/auth.module';
+import { CartModule } from '../cart/cart.module';
+import {
+  InventoryMovement,
+  InventoryMovementSchema,
+} from '../products/schemas/inventory-movement.schema';
+import {
+  ProductVariant,
+  ProductVariantSchema,
+} from '../products/schemas/product-variant.schema';
+import { Product, ProductSchema } from '../products/schemas/product.schema';
+import { User, UserSchema } from '../users/schemas/user.schema';
+import { CheckoutController } from './checkout.controller';
+import { CheckoutService } from './checkout.service';
+import { OrderNumberService } from './order-number.service';
+import { AdminOrdersController, OrdersController } from './orders.controller';
+import { OrdersService } from './orders.service';
+import { Counter, CounterSchema } from './schemas/counter.schema';
+import { Order, OrderSchema } from './schemas/order.schema';
+
+@Module({
+  imports: [
+    MongooseModule.forFeature([
+      { name: Order.name, schema: OrderSchema },
+      { name: Counter.name, schema: CounterSchema },
+      { name: ProductVariant.name, schema: ProductVariantSchema },
+      { name: Product.name, schema: ProductSchema },
+      { name: InventoryMovement.name, schema: InventoryMovementSchema },
+      { name: User.name, schema: UserSchema },
+    ]),
+    AuthModule,
+    CartModule,
+    AddressesModule,
+  ],
+  controllers: [CheckoutController, OrdersController, AdminOrdersController],
+  providers: [CheckoutService, OrderNumberService, OrdersService],
+})
+export class OrdersModule {}

@@ -1,0 +1,294 @@
+import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { ClientSession, Connection, Model, Types } from 'mongoose';
+import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
+import { ApiException } from '../common/errors/api-exception';
+import { InventoryMovementType } from '../products/enums/inventory-movement-type.enum';
+import {
+  InventoryMovement,
+  InventoryMovementDocument,
+} from '../products/schemas/inventory-movement.schema';
+import {
+  ProductVariant,
+  ProductVariantDocument,
+} from '../products/schemas/product-variant.schema';
+import { Role } from '../users/enums/role.enum';
+import { User, UserDocument } from '../users/schemas/user.schema';
+import { AdminOrderQueryDto, OrderListQueryDto } from './dto/order-query.dto';
+import {
+  canTransition,
+  CUSTOMER_CANCELLABLE,
+  OrderStatus,
+  TRANSITIONS,
+} from './order-state';
+import { Order, OrderDocument } from './schemas/order.schema';
+
+type Paginated<T> = { data: T[]; page: number; totalPages: number };
+
+/**
+ * Reading orders + every status change. Rules:
+ * - Customers only ever see their own orders: the owner is IN the query, and
+ *   another user's order is a 404 (not 403: we don't confirm it exists).
+ * - Status changes only through transition()/cancel(), which follow the
+ *   TRANSITIONS table and update atomically with the expected current
+ *   status in the filter (two admins at once: only one wins).
+ */
+@Injectable()
+export class OrdersService {
+  constructor(
+    @InjectConnection() private readonly connection: Connection,
+    @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
+    @InjectModel(ProductVariant.name)
+    private readonly variantModel: Model<ProductVariantDocument>,
+    @InjectModel(InventoryMovement.name)
+    private readonly movementModel: Model<InventoryMovementDocument>,
+    @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
+  ) {}
+
+  // ===================================================================== read
+
+  listMine(
+    userId: string,
+    query: OrderListQueryDto,
+  ): Promise<Paginated<OrderDocument>> {
+    return this.paginate({ user: new Types.ObjectId(userId) }, query);
+  }
+
+  findMine(userId: string, orderNumber: string): Promise<OrderDocument> {
+    return this.findOrThrow(this.scope(orderNumber, userId));
+  }
+
+  async adminList(
+    query: AdminOrderQueryDto,
+  ): Promise<Paginated<OrderDocument>> {
+    const filter: Record<string, unknown> = {};
+    if (query.status) {
+      filter.status = query.status;
+    }
+    if (query.orderNumber) {
+      filter.orderNumber = query.orderNumber;
+    }
+    if (query.from || query.to) {
+      filter.createdAt = {
+        ...(query.from ? { $gte: new Date(query.from) } : {}),
+        ...(query.to ? { $lt: new Date(query.to) } : {}),
+      };
+    }
+    if (query.email) {
+      const user = await this.userModel
+        .findOne({ email: query.email.toLowerCase() }, { _id: 1 })
+        .lean()
+        .exec();
+      if (!user) {
+        return { data: [], page: query.page ?? 1, totalPages: 1 };
+      }
+      filter.user = user._id;
+    }
+    return this.paginate(filter, query);
+  }
+
+  adminFind(orderNumber: string): Promise<OrderDocument> {
+    return this.findOrThrow(this.scope(orderNumber));
+  }
+
+  // ==================================================================== write
+
+  /** Admin status change. "cancelled" goes through cancel() (returns stock). */
+  async changeStatus(
+    orderNumber: string,
+    to: OrderStatus,
+    actor: AuthenticatedUser,
+    reason?: string,
+  ): Promise<OrderDocument> {
+    if (to === OrderStatus.Cancelled) {
+      return this.cancel(orderNumber, actor, reason);
+    }
+    const order = await this.findOrThrow(this.scope(orderNumber));
+    this.assertTransition(order.status, to);
+
+    const updated = await this.orderModel
+      .findOneAndUpdate(
+        { _id: order._id, status: order.status }, // <- expected current status
+        {
+          $set: { status: to },
+          $push: {
+            statusHistory: this.historyEntry(order.status, to, actor, reason),
+          },
+        },
+        { new: true },
+      )
+      .exec();
+    if (!updated) {
+      throw await this.concurrentChange(order._id);
+    }
+    return updated;
+  }
+
+  /**
+   * Cancel = status change + stock back + ledger entries, in ONE transaction.
+   * Customers: own orders, only while pending/confirmed.
+   * Admins: any order the TRANSITIONS table allows to be cancelled.
+   * Safe against double cancel: the update's filter expects the old status,
+   * so only one request can win, and stock is returned exactly once.
+   */
+  async cancel(
+    orderNumber: string,
+    actor: AuthenticatedUser,
+    reason?: string,
+  ): Promise<OrderDocument> {
+    const isAdmin = actor.role === Role.Admin;
+    const filter = this.scope(orderNumber, isAdmin ? undefined : actor.userId);
+
+    return this.connection.transaction(async (session) => {
+      const order = await this.findOrThrow(filter, session);
+      const allowed =
+        canTransition(order.status, OrderStatus.Cancelled) &&
+        (isAdmin || CUSTOMER_CANCELLABLE.includes(order.status));
+      if (!allowed) {
+        throw new ApiException(
+          HttpStatus.CONFLICT,
+          'ORDER_NOT_CANCELLABLE',
+          `An order that is ${order.status} cannot be cancelled`,
+          { status: order.status },
+        );
+      }
+
+      const updated = await this.orderModel
+        .findOneAndUpdate(
+          { _id: order._id, status: order.status },
+          {
+            $set: { status: OrderStatus.Cancelled },
+            $push: {
+              statusHistory: this.historyEntry(
+                order.status,
+                OrderStatus.Cancelled,
+                actor,
+                reason,
+              ),
+            },
+          },
+          { new: true, session },
+        )
+        .exec();
+      if (!updated) {
+        throw await this.concurrentChange(order._id);
+      }
+
+      // Put the stock back, in the same id order as checkout took it.
+      const lines = [...order.items].sort((a, b) =>
+        a.variant.toString().localeCompare(b.variant.toString()),
+      );
+      const movements: Partial<InventoryMovement>[] = [];
+      for (const line of lines) {
+        const variant = await this.variantModel
+          .findOneAndUpdate(
+            { _id: line.variant },
+            { $inc: { stock: line.quantity } },
+            { new: true, session },
+          )
+          .lean()
+          .exec();
+        if (!variant) {
+          continue; // variant deleted since: nothing to restock
+        }
+        movements.push({
+          variant: line.variant,
+          type: InventoryMovementType.Return,
+          quantity: line.quantity,
+          balanceAfter: variant.stock,
+          reason: 'order cancelled',
+          refType: 'order',
+          refId: order.orderNumber,
+          createdBy: new Types.ObjectId(actor.userId),
+        });
+      }
+      if (movements.length) {
+        await this.movementModel.insertMany(movements, { session });
+      }
+      return updated;
+    });
+  }
+
+  // ================================================================ internals
+
+  /** The owner is part of the query for customers (IDOR protection). */
+  private scope(orderNumber: string, userId?: string) {
+    return {
+      orderNumber: orderNumber.trim().toUpperCase(),
+      ...(userId ? { user: new Types.ObjectId(userId) } : {}),
+    };
+  }
+
+  private async findOrThrow(
+    filter: Record<string, unknown>,
+    session?: ClientSession,
+  ): Promise<OrderDocument> {
+    const order = await this.orderModel
+      .findOne(filter)
+      .session(session ?? null)
+      .exec();
+    if (!order) {
+      throw new NotFoundException('Order not found');
+    }
+    return order;
+  }
+
+  private assertTransition(from: OrderStatus, to: OrderStatus): void {
+    if (!canTransition(from, to)) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        'INVALID_STATUS_TRANSITION',
+        `Cannot change an order from ${from} to ${to}`,
+        { from, to, allowed: TRANSITIONS[from] },
+      );
+    }
+  }
+
+  /** Someone changed the status between our read and our update. */
+  private async concurrentChange(orderId: Types.ObjectId) {
+    const current = await this.orderModel
+      .findById(orderId, { status: 1 })
+      .lean()
+      .exec();
+    return new ApiException(
+      HttpStatus.CONFLICT,
+      'ORDER_STATUS_CHANGED',
+      'The order was changed by someone else. Please reload it.',
+      { status: current?.status },
+    );
+  }
+
+  private historyEntry(
+    from: OrderStatus,
+    to: OrderStatus,
+    actor: AuthenticatedUser,
+    reason?: string,
+  ) {
+    return {
+      from,
+      to,
+      at: new Date(),
+      by: new Types.ObjectId(actor.userId),
+      byRole: actor.role,
+      reason: reason ?? null,
+    };
+  }
+
+  private async paginate(
+    filter: Record<string, unknown>,
+    query: OrderListQueryDto,
+  ): Promise<Paginated<OrderDocument>> {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+    const [data, total] = await Promise.all([
+      this.orderModel
+        .find(filter)
+        .sort({ createdAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .exec(),
+      this.orderModel.countDocuments(filter).exec(),
+    ]);
+    return { data, page, totalPages: Math.ceil(total / limit) || 1 };
+  }
+}

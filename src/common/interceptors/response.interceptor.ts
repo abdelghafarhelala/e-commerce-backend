@@ -45,12 +45,17 @@ export class ResponseInterceptor implements NestInterceptor {
       HTTP_CODE_METADATA,
       [context.getHandler(), context.getClass()],
     );
-    const statusCode =
+    const defaultStatus =
       explicitStatus ??
       (request.method === 'POST' ? HttpStatus.CREATED : HttpStatus.OK);
 
     return next.handle().pipe(
       map((payload: unknown) => {
+        // A handler can choose the status at runtime (e.g. checkout answers
+        // 201 for a new order but 200 for an idempotent replay).
+        const runtimeStatus = (response.locals as { statusCode?: number })
+          ?.statusCode;
+        const statusCode = runtimeStatus ?? defaultStatus;
         response.status(statusCode);
         if (isPaginated(payload)) {
           return {
