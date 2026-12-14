@@ -405,7 +405,14 @@ Rules to write down: who may refund (admin only), full refunds only in this phas
 8. **"Paid twice" is a real case.** Two attempts for one order (the app retried with `/pay` before the first webhook arrived), both succeed: the second is `flagged` for a human, with the note "needs a refund".
 9. **An import cycle bit us.** `payment-events.service.ts` imported `DEADLINE_REASON` from `payment-jobs.service.ts`, which imports `PaymentEventsService`. Circular imports can make Nest's DI see `undefined`. Shared constants live in `order-state.ts`.
 10. **Checked on the real app** (`node dist/main`): bad signature → `401`; a valid signature for an unknown payment → `200 flagged`; the same event again → `200 duplicate`.
-11. **Not done yet:** the Paymob adapter was not run against the sandbox (needs your test account and a tunnel), and `fetchStatus` uses Paymob's transaction-inquiry endpoint, which should be verified there.
+11. **We switched to XPay for the real test.** Paymob's newer API keys were disabled on the new account. Because the provider sits behind an interface, XPay was one new file (`xpay.provider.ts`) plus config; checkout, webhooks, jobs and refunds didn't change. Two small interface changes came from reality: `parseWebhook` may return `null` (a genuine event type we don't use), and an event may carry only the provider's transaction id (XPay refund events have no session id).
+12. **The real sandbox run** (through a Cloudflare tunnel):
+    - A copy-paste mistake (a trailing `.` on the secret key) gave XPay `401`. Asking XPay with and without the dot settled it in one request.
+    - **First payment:** XPay sent `checkout.session.completed` with `paymentStatus: "unpaid"` (the 3-D Secure step wasn't finished; the payment intent was `requires_action`). Our rule "fulfil only on `paid`, never on `complete`" kept the order unpaid. Without it, we'd have shipped for free.
+    - **Second payment:** signed webhook → order `pending` + `paid`, one `order.paid` outbox row, `paidAt` from the event.
+    - **Refund:** admin refund → order `cancelled`, stock `return` movement, `refund_pending`; seconds later XPay's `refund.created` webhook (matched by payment intent) → `refunded` + `order.refunded` outbox row.
+    - **The tests had been reading the developer's `.env`.** With `PAYMENT_PROVIDER=xpay` in `.env`, all 141 e2e tests failed on a missing webhook secret. `test/setup-env.ts` now forces the fake provider. *Tests must never depend on someone's local settings.*
+13. **Not done yet:** the Paymob adapter was not run against the sandbox (needs your test account and a tunnel), and `fetchStatus` uses Paymob's transaction-inquiry endpoint, which should be verified there.
 
 ## Done checklist
 
@@ -418,7 +425,7 @@ Rules to write down: who may refund (admin only), full refunds only in this phas
 - [x] Reconciliation job uses the same processing path as webhooks
 - [x] Outbox row written in the same transaction as "paid" (exactly one per paid order)
 - [x] Admin refund with a provider idempotency key; "refunded" only after the webhook
-- [ ] Tried end-to-end once with the Paymob sandbox and a test card through the tunnel
+- [x] Tried end-to-end with a real provider in test mode (XPay) and a test card through the tunnel: paid, then refunded
 - [x] `docs/09-payments.md` written
 - [ ] Flutter contract shared with the Flutter developer
 - [ ] PR merged into `master`
