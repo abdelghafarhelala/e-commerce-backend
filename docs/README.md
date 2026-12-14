@@ -35,6 +35,7 @@
 | [phase-1-fix-existing-bugs.md](./phase-1-fix-existing-bugs.md) | Phase 1: register-as-admin, CORS, inventory race, transactions, money as integers, sessions |
 | [phase-2-cart.md](./phase-2-cart.md) | Phase 2: storefront reads, cart (guest token, atomic updates, recompute, merge, TTL) |
 | [phase-3-orders-checkout.md](./phase-3-orders-checkout.md) | Phase 3: addresses, order snapshots, order numbers, checkout transaction, idempotency keys, state machine, cancel, IDOR |
+| [phase-4-payments.md](./phase-4-payments.md) | Phase 4: provider abstraction, card checkout + reservation, signed webhooks, idempotent event processing, deadlines and late payments, reconciliation, outbox, refunds |
 
 ## Related frontend
 
