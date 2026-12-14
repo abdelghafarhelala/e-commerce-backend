@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AddressesModule } from '../addresses/addresses.module';
 import { AuthModule } from '../auth/auth.module';
 import { CartModule } from '../cart/cart.module';
+import { PaymentsModule } from '../payments/payments.module';
 import {
   InventoryMovement,
   InventoryMovementSchema,
@@ -34,6 +35,7 @@ import { Order, OrderSchema } from './schemas/order.schema';
     AuthModule,
     CartModule,
     AddressesModule,
+    PaymentsModule,
   ],
   controllers: [CheckoutController, OrdersController, AdminOrdersController],
   providers: [CheckoutService, OrderNumberService, OrdersService],

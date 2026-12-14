@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -9,15 +10,17 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import type { Request } from 'express';
+import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import type { Request, Response } from 'express';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
+import { requireIdempotencyKey } from '../common/idempotency-key';
 import { Role } from '../users/enums/role.enum';
 import {
   AdminOrderQueryDto,
@@ -64,6 +67,28 @@ export class OrdersController {
       { ...req.user, role: Role.User },
       dto.reason,
     );
+  }
+
+  /** "Try again": a new payment attempt for an unpaid card order. */
+  @Post(':orderNumber/pay')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ResponseMessage('payment started')
+  async pay(
+    @Req() req: AuthRequest,
+    @Res({ passthrough: true }) res: Response,
+    @Param('orderNumber') orderNumber: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+  ) {
+    const key = requireIdempotencyKey(idempotencyKey);
+    const { payment, created } = await this.ordersService.pay(
+      orderNumber,
+      req.user,
+      key,
+    );
+    (res.locals as { statusCode?: number }).statusCode = created
+      ? HttpStatus.CREATED
+      : HttpStatus.OK;
+    return { orderNumber: payment.orderNumber, payment };
   }
 }
 

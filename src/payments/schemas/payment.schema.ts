@@ -14,7 +14,13 @@ export type PaymentDocument = HydratedDocument<Payment>;
 @Schema({
   timestamps: true,
   collection: 'payments',
-  toJSON: { virtuals: true },
+  toJSON: {
+    virtuals: true,
+    transform: (_doc, ret: Record<string, unknown>) => {
+      delete ret.idempotencyKey;
+      return ret;
+    },
+  },
   toObject: { virtuals: true },
 })
 export class Payment {

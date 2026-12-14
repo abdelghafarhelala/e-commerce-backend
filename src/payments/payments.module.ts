@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
+import { PaymentAttemptsService } from './payment-attempts.service';
 import { PAYMENT_PROVIDER, PaymentProvider } from './payment-provider';
 import { FakePaymentProvider } from './providers/fake.provider';
 import { PaymobPaymentProvider } from './providers/paymob.provider';
@@ -45,7 +46,8 @@ const models = MongooseModule.forFeature([
         });
       },
     },
+    PaymentAttemptsService,
   ],
-  exports: [PAYMENT_PROVIDER, models],
+  exports: [PAYMENT_PROVIDER, PaymentAttemptsService, models],
 })
 export class PaymentsModule {}

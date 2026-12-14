@@ -3,6 +3,9 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import { ApiException } from '../common/errors/api-exception';
+import { PaymentAttemptsService } from '../payments/payment-attempts.service';
+import { PaymentProviderError } from '../payments/payment-provider';
+import { PaymentDocument } from '../payments/schemas/payment.schema';
 import { InventoryMovementType } from '../products/enums/inventory-movement-type.enum';
 import {
   InventoryMovement,
@@ -19,11 +22,20 @@ import {
   canTransition,
   CUSTOMER_CANCELLABLE,
   OrderStatus,
+  PAYMENT_ONLY_TRANSITIONS,
+  PaymentMethod,
   TRANSITIONS,
 } from './order-state';
 import { Order, OrderDocument } from './schemas/order.schema';
 
 type Paginated<T> = { data: T[]; page: number; totalPages: number };
+
+/** Who changed an order: a user, an admin, or the system (jobs, webhooks). */
+export interface Actor {
+  userId: string | null;
+  role: Role | 'system';
+}
+export const SYSTEM_ACTOR: Actor = { userId: null, role: 'system' };
 
 /**
  * Reading orders + every status change. Rules:
@@ -43,6 +55,7 @@ export class OrdersService {
     @InjectModel(InventoryMovement.name)
     private readonly movementModel: Model<InventoryMovementDocument>,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
+    private readonly paymentAttempts: PaymentAttemptsService,
   ) {}
 
   // ===================================================================== read
@@ -105,6 +118,16 @@ export class OrdersService {
     }
     const order = await this.findOrThrow(this.scope(orderNumber));
     this.assertTransition(order.status, to);
+    if (
+      PAYMENT_ONLY_TRANSITIONS.some(([f, t]) => f === order.status && t === to)
+    ) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        'INVALID_STATUS_TRANSITION',
+        'Only a confirmed payment can move this order forward',
+        { from: order.status, to },
+      );
+    }
 
     const updated = await this.orderModel
       .findOneAndUpdate(
@@ -152,61 +175,126 @@ export class OrdersService {
           { status: order.status },
         );
       }
+      return this.cancelInTransaction(order, actor, reason, session);
+    });
+  }
 
-      const updated = await this.orderModel
-        .findOneAndUpdate(
-          { _id: order._id, status: order.status },
-          {
-            $set: { status: OrderStatus.Cancelled },
-            $push: {
-              statusHistory: this.historyEntry(
-                order.status,
-                OrderStatus.Cancelled,
-                actor,
-                reason,
-              ),
-            },
+  /**
+   * THE one "cancel and give the stock back" routine: customer and admin
+   * cancels, the payment-deadline job, refunds. Must run in the caller's
+   * transaction. Throws ORDER_STATUS_CHANGED if someone else changed the
+   * order since it was read (only one of two racing requests wins).
+   */
+  async cancelInTransaction(
+    order: OrderDocument,
+    actor: Actor,
+    reason: string | undefined,
+    session: ClientSession,
+  ): Promise<OrderDocument> {
+    const updated = await this.orderModel
+      .findOneAndUpdate(
+        { _id: order._id, status: order.status }, // <- expected current status
+        {
+          $set: { status: OrderStatus.Cancelled, paymentDeadline: null },
+          $push: {
+            statusHistory: this.historyEntry(
+              order.status,
+              OrderStatus.Cancelled,
+              actor,
+              reason,
+            ),
           },
+        },
+        { new: true, session },
+      )
+      .exec();
+    if (!updated) {
+      throw await this.concurrentChange(order._id);
+    }
+
+    // Unpaid card order: the stock was only RESERVED -> "release".
+    // Anything else: it was sold -> "return".
+    const wasReserved = order.status === OrderStatus.AwaitingPayment;
+    const lines = [...order.items].sort((a, b) =>
+      a.variant.toString().localeCompare(b.variant.toString()),
+    );
+    const movements: Partial<InventoryMovement>[] = [];
+    for (const line of lines) {
+      const variant = await this.variantModel
+        .findOneAndUpdate(
+          { _id: line.variant },
+          { $inc: { stock: line.quantity } },
           { new: true, session },
         )
+        .lean()
         .exec();
-      if (!updated) {
-        throw await this.concurrentChange(order._id);
+      if (!variant) {
+        continue; // variant deleted since: nothing to restock
       }
+      movements.push({
+        variant: line.variant,
+        type: wasReserved
+          ? InventoryMovementType.Release
+          : InventoryMovementType.Return,
+        quantity: line.quantity,
+        balanceAfter: variant.stock,
+        reason: wasReserved ? 'not paid' : 'order cancelled',
+        refType: 'order',
+        refId: order.orderNumber,
+        createdBy: actor.userId ? new Types.ObjectId(actor.userId) : undefined,
+      });
+    }
+    if (movements.length) {
+      await this.movementModel.insertMany(movements, { session });
+    }
+    // No more money for this order: close attempts still open.
+    await this.paymentAttempts.expireOpen(order._id, session);
+    return updated;
+  }
 
-      // Put the stock back, in the same id order as checkout took it.
-      const lines = [...order.items].sort((a, b) =>
-        a.variant.toString().localeCompare(b.variant.toString()),
+  /**
+   * A new payment attempt for an unpaid card order ("Try again").
+   * Idempotent per Idempotency-Key, like checkout.
+   */
+  async pay(
+    orderNumber: string,
+    user: AuthenticatedUser,
+    key: string,
+  ): Promise<{ payment: PaymentDocument; created: boolean }> {
+    const order = await this.findOrThrow(this.scope(orderNumber, user.userId));
+    const payable =
+      order.paymentMethod === PaymentMethod.Card &&
+      order.status === OrderStatus.AwaitingPayment &&
+      !!order.paymentDeadline &&
+      order.paymentDeadline.getTime() > Date.now();
+    if (!payable) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        'ORDER_NOT_PAYABLE',
+        'This order is not waiting for a payment',
+        { status: order.status, paymentStatus: order.paymentStatus },
       );
-      const movements: Partial<InventoryMovement>[] = [];
-      for (const line of lines) {
-        const variant = await this.variantModel
-          .findOneAndUpdate(
-            { _id: line.variant },
-            { $inc: { stock: line.quantity } },
-            { new: true, session },
-          )
-          .lean()
-          .exec();
-        if (!variant) {
-          continue; // variant deleted since: nothing to restock
-        }
-        movements.push({
-          variant: line.variant,
-          type: InventoryMovementType.Return,
-          quantity: line.quantity,
-          balanceAfter: variant.stock,
-          reason: 'order cancelled',
-          refType: 'order',
-          refId: order.orderNumber,
-          createdBy: new Types.ObjectId(actor.userId),
-        });
+    }
+    try {
+      return await this.paymentAttempts.start(
+        order,
+        {
+          name: order.shippingAddress.fullName,
+          email: user.email,
+          phone: order.shippingAddress.phone,
+        },
+        key,
+      );
+    } catch (error) {
+      if (error instanceof PaymentProviderError) {
+        throw new ApiException(
+          HttpStatus.BAD_GATEWAY,
+          'PAYMENT_PROVIDER_UNAVAILABLE',
+          'The payment service is not available. Please try again.',
+        );
       }
-      if (movements.length) {
-        await this.movementModel.insertMany(movements, { session });
-      }
-      return updated;
-    });
+      throw error;
+    }
   }
 
   // ================================================================ internals
@@ -258,17 +346,17 @@ export class OrdersService {
     );
   }
 
-  private historyEntry(
+  historyEntry(
     from: OrderStatus,
     to: OrderStatus,
-    actor: AuthenticatedUser,
+    actor: Actor,
     reason?: string,
   ) {
     return {
       from,
       to,
       at: new Date(),
-      by: new Types.ObjectId(actor.userId),
+      by: actor.userId ? new Types.ObjectId(actor.userId) : null,
       byRole: actor.role,
       reason: reason ?? null,
     };

@@ -23,9 +23,11 @@ import {
   ProductVariantDocument,
 } from '../products/schemas/product-variant.schema';
 import { Product, ProductDocument } from '../products/schemas/product.schema';
+import { PaymentAttemptsService } from '../payments/payment-attempts.service';
+import { PaymentDocument } from '../payments/schemas/payment.schema';
 import { CheckoutDto } from './dto/checkout.dto';
 import { OrderNumberService } from './order-number.service';
-import { OrderStatus } from './order-state';
+import { OrderStatus, PaymentMethod } from './order-state';
 import { Order, OrderDocument, OrderItem } from './schemas/order.schema';
 
 type LeanVariant = ProductVariant & { _id: Types.ObjectId };
@@ -40,12 +42,16 @@ export interface CheckoutResult {
   order: OrderDocument;
   /** false = idempotent replay of an order created by an earlier request. */
   created: boolean;
+  /** Card orders: the attempt to pay with (null = provider unreachable). */
+  payment: PaymentDocument | null;
+  notices: { code: string }[];
 }
 
 @Injectable()
 export class CheckoutService {
   private readonly shippingFee: number;
   private readonly freeShippingThreshold: number;
+  private readonly paymentDeadlineMs: number;
 
   constructor(
     @InjectConnection() private readonly connection: Connection,
@@ -59,12 +65,15 @@ export class CheckoutService {
     private readonly cartService: CartService,
     private readonly addressesService: AddressesService,
     private readonly orderNumbers: OrderNumberService,
+    private readonly paymentAttempts: PaymentAttemptsService,
     config: ConfigService,
   ) {
     this.shippingFee = Number(config.getOrThrow('SHIPPING_FEE'));
     this.freeShippingThreshold = Number(
       config.getOrThrow('FREE_SHIPPING_THRESHOLD'),
     );
+    this.paymentDeadlineMs =
+      Number(config.getOrThrow('PAYMENT_DEADLINE_MINUTES')) * 60_000;
   }
 
   async checkout(
@@ -78,7 +87,11 @@ export class CheckoutService {
     // ---- 1. Idempotent replay: this key was already used by this user.
     const previous = await this.findByKey(userId, idempotencyKey);
     if (previous) {
-      return this.replay(previous, requestHash);
+      return this.withPayment(
+        this.replay(previous, requestHash),
+        user,
+        idempotencyKey,
+      );
     }
 
     // ---- 2. Address (must be the user's own: else 404).
@@ -135,6 +148,15 @@ export class CheckoutService {
     // ---- 5. Order number: OUTSIDE the transaction (see OrderNumberService).
     const orderNumber = await this.orderNumbers.next();
 
+    // Card orders: stock is RESERVED until paid, released at the deadline.
+    const isCard = dto.paymentMethod === PaymentMethod.Card;
+    const initialStatus = isCard
+      ? OrderStatus.AwaitingPayment
+      : OrderStatus.Pending;
+    const movementType = isCard
+      ? InventoryMovementType.Reservation
+      : InventoryMovementType.Sale;
+
     // ---- 6. The transaction: stock + ledger + order + empty cart, or nothing.
     try {
       const order = await this.connection.transaction(async (session) => {
@@ -170,7 +192,7 @@ export class CheckoutService {
           }
           movements.push({
             variant: line.variant,
-            type: InventoryMovementType.Sale,
+            type: movementType,
             quantity: -line.quantity,
             balanceAfter: updated.stock,
             reason: 'checkout',
@@ -203,11 +225,14 @@ export class CheckoutService {
               total,
               currency: view.currency,
               paymentMethod: dto.paymentMethod,
-              status: OrderStatus.Pending,
+              status: initialStatus,
+              paymentDeadline: isCard
+                ? new Date(Date.now() + this.paymentDeadlineMs)
+                : null,
               statusHistory: [
                 {
                   from: null,
-                  to: OrderStatus.Pending,
+                  to: initialStatus,
                   at: new Date(),
                   by: userId,
                   byRole: user.role,
@@ -226,7 +251,8 @@ export class CheckoutService {
         // No emails or HTTP calls in here: this callback can be retried.
         return created;
       });
-      return { order, created: true };
+      // AFTER the commit: the HTTP call to the provider.
+      return this.withPayment({ order, created: true }, user, idempotencyKey);
     } catch (error) {
       // A parallel request with the SAME key won the race to the unique
       // index. Our transaction was rolled back (stock untouched); answer
@@ -234,7 +260,11 @@ export class CheckoutService {
       if (isDuplicateKey(error)) {
         const winner = await this.findByKey(userId, idempotencyKey);
         if (winner) {
-          return this.replay(winner, requestHash);
+          return this.withPayment(
+            this.replay(winner, requestHash),
+            user,
+            idempotencyKey,
+          );
         }
       }
       throw error;
@@ -311,7 +341,52 @@ export class CheckoutService {
     return this.orderModel.findOne({ user: userId, idempotencyKey }).exec();
   }
 
-  private replay(order: OrderDocument, requestHash: string): CheckoutResult {
+  /**
+   * Card orders get a payment attempt, started AFTER the transaction
+   * committed (an HTTP call can't be rolled back or safely retried inside
+   * one). Same Idempotency-Key = same attempt, so a replayed checkout gets
+   * the same checkout URL, and a replay after a provider failure retries it.
+   */
+  private async withPayment(
+    result: { order: OrderDocument; created: boolean },
+    user: AuthenticatedUser,
+    idempotencyKey: string,
+  ): Promise<CheckoutResult> {
+    const { order } = result;
+    if (order.paymentMethod !== PaymentMethod.Card) {
+      return { ...result, payment: null, notices: [] };
+    }
+    if (order.status !== OrderStatus.AwaitingPayment) {
+      // Already paid (or released): show the latest attempt, start nothing.
+      const payment = await this.paymentAttempts.latestFor(order._id);
+      return { ...result, payment, notices: [] };
+    }
+    try {
+      const { payment } = await this.paymentAttempts.start(
+        order,
+        {
+          name: order.shippingAddress.fullName,
+          email: user.email,
+          phone: order.shippingAddress.phone,
+        },
+        idempotencyKey,
+      );
+      return { ...result, payment, notices: [] };
+    } catch {
+      // The order exists and its stock is reserved; the app offers
+      // "Try again" -> POST /orders/:orderNumber/pay.
+      return {
+        ...result,
+        payment: null,
+        notices: [{ code: 'PAYMENT_NOT_STARTED' }],
+      };
+    }
+  }
+
+  private replay(
+    order: OrderDocument,
+    requestHash: string,
+  ): { order: OrderDocument; created: boolean } {
     if (order.requestHash !== requestHash) {
       throw new ApiException(
         HttpStatus.UNPROCESSABLE_ENTITY,
