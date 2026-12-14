@@ -22,6 +22,10 @@ async function bootstrap() {
   // rawBody: webhook signatures are checked over the exact bytes received.
   const app = await NestFactory.create(AppModule, { rawBody: true });
   const config = app.get(ConfigService);
+  if (config.get('APP_ROLE') === 'worker') {
+    // A worker serves no HTTP: it's started with `npm run start:worker`.
+    throw new Error('APP_ROLE=worker: start src/worker.ts, not main.ts');
+  }
 
   configureApp(app);
 

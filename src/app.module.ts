@@ -8,9 +8,11 @@ import { AttributesModule } from './attributes/attributes.module';
 import { AuthModule } from './auth/auth.module';
 import { CartModule } from './cart/cart.module';
 import { CategoriesModule } from './categories/categories.module';
+import { EmailsModule } from './emails/emails.module';
 import { envValidationSchema } from './config/env.validation';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
+import { QueuesModule } from './jobs/queues.module';
 import { OrdersModule } from './orders/orders.module';
 import { PaymentsModule } from './payments/payments.module';
 import { ProductsModule } from './products/products.module';
@@ -32,6 +34,9 @@ import { UsersModule } from './users/users.module';
     }),
     // Cron jobs (payment deadline, reconciliation). Phase 5 -> queues.
     ScheduleModule.forRoot(),
+    // Redis queues (Phase 5). Every process can add jobs; see JobProcessor.
+    QueuesModule,
+    EmailsModule,
     UsersModule,
     AuthModule,
     CategoriesModule,

@@ -6,6 +6,8 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
+import { APP_ROLE, type AppRole } from '../../src/jobs/queues';
+import { resetQueues } from './jobs';
 import { Gender } from '../../src/users/enums/gender.enum';
 import { Role } from '../../src/users/enums/role.enum';
 
@@ -22,10 +24,16 @@ export interface TestContext {
 }
 
 /** Builds the real app (same configureApp as main.ts) against ecommerce_test. */
-export async function createTestApp(): Promise<TestContext> {
+export async function createTestApp(
+  options: { role?: AppRole } = {},
+): Promise<TestContext> {
+  // Config is read once per test file, so per-app differences are overrides.
   const moduleRef = await Test.createTestingModule({
     imports: [AppModule],
-  }).compile();
+  })
+    .overrideProvider(APP_ROLE)
+    .useValue(options.role ?? 'all')
+    .compile();
 
   // Same options as main.ts (rawBody for webhook signatures).
   const app = moduleRef.createNestApplication<INestApplication<App>>({
@@ -57,9 +65,10 @@ export async function createTestApp(): Promise<TestContext> {
     http,
     getModel,
     resetDb: async () => {
-      await Promise.all(
-        Object.values(connection.collections).map((c) => c.deleteMany({})),
-      );
+      await Promise.all([
+        ...Object.values(connection.collections).map((c) => c.deleteMany({})),
+        resetQueues(app),
+      ]);
     },
     loginAsAdmin: async () => {
       const users = getModel<Record<string, unknown>>('User');
