@@ -1,0 +1,39 @@
+import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { PAYMENT_PROVIDER, PaymentProvider } from './payment-provider';
+import { FakePaymentProvider } from './providers/fake.provider';
+import { PaymobPaymentProvider } from './providers/paymob.provider';
+
+/**
+ * Knows HOW to talk to the payment provider. It does not know what a payment
+ * means for an order: that's the orders module (dependencies point one way).
+ */
+@Module({
+  providers: [
+    {
+      provide: PAYMENT_PROVIDER,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService): PaymentProvider => {
+        const publicUrl = config.getOrThrow<string>('APP_PUBLIC_URL');
+        if (config.get<string>('PAYMENT_PROVIDER') === 'paymob') {
+          return new PaymobPaymentProvider({
+            secretKey: config.getOrThrow('PAYMOB_SECRET_KEY'),
+            publicKey: config.getOrThrow('PAYMOB_PUBLIC_KEY'),
+            hmacSecret: config.getOrThrow('PAYMOB_HMAC_SECRET'),
+            cardIntegrationId: Number(
+              config.getOrThrow('PAYMOB_CARD_INTEGRATION_ID'),
+            ),
+            baseUrl: config.getOrThrow('PAYMOB_BASE_URL'),
+            publicUrl,
+          });
+        }
+        return new FakePaymentProvider({
+          webhookSecret: config.getOrThrow('FAKE_PAYMENT_WEBHOOK_SECRET'),
+          publicUrl,
+        });
+      },
+    },
+  ],
+  exports: [PAYMENT_PROVIDER],
+})
+export class PaymentsModule {}
