@@ -1,5 +1,22 @@
 import Joi from 'joi';
 
+/** Required only when PAYMENT_PROVIDER=paymob (tests/CI run without them). */
+function paymobKeys() {
+  const whenPaymob = (schema: Joi.Schema) =>
+    schema.when('PAYMENT_PROVIDER', {
+      is: 'paymob',
+      then: Joi.required(),
+      otherwise: Joi.optional(),
+    });
+  return {
+    PAYMOB_SECRET_KEY: whenPaymob(Joi.string()),
+    PAYMOB_PUBLIC_KEY: whenPaymob(Joi.string()),
+    PAYMOB_HMAC_SECRET: whenPaymob(Joi.string()),
+    PAYMOB_CARD_INTEGRATION_ID: whenPaymob(Joi.number().integer()),
+    PAYMOB_BASE_URL: Joi.string().uri().default('https://accept.paymob.com'),
+  };
+}
+
 /**
  * Validated at startup by ConfigModule. If anything is missing or invalid,
  * the app refuses to start and lists every problem (fail fast).
@@ -31,6 +48,22 @@ export const envValidationSchema = Joi.object({
   // Checkout shipping, integers in minor units (piasters).
   SHIPPING_FEE: Joi.number().integer().min(0).default(5000),
   FREE_SHIPPING_THRESHOLD: Joi.number().integer().min(0).default(100000),
+
+  // Payments (Phase 4). Tests and CI use the fake provider: no secrets.
+  PAYMENT_PROVIDER: Joi.string().valid('fake', 'paymob').default('fake'),
+  // Unpaid card orders give their stock back after this many minutes.
+  PAYMENT_DEADLINE_MINUTES: Joi.number().integer().min(1).default(15),
+  // Payments still "created/pending" after this long are checked with the provider.
+  PAYMENT_RECONCILE_AFTER_MINUTES: Joi.number().integer().min(1).default(10),
+  // Public base URL of this API (the tunnel in dev): webhook + return URLs.
+  APP_PUBLIC_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .default('http://localhost:3001'),
+  // Signs the fake provider's webhooks. Never used with a real provider.
+  FAKE_PAYMENT_WEBHOOK_SECRET: Joi.string().default('fake-webhook-secret'),
+  // Cron jobs (payment deadline, reconciliation). Tests call the jobs directly.
+  JOBS_ENABLED: Joi.boolean().default(true),
+  ...paymobKeys(),
 
   SEED_ADMIN_EMAIL: Joi.string().email().optional(),
   SEED_ADMIN_PASSWORD: Joi.string().min(8).optional(),
