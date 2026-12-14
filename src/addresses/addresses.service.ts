@@ -66,7 +66,7 @@ export class AddressesService {
       isDefault: false,
     });
     if (wantsDefault) {
-      return this.setDefault(userId, address.id as string);
+      return this.setDefault(userId, address.id);
     }
     return address;
   }
@@ -90,7 +90,7 @@ export class AddressesService {
   async remove(userId: string, id: string) {
     const address = await this.findOwned(userId, id);
     await this.addressModel.deleteOne({ _id: address._id }).exec();
-    return { deleted: true, id: address.id as string };
+    return { deleted: true, id: address.id };
   }
 
   /**
