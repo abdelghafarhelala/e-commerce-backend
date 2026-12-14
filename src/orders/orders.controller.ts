@@ -28,6 +28,7 @@ import {
   OrderListQueryDto,
   UpdateOrderStatusDto,
 } from './dto/order-query.dto';
+import { OrderRefundsService } from './order-refunds.service';
 import { OrdersService } from './orders.service';
 
 type AuthRequest = Request & { user: AuthenticatedUser };
@@ -99,7 +100,22 @@ export class OrdersController {
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.Admin)
 export class AdminOrdersController {
-  constructor(private readonly ordersService: OrdersService) {}
+  constructor(
+    private readonly ordersService: OrdersService,
+    private readonly refunds: OrderRefundsService,
+  ) {}
+
+  /** Full refund of a paid card order (cancels it and returns the stock). */
+  @Post(':orderNumber/refund')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('refund requested')
+  refund(
+    @Req() req: AuthRequest,
+    @Param('orderNumber') orderNumber: string,
+    @Body() dto: CancelOrderDto,
+  ) {
+    return this.refunds.refund(orderNumber, req.user, dto.reason);
+  }
 
   @Get()
   @ResponseMessage('orders retrieved successfully')

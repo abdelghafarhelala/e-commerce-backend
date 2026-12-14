@@ -189,6 +189,9 @@ export class PaymentEventsService {
     if (next === PaymentStatus.Succeeded) {
       return this.onSucceeded(moved, event, session);
     }
+    if (next === PaymentStatus.Refunded) {
+      return this.onRefunded(moved, session);
+    }
     return processed();
   }
 
@@ -250,6 +253,35 @@ export class PaymentEventsService {
       return this.onLatePayment(order, event, session);
     }
     return flagged(`payment received for an order that is ${order.status}`);
+  }
+
+  /** The provider confirms the refund: only now is it "refunded". */
+  private async onRefunded(
+    payment: PaymentDocument,
+    session: ClientSession,
+  ): Promise<Decision> {
+    const order = await this.orderModel
+      .findOneAndUpdate(
+        {
+          _id: payment.order,
+          paymentStatus: {
+            $in: [OrderPaymentStatus.Paid, OrderPaymentStatus.RefundPending],
+          },
+        },
+        { $set: { paymentStatus: OrderPaymentStatus.Refunded } },
+        { new: true, session },
+      )
+      .exec();
+    if (!order) {
+      return flagged('refund for an order that was not paid');
+    }
+    await this.outbox.add(
+      'order.refunded',
+      { orderNumber: order.orderNumber },
+      session,
+      `order.refunded:${order.orderNumber}`,
+    );
+    return processed();
   }
 
   /**
