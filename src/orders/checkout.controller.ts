@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Headers,
@@ -14,10 +13,9 @@ import type { Request, Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
+import { requireIdempotencyKey } from '../common/idempotency-key';
 import { CheckoutService } from './checkout.service';
 import { CheckoutDto } from './dto/checkout.dto';
-
-const IDEMPOTENCY_KEY = /^[\w.:-]{1,128}$/;
 
 @ApiTags('checkout')
 @ApiBearerAuth()
@@ -44,19 +42,17 @@ export class CheckoutController {
     @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Body() dto: CheckoutDto,
   ) {
-    if (!idempotencyKey || !IDEMPOTENCY_KEY.test(idempotencyKey)) {
-      throw new BadRequestException(
-        'Idempotency-Key header is required (letters, digits, - _ . : up to 128)',
+    const { order, created, payment, notices } =
+      await this.checkoutService.checkout(
+        req.user,
+        requireIdempotencyKey(idempotencyKey),
+        dto,
       );
-    }
-    const { order, created } = await this.checkoutService.checkout(
-      req.user,
-      idempotencyKey,
-      dto,
-    );
     (res.locals as { statusCode?: number }).statusCode = created
       ? HttpStatus.CREATED
       : HttpStatus.OK;
-    return order;
+    // Card: open payment.checkoutUrl. payment null + PAYMENT_NOT_STARTED:
+    // offer "Try again" (POST /orders/:orderNumber/pay).
+    return { ...order.toJSON(), payment: payment?.toJSON() ?? null, notices };
   }
 }

@@ -6,7 +6,7 @@ import { DiscountType } from '../../products/enums/discount-type.enum';
 import { ProductVariant } from '../../products/schemas/product-variant.schema';
 import { Product } from '../../products/schemas/product.schema';
 import { User } from '../../users/schemas/user.schema';
-import { OrderStatus, PaymentMethod } from '../order-state';
+import { OrderPaymentStatus, OrderStatus, PaymentMethod } from '../order-state';
 
 export type OrderDocument = HydratedDocument<Order>;
 
@@ -154,6 +154,20 @@ export class Order {
   @Prop({ type: String, enum: OrderStatus, required: true })
   status!: OrderStatus;
 
+  @Prop({
+    type: String,
+    enum: OrderPaymentStatus,
+    default: OrderPaymentStatus.Unpaid,
+  })
+  paymentStatus!: OrderPaymentStatus;
+
+  /** Card orders: unpaid after this, the stock is released. */
+  @Prop({ type: Date, default: null })
+  paymentDeadline!: Date | null;
+
+  @Prop({ type: Date, default: null })
+  paidAt!: Date | null;
+
   @Prop({ type: [StatusChangeSchema], default: [] })
   statusHistory!: StatusChange[];
 
@@ -179,3 +193,8 @@ OrderSchema.index(
 );
 OrderSchema.index({ user: 1, createdAt: -1 }); // "my orders"
 OrderSchema.index({ status: 1, createdAt: -1 }); // admin lists
+// The deadline job: unpaid card orders past their deadline.
+OrderSchema.index(
+  { paymentDeadline: 1 },
+  { partialFilterExpression: { status: OrderStatus.AwaitingPayment } },
+);

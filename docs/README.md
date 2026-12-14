@@ -25,6 +25,7 @@
 | [06-attributes.md](./06-attributes.md) | Site-wide attribute definitions (Color, Size, …) |
 | [07-cart.md](./07-cart.md) | Storefront (public catalog), cart, guest token, merge, notices, Flutter contract |
 | [08-orders.md](./08-orders.md) | Addresses, checkout (transaction, idempotency, error codes), order state machine, cancel, admin orders, Flutter contract |
+| [09-payments.md](./09-payments.md) | Card payments: provider port/adapters, payment attempts, webhooks, event processing, deadline + late payments, reconciliation, outbox, refunds, Flutter contract |
 
 ## Learning roadmap
 
@@ -35,6 +36,7 @@
 | [phase-1-fix-existing-bugs.md](./phase-1-fix-existing-bugs.md) | Phase 1: register-as-admin, CORS, inventory race, transactions, money as integers, sessions |
 | [phase-2-cart.md](./phase-2-cart.md) | Phase 2: storefront reads, cart (guest token, atomic updates, recompute, merge, TTL) |
 | [phase-3-orders-checkout.md](./phase-3-orders-checkout.md) | Phase 3: addresses, order snapshots, order numbers, checkout transaction, idempotency keys, state machine, cancel, IDOR |
+| [phase-4-payments.md](./phase-4-payments.md) | Phase 4: provider abstraction, card checkout + reservation, signed webhooks, idempotent event processing, deadlines and late payments, reconciliation, outbox, refunds |
 
 ## Related frontend
 

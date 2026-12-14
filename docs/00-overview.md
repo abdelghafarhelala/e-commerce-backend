@@ -24,12 +24,19 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 | `JWT_ACCESS_EXPIRES` | Access token TTL (e.g. `90m`) |
 | `REFRESH_TOKEN_TTL_DAYS` | Session / refresh token lifetime in days (default `30`). Refresh tokens are opaque strings in the `sessions` collection, not JWTs |
 | `SHIPPING_FEE` / `FREE_SHIPPING_THRESHOLD` | Checkout shipping in piasters (defaults `5000` = 50 EGP, free from `100000` = 1,000 EGP) |
+| `PAYMENT_PROVIDER` | `fake` (default: in-memory, no account; tests/CI) \| `paymob` |
+| `PAYMENT_DEADLINE_MINUTES` / `PAYMENT_RECONCILE_AFTER_MINUTES` | Unpaid card orders release stock after this (default `15`; with `xpay` default `31` and minimum `31`, because XPay pages live at least 30 minutes and must close first); open payments older than this are checked with the provider (default `10`) |
+| `APP_PUBLIC_URL` | Public URL of this API (the tunnel in dev); builds webhook and return URLs |
+| `PAYMOB_SECRET_KEY` / `PAYMOB_PUBLIC_KEY` / `PAYMOB_HMAC_SECRET` / `PAYMOB_CARD_INTEGRATION_ID` | Required **only** when `PAYMENT_PROVIDER=paymob`. Test-mode keys only on a laptop. `PAYMOB_BASE_URL` defaults to `https://accept.paymob.com` |
+| `FAKE_PAYMENT_WEBHOOK_SECRET` | Signs the fake provider's webhooks (default `fake-webhook-secret`) |
+| `JOBS_ENABLED` | Cron jobs (payment deadline every minute, reconciliation every 5 minutes). `false` in tests, which call the jobs directly |
 | `CORS_ORIGINS` | Comma-separated browser origins allowed with credentials. Outside production any `http://localhost:<port>` is also allowed |
 
 ## Local infrastructure and tooling
 
 - **Tests:** `npm run test:e2e` runs e2e tests ([`test/`](../test)) against the Docker Mongo, database `ecommerce_test` (set in `test/setup-env.ts`; the helper refuses any db not ending in `_test`). Jest runs with `--experimental-vm-modules` because `@nestjs/*` v12 packages are ESM-only.
 - **Schemas:** reference fields must use `MongooseSchema.Types.ObjectId` (`import { Schema as MongooseSchema } from 'mongoose'`). `Types.ObjectId` silently becomes `Mixed` with `@nestjs/mongoose` v12. Money fields use the `integerMinorUnits` validator ([`src/common/validators/money.ts`](../src/common/validators/money.ts)).
+- **Raw body:** the app is created with `{ rawBody: true }` in `main.ts` **and** in `test/utils/test-app.ts` (webhook signatures are checked over the exact bytes).
 - **Migrations:** [`src/database/migrations/`](../src/database/migrations), run via npm scripts (e.g. `npm run migrate:string-refs`).
 
 - [`docker-compose.yml`](../docker-compose.yml): `mongo` (8.0, single-member replica set `rs0`, port **27018**) and `redis` (7, port 6379), both with healthchecks.
@@ -42,6 +49,7 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 AppModule
 ├── ConfigModule (global)
 ├── MongooseModule.forRootAsync
+├── ScheduleModule    (cron: payment deadline + reconciliation)
 ├── UsersModule
 ├── AuthModule  (imports UsersModule via forwardRef)
 ├── CategoriesModule
@@ -50,7 +58,10 @@ AppModule
 ├── StorefrontModule  (public /store reads; uses ProductsService + CategoriesService)
 ├── CartModule        (guest + user carts; exports CartService)
 ├── AddressesModule   (address book; exports AddressesService)
-└── OrdersModule      (checkout, orders, admin orders; uses CartService + AddressesService)
+├── PaymentsModule    (provider port + fake/Paymob adapters, payments + webhook_events; exports PaymentAttemptsService)
+├── OutboxModule      (transactional outbox rows; exports OutboxService)
+└── OrdersModule      (checkout, orders, admin orders, webhooks, payment jobs, refunds;
+                       uses CartService, AddressesService, PaymentsModule, OutboxModule)
 ```
 
 ## Request / response conventions

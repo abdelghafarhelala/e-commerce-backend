@@ -3,6 +3,8 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AddressesModule } from '../addresses/addresses.module';
 import { AuthModule } from '../auth/auth.module';
 import { CartModule } from '../cart/cart.module';
+import { OutboxModule } from '../outbox/outbox.module';
+import { PaymentsModule } from '../payments/payments.module';
 import {
   InventoryMovement,
   InventoryMovementSchema,
@@ -18,6 +20,10 @@ import { CheckoutService } from './checkout.service';
 import { OrderNumberService } from './order-number.service';
 import { AdminOrdersController, OrdersController } from './orders.controller';
 import { OrdersService } from './orders.service';
+import { OrderRefundsService } from './order-refunds.service';
+import { PaymentEventsService } from './payment-events.service';
+import { PaymentJobsService } from './payment-jobs.service';
+import { PaymentWebhooksController } from './payment-webhooks.controller';
 import { Counter, CounterSchema } from './schemas/counter.schema';
 import { Order, OrderSchema } from './schemas/order.schema';
 
@@ -34,8 +40,22 @@ import { Order, OrderSchema } from './schemas/order.schema';
     AuthModule,
     CartModule,
     AddressesModule,
+    PaymentsModule,
+    OutboxModule,
   ],
-  controllers: [CheckoutController, OrdersController, AdminOrdersController],
-  providers: [CheckoutService, OrderNumberService, OrdersService],
+  controllers: [
+    CheckoutController,
+    OrdersController,
+    AdminOrdersController,
+    PaymentWebhooksController,
+  ],
+  providers: [
+    CheckoutService,
+    OrderNumberService,
+    OrdersService,
+    PaymentEventsService,
+    PaymentJobsService,
+    OrderRefundsService,
+  ],
 })
 export class OrdersModule {}

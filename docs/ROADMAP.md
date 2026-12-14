@@ -144,6 +144,8 @@ The DTOs already require integer prices in the smallest unit (`@IsInt()`, "price
 
 ## Phase 4 — Payments (≈ 2 weeks)
 
+📄 Step-by-step guide: [phase-4-payments.md](./phase-4-payments.md)
+
 **Build**: integrate a real gateway in sandbox mode (Paymob is common in Egypt, Stripe elsewhere), plus Cash on Delivery.
 
 **Problems you will hit**

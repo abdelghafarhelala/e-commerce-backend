@@ -1,0 +1,93 @@
+/**
+ * The PORT: what our app needs from ANY payment provider, in OUR words
+ * (amounts in piasters, our status names). Each provider gets an ADAPTER
+ * (FakePaymentProvider, PaymobPaymentProvider) that translates.
+ * Order and checkout code only ever see this file's types.
+ */
+
+export const PAYMENT_PROVIDER = Symbol('PAYMENT_PROVIDER');
+
+export type ProviderName = 'fake' | 'paymob' | 'xpay';
+
+export type PaymentEventStatus =
+  'pending' | 'succeeded' | 'failed' | 'refunded';
+
+export interface CreatePaymentInput {
+  /** Our reference, sent to the provider and echoed back. */
+  orderNumber: string;
+  /** Integer minor units (piasters). */
+  amount: number;
+  currency: string;
+  customer: { name: string; email: string; phone: string };
+  /** Same key = same session: the provider must not create two. */
+  idempotencyKey: string;
+}
+
+export interface CreatedPayment {
+  /** The provider's id for this payment session (links webhooks to it). */
+  providerRef: string;
+  /** Where the customer types the card: the PROVIDER's page, never ours. */
+  checkoutUrl: string;
+}
+
+export interface WebhookRequest {
+  /** The exact bytes received (signatures are computed over bytes). */
+  rawBody: Buffer;
+  query: Record<string, string | undefined>;
+  headers: Record<string, string | string[] | undefined>;
+}
+
+export interface PaymentEvent {
+  /** Unique per event: the deduplication key. */
+  eventId: string;
+  /**
+   * Links the event to our Payment attempt. null when the provider's event
+   * doesn't carry it (e.g. XPay refunds): then providerTransactionId does.
+   */
+  providerRef: string | null;
+  providerTransactionId: string | null;
+  status: PaymentEventStatus;
+  amount: number;
+  currency: string;
+  occurredAt: Date;
+}
+
+export interface RefundInput {
+  providerTransactionId: string;
+  amount: number;
+  /** A retried refund request must never refund twice. */
+  idempotencyKey: string;
+}
+
+export interface PaymentProvider {
+  readonly name: ProviderName;
+
+  createPayment(input: CreatePaymentInput): Promise<CreatedPayment>;
+
+  /**
+   * Verifies the signature and maps the payload. Throws
+   * InvalidWebhookSignatureError. null = genuine, but an event type we
+   * don't use (answer 200, do nothing).
+   */
+  parseWebhook(req: WebhookRequest): PaymentEvent | null;
+
+  /** Asks the provider directly (reconciliation). null = nothing known yet. */
+  fetchStatus(providerRef: string): Promise<PaymentEvent | null>;
+
+  refund(input: RefundInput): Promise<void>;
+}
+
+export class InvalidWebhookSignatureError extends Error {
+  constructor(reason = 'invalid signature') {
+    super(reason);
+    this.name = 'InvalidWebhookSignatureError';
+  }
+}
+
+/** The provider was unreachable or answered with an error. */
+export class PaymentProviderError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PaymentProviderError';
+  }
+}
