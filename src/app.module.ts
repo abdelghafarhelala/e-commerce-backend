@@ -10,6 +10,7 @@ import { CategoriesModule } from './categories/categories.module';
 import { envValidationSchema } from './config/env.validation';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
+import { OrdersModule } from './orders/orders.module';
 import { ProductsModule } from './products/products.module';
 import { StorefrontModule } from './storefront/storefront.module';
 import { UsersModule } from './users/users.module';
@@ -35,6 +36,7 @@ import { UsersModule } from './users/users.module';
     StorefrontModule,
     CartModule,
     AddressesModule,
+    OrdersModule,
   ],
   controllers: [],
   providers: [

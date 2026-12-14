@@ -16,11 +16,32 @@ export class AllExceptionsFilter implements ExceptionFilter {
         ? exception.getStatus()
         : HttpStatus.INTERNAL_SERVER_ERROR;
 
+    const extra = this.resolveCodeAndDetails(exception);
     response.status(statusCode).json({
       statusCode,
       message: this.resolveMessage(exception),
-      data: null,
+      ...(extra.code ? { code: extra.code } : {}),
+      data: extra.details,
     });
+  }
+
+  /** ApiException adds a machine-readable code and optional details. */
+  private resolveCodeAndDetails(exception: unknown): {
+    code?: string;
+    details: unknown;
+  } {
+    if (!(exception instanceof HttpException)) {
+      return { details: null };
+    }
+    const body = exception.getResponse();
+    if (typeof body !== 'object' || body === null) {
+      return { details: null };
+    }
+    const { code, details } = body as { code?: unknown; details?: unknown };
+    return {
+      code: typeof code === 'string' ? code : undefined,
+      details: details ?? null,
+    };
   }
 
   private resolveMessage(exception: unknown): string {

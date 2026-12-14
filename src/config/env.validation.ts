@@ -28,6 +28,10 @@ export const envValidationSchema = Joi.object({
   // so they need a lifetime but no signing secret.
   REFRESH_TOKEN_TTL_DAYS: Joi.number().integer().min(1).default(30),
 
+  // Checkout shipping, integers in minor units (piasters).
+  SHIPPING_FEE: Joi.number().integer().min(0).default(5000),
+  FREE_SHIPPING_THRESHOLD: Joi.number().integer().min(0).default(100000),
+
   SEED_ADMIN_EMAIL: Joi.string().email().optional(),
   SEED_ADMIN_PASSWORD: Joi.string().min(8).optional(),
   SEED_PRODUCTS: Joi.number().integer().min(1).optional(),
