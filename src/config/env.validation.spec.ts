@@ -48,6 +48,36 @@ describe('env validation: payments', () => {
     expect(error).toBeUndefined();
   });
 
+  describe('payment deadline vs the provider page lifetime', () => {
+    const xpay = {
+      ...base,
+      PAYMENT_PROVIDER: 'xpay',
+      XPAY_SECRET_KEY: 'sk_test_123',
+      XPAY_WEBHOOK_SECRET: 'whsec_1',
+    };
+    const deadline = (env: Record<string, unknown>) =>
+      envValidationSchema.validate(env) as {
+        error?: { details: { path: (string | number)[] }[] };
+        value: Record<string, unknown>;
+      };
+
+    it('xpay defaults to 31 minutes: its page (min 30) closes BEFORE we release the stock', () => {
+      expect(deadline(xpay).value.PAYMENT_DEADLINE_MINUTES).toBe(31);
+    });
+
+    it('xpay refuses a deadline shorter than its page lifetime (late payments by design)', () => {
+      const { error } = deadline({ ...xpay, PAYMENT_DEADLINE_MINUTES: 15 });
+      expect(error?.details[0].path[0]).toBe('PAYMENT_DEADLINE_MINUTES');
+      expect(
+        deadline({ ...xpay, PAYMENT_DEADLINE_MINUTES: 45 }).error,
+      ).toBeUndefined();
+    });
+
+    it('other providers keep 15 minutes', () => {
+      expect(deadline(base).value.PAYMENT_DEADLINE_MINUTES).toBe(15);
+    });
+  });
+
   it('xpay needs its secret key and webhook secret, in the right format', () => {
     const missing = envValidationSchema
       .validate({ ...base, PAYMENT_PROVIDER: 'xpay' })

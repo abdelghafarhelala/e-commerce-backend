@@ -58,8 +58,11 @@ export interface XPayOptions {
   webhookSecret: string;
   baseUrl: string;
   publicUrl: string;
-  /** Session lifetime. XPay's minimum is 30. */
-  sessionMinutes: number;
+  /**
+   * Our payment deadline. The XPay page closes 1 minute earlier, so nobody
+   * can pay after we released the stock (config guarantees >= 31).
+   */
+  deadlineMinutes: number;
   /** Clock, replaceable in tests. */
   now?: () => number;
 }
@@ -97,7 +100,8 @@ export class XPayPaymentProvider implements PaymentProvider {
         },
         cancelUrl: `${this.opts.publicUrl}/payments/return`,
         metadata: { orderNumber: input.orderNumber },
-        expiresAfterMinutes: Math.max(30, this.opts.sessionMinutes),
+        // XPay's minimum is 30.
+        expiresAfterMinutes: Math.max(30, this.opts.deadlineMinutes - 1),
       },
       input.idempotencyKey,
     );

@@ -35,9 +35,8 @@ const models = MongooseModule.forFeature([
             webhookSecret: config.getOrThrow('XPAY_WEBHOOK_SECRET'),
             baseUrl: config.getOrThrow('XPAY_BASE_URL'),
             publicUrl,
-            // XPay's minimum is 30 min, more than our deadline: late
-            // payments can happen, and the late-payment rule handles them.
-            sessionMinutes: Number(
+            // The XPay page closes 1 minute before this deadline.
+            deadlineMinutes: Number(
               config.getOrThrow('PAYMENT_DEADLINE_MINUTES'),
             ),
           });

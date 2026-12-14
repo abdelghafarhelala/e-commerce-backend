@@ -15,7 +15,7 @@ describe('XPayPaymentProvider', () => {
     webhookSecret: secret,
     baseUrl: 'https://api.xpay.app',
     publicUrl: 'https://shop.test',
-    sessionMinutes: 30,
+    deadlineMinutes: 31,
     now: () => now * 1000,
   });
 
@@ -215,6 +215,31 @@ describe('XPayPaymentProvider', () => {
         metadata: { orderNumber: 'ORD-2026-000001' },
         expiresAfterMinutes: 30,
       });
+    });
+
+    it("the page expires 1 minute before our deadline (never below XPay's 30)", async () => {
+      const at = (deadlineMinutes: number) =>
+        new XPayPaymentProvider({
+          secretKey: 'sk_test_abc',
+          webhookSecret: secret,
+          baseUrl: 'https://api.xpay.app',
+          publicUrl: 'https://shop.test',
+          deadlineMinutes,
+        }).createPayment({
+          orderNumber: 'ORD-1',
+          amount: 100,
+          currency: 'EGP',
+          customer: { name: 'A', email: 'a@b.c', phone: '+201000000000' },
+          idempotencyKey: 'k',
+        });
+      await at(31);
+      await at(45);
+      const sent = calls.map(
+        (c) =>
+          (JSON.parse(c.init.body as string) as { expiresAfterMinutes: number })
+            .expiresAfterMinutes,
+      );
+      expect(sent).toEqual([30, 44]);
     });
 
     it('refund: by payment intent, full amount, idempotency key', async () => {

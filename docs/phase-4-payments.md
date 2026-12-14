@@ -412,7 +412,8 @@ Rules to write down: who may refund (admin only), full refunds only in this phas
     - **Second payment:** signed webhook → order `pending` + `paid`, one `order.paid` outbox row, `paidAt` from the event.
     - **Refund:** admin refund → order `cancelled`, stock `return` movement, `refund_pending`; seconds later XPay's `refund.created` webhook (matched by payment intent) → `refunded` + `order.refunded` outbox row.
     - **The tests had been reading the developer's `.env`.** With `PAYMENT_PROVIDER=xpay` in `.env`, all 141 e2e tests failed on a missing webhook secret. `test/setup-env.ts` now forces the fake provider. *Tests must never depend on someone's local settings.*
-13. **Not done yet:** the Paymob adapter was not run against the sandbox (needs your test account and a tunnel), and `fetchStatus` uses Paymob's transaction-inquiry endpoint, which should be verified there.
+13. **The deadline must outlive the provider's payment page.** XPay pages live at least 30 minutes; our deadline was 15. For 15 minutes a customer could pay on an open page for an order we had already released, so every late payment would end in a refund (and a fee). Fix: with `xpay`, the deadline defaults to 31 minutes and anything shorter fails at startup, and the XPay page expires 1 minute before our deadline. *Make the provider's door close before yours, and keep the late-payment rule for whatever still slips through.*
+14. **Not done yet:** the Paymob adapter was not run against the sandbox (needs your test account and a tunnel), and `fetchStatus` uses Paymob's transaction-inquiry endpoint, which should be verified there.
 
 ## Done checklist
 

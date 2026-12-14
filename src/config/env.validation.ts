@@ -72,7 +72,16 @@ export const envValidationSchema = Joi.object({
     .valid('fake', 'paymob', 'xpay')
     .default('fake'),
   // Unpaid card orders give their stock back after this many minutes.
-  PAYMENT_DEADLINE_MINUTES: Joi.number().integer().min(1).default(15),
+  // It must be LONGER than the provider's payment page lives, or customers
+  // can pay for orders we already released. XPay pages live >= 30 min, so
+  // with xpay: at least 31 (the page closes 1 minute before we release).
+  PAYMENT_DEADLINE_MINUTES: Joi.number()
+    .integer()
+    .when('PAYMENT_PROVIDER', {
+      is: 'xpay',
+      then: Joi.number().min(31).default(31),
+      otherwise: Joi.number().min(1).default(15),
+    }),
   // Payments still "created/pending" after this long are checked with the provider.
   PAYMENT_RECONCILE_AFTER_MINUTES: Joi.number().integer().min(1).default(10),
   // Public base URL of this API (the tunnel in dev): webhook + return URLs.

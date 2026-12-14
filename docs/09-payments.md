@@ -119,7 +119,7 @@ Money arrives for a cancelled order:
 2. `cloudflared tunnel --url http://localhost:3001` → `APP_PUBLIC_URL=https://….trycloudflare.com`.
 3. XPay dashboard → Developers → Webhooks → Add endpoint: `https://<tunnel>/payments/webhooks/xpay`, events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `refund.created`, `refund.updated`. Copy the `whsec_…` secret (shown once) into `XPAY_WEBHOOK_SECRET`.
 4. Start the app, checkout with `paymentMethod: "card"`, open `checkoutUrl`, pay with `5123 4500 0000 0008`, expiry `01/39` (approved; `05/39` = declined), CVC `100`, and choose success on the 3-D Secure test page.
-5. XPay sessions live at least **30 minutes**, longer than our 15-minute deadline: a customer can pay after the release. That's the late-payment rule (re-reserve or refund).
+5. **Deadline vs page lifetime.** XPay pages must live at least 30 minutes. If our deadline were shorter (15), a customer could pay on a still-open page for an order we already released. So with `xpay`, `PAYMENT_DEADLINE_MINUTES` defaults to **31** (anything below 31 refuses to start), and the XPay page is created to expire **1 minute before** our deadline. Checked live: page `expiresAt` 13:47:16, our release 13:48:15. The late-payment rule stays as the safety net for clock surprises.
 
 Tests always use the fake provider (`test/setup-env.ts` forces it), whatever `.env` says.
 
