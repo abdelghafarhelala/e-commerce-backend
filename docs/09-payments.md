@@ -1,0 +1,120 @@
+# Payments (card, through a hosted checkout)
+
+Built in [Phase 4](./phase-4-payments.md). Cash on delivery (`cod`) is unchanged; this doc is about `paymentMethod: "card"`.
+
+## Where the code is
+
+| File | What it does |
+|---|---|
+| [`src/payments/payment-provider.ts`](../src/payments/payment-provider.ts) | The **port**: `PaymentProvider` (`createPayment`, `parseWebhook`, `fetchStatus`, `refund`) and `PaymentEvent`, in our words (piasters, our statuses) |
+| [`src/payments/providers/fake.provider.ts`](../src/payments/providers/fake.provider.ts) | In-memory adapter for tests and local dev. Signs webhooks with HMAC-SHA256 over the **raw body** (header `x-fake-signature`). Test helpers: `webhook()`, `setStatus()`, `failNextCreate()`, `failNextRefund()`, `refunds` |
+| [`src/payments/providers/paymob.provider.ts`](../src/payments/providers/paymob.provider.ts) | Paymob adapter: Intention API, Unified Checkout URL, HMAC-SHA512 over a fixed field list (`hmac` query param). ⚠️ Verify endpoints against Paymob's docs with one sandbox payment |
+| [`src/payments/providers/signature.ts`](../src/payments/providers/signature.ts) | `safeEqualHex`: constant-time comparison (`timingSafeEqual`) |
+| [`src/payments/payment-state.ts`](../src/payments/payment-state.ts) | Payment state machine (forward-only) |
+| [`src/payments/payment-attempts.service.ts`](../src/payments/payment-attempts.service.ts) | Starts an attempt at the provider (idempotent per order + key), `latestFor`, `expireOpen` |
+| [`src/payments/schemas/`](../src/payments/schemas) | `payments` and `webhook_events` collections |
+| [`src/outbox/`](../src/outbox) | `outbox` collection + `OutboxService.add(type, payload, session, dedupeKey?)` |
+| [`src/orders/payment-webhooks.controller.ts`](../src/orders/payment-webhooks.controller.ts) | `POST /payments/webhooks/:provider`, `GET /payments/return` |
+| [`src/orders/payment-events.service.ts`](../src/orders/payment-events.service.ts) | **The one place that decides what an event means** (webhooks and reconciliation both use it) |
+| [`src/orders/payment-jobs.service.ts`](../src/orders/payment-jobs.service.ts) | Cron: release unpaid orders (every minute), reconciliation (every 5 minutes) |
+| [`src/orders/order-refunds.service.ts`](../src/orders/order-refunds.service.ts) | Admin refunds + the provider refund call |
+
+The payments module knows **how to talk to the provider**. The orders module decides **what a payment means for an order**. Dependencies point one way (orders → payments).
+
+## Data
+
+### `orders` (new fields)
+- `status` can start at **`awaiting_payment`** (card). Only a verified payment moves it to `pending`; an admin `PATCH .../status` to `pending` is refused (`409 INVALID_STATUS_TRANSITION`).
+- `paymentStatus`: `unpaid` → `paid` → `refund_pending` → `refunded`. Separate from `status`: a cancelled order can still be `paid` (until refunded).
+- `paymentDeadline` (card orders while unpaid, else `null`), `paidAt`.
+
+### `payments`: one document per **attempt**
+`order`, `orderNumber`, `provider`, `providerRef` (the provider's session id), `providerTransactionId` (set once paid; needed for refunds), `amount` (= `order.total`), `currency`, `status`, `checkoutUrl`, `lastEventAt`, `idempotencyKey` (hidden in JSON).
+Unique: `{provider, providerRef}`, `{order, idempotencyKey}`. Index `{status, createdAt}` for reconciliation.
+
+```
+created ──► pending ──► succeeded ──► refunded
+   │           │            ▲
+   └───────────┴─► failed ──┤   (customer retried the card on the same session)
+               └─► expired ─┘   (late payment: the money is real)
+```
+
+### `webhook_events`: every event, raw
+`provider`, `eventId`, `payload`, `signatureValid`, `processedAt`, `result` (`processed | ignored | flagged | rejected`), `note`. Unique `{provider, eventId}`.
+Look here for **flagged** events (wrong amount, unknown payment, paid twice): they need a human.
+
+### `outbox`
+`type`, `payload`, `status` (`pending | sent | failed`), `attempts`, `availableAt`, optional unique `dedupeKey`. Types written so far: `order.paid`, `order.refunded`, `order.late_payment_refunded`. Nothing sends them yet (Phase 5 adds the worker).
+
+### Stock ledger
+Card checkout writes `reservation` movements (not `sale`). **Decision:** when the payment succeeds, the reservation simply stands (no extra movement). Unpaid release or customer cancel before payment writes `release`; cancel/refund after payment writes `return`.
+
+## Endpoints
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| POST | `/checkout` | user | `paymentMethod: "card"` → `201` with `payment` and `notices` (below) |
+| POST | `/orders/:orderNumber/pay` | owner | New attempt for an `awaiting_payment` order. `Idempotency-Key` required. `201` new / `200` replay. `409 ORDER_NOT_PAYABLE` (not card, not awaiting, or deadline passed), `502 PAYMENT_PROVIDER_UNAVAILABLE` |
+| POST | `/payments/webhooks/:provider` | provider (public) | Signature checked. `401` bad signature (stored as `rejected`), `404` unknown provider, otherwise **always `200`** with `{ result }`: `processed`, `duplicate`, `ignored`, `flagged` |
+| GET | `/payments/return` | browser | Where the provider sends the customer. Ignores its query string; returns `{ status: "checking" }` |
+| POST | `/admin/orders/:orderNumber/refund` | admin | `{ reason? }`. Full refund of a paid card order: cancels it (stock back) if needed, `paymentStatus: refund_pending`, asks the provider. Safe to repeat. `409 ORDER_NOT_REFUNDABLE` (COD, unpaid, or shipped/delivered), `502 PAYMENT_PROVIDER_UNAVAILABLE` (recorded; call again) |
+
+### Checkout / order response for card
+```jsonc
+{
+  "orderNumber": "ORD-2026-000012",
+  "status": "awaiting_payment",
+  "paymentMethod": "card",
+  "paymentStatus": "unpaid",
+  "paymentDeadline": "2026-12-14T10:15:00.000Z",
+  "total": 25000,
+  "payment": {                       // null for COD, or if the provider was down
+    "id": "…", "status": "created", "provider": "paymob",
+    "providerRef": "217503754", "amount": 25000, "currency": "EGP",
+    "checkoutUrl": "https://accept.paymob.com/unifiedcheckout/?publicKey=…&clientSecret=…"
+  },
+  "notices": []                      // [{ "code": "PAYMENT_NOT_STARTED" }] when payment is null
+}
+```
+Replaying `POST /checkout` with the same `Idempotency-Key` returns the same payment (and retries starting it if the provider was down the first time).
+
+## Processing an event (webhook or reconciliation)
+
+One transaction:
+1. Insert into `webhook_events`. Same `eventId` again → unique index → **`duplicate`** (nothing else happens). If processing crashes, this insert rolls back too, so the provider's retry is processed normally.
+2. Find the payment by `providerRef` (unknown → `flagged`).
+3. Amount and currency must equal the payment's (else `flagged`, order untouched).
+4. Move the payment forward; the allowed "from" statuses are in the update filter. Not allowed → `ignored` (stale / out of order).
+5. `succeeded`:
+   - order `awaiting_payment` → `pending`, `paid`, other open attempts expired, outbox `order.paid`;
+   - order already paid → `flagged` ("paid twice: needs a refund");
+   - order `cancelled` → **late payment** rule (below).
+6. `refunded`: order `paid/refund_pending` → `refunded`, outbox `order.refunded`.
+
+Provider HTTP calls (a late-payment refund) run **after** the commit.
+
+### Late payment rule
+Money arrives for a cancelled order:
+- Cancelled **by the deadline job** and all stock can be re-taken (atomic conditional `$inc`, all lines or none) → order revived `cancelled → pending` (special path, not in `TRANSITIONS`), `paid`, `reservation` movements, outbox `order.paid`.
+- Otherwise (stock gone, or the customer cancelled on purpose) → order stays `cancelled`, `paymentStatus: refund_pending`, outbox `order.late_payment_refunded`, provider refund requested after commit. If the provider is down, it stays `refund_pending` and an admin retries with the refund endpoint.
+
+## Jobs
+- **Release** (every minute): `awaiting_payment` orders past `paymentDeadline` → cancelled by `system` with reason `payment deadline passed`, stock released, open attempts expired. Uses the same `OrdersService.cancelInTransaction` as customer/admin cancels.
+- **Reconciliation** (every 5 minutes): open attempts older than `PAYMENT_RECONCILE_AFTER_MINUTES` → `provider.fetchStatus` → final answers go through the same processing with `eventId = reconcile:<providerRef>:<status>`.
+- Both run in every app instance (`@Cron`). Safe (atomic filters) but duplicated work; Phase 5 moves them to a queue.
+
+## Flutter contract
+
+1. `POST /checkout` with `paymentMethod: "card"` and an `Idempotency-Key`.
+2. If `payment` is not null: open `payment.checkoutUrl` in a WebView (cards are typed **only** on the provider's page).
+3. If `payment` is null with `PAYMENT_NOT_STARTED`: show "Try again" → `POST /orders/:orderNumber/pay` with a **new** `Idempotency-Key` per tap (reuse it only to retry the same tap after a network error).
+4. When the WebView reaches `/payments/return`, **don't read its query parameters**. Close it, show "Checking your payment…", and poll `GET /orders/:orderNumber` every 2–3 s for up to ~1 minute until `paymentStatus == "paid"` (success) or `status == "cancelled"`.
+5. Still `unpaid` after a minute: show "We're confirming your payment, we'll notify you" and let the order screen refresh later (reconciliation may confirm it a few minutes later).
+6. Show `paymentDeadline` on unpaid orders: "Unpaid orders are cancelled after 15 minutes."
+7. Refund states to display: `refund_pending` "Refund in progress", `refunded` "Refunded".
+
+## Trying it with the Paymob sandbox
+1. Paymob **test** account; put the test keys in `.env` with `PAYMENT_PROVIDER=paymob`.
+2. `cloudflared tunnel --url http://localhost:3001` → set `APP_PUBLIC_URL` to the printed URL, restart the app.
+3. Checkout with `paymentMethod: "card"`, open `checkoutUrl`, pay with a Paymob test card.
+4. Check `webhook_events` (a `processed` row) and the order (`paid`). If the HMAC never matches, compare `PAYMOB_HMAC_FIELDS` with Paymob's current docs.

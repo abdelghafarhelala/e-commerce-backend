@@ -393,19 +393,34 @@ Rules to write down: who may refund (admin only), full refunds only in this phas
 
 ---
 
+## What actually happened when we built it
+
+1. **The payment state machine needed two "backwards-looking" moves.** The table in Step 5 made `failed` and `expired` final. But the deadline job expires attempts, and then a **late** "succeeded" would have been ignored, while the money was really taken. Same for "card declined, then the customer retried on the same page". So `failed → succeeded` and `expired → succeeded` are allowed. *The provider is the truth about money: never ignore a success.*
+2. **The event row is inserted inside the processing transaction, not before it.** If you insert first and processing then crashes, the provider's retry hits the unique index and is treated as a duplicate: the payment is **never** processed. Inside the transaction, a crash rolls the event back too, so the retry works. Five identical webhooks in parallel: one commits, the others get a write conflict, MongoDB's transaction helper retries them, they hit the unique index and answer `duplicate`. Only events that are never processed (bad signature) are stored outside a transaction.
+3. **The raw-body lesson happened for real.** Before `rawBody: true`, the webhook test got `400 raw body missing` (our own guard) instead of 200/401. It had to be set in **both** `main.ts` and the test app, the same lesson as `configureApp()` in Phase 1.
+4. **The response shape.** Instead of `{ order, payment }`, card and COD checkouts both return the order with two extra fields, `payment` (null for COD) and `notices`. One shape for every payment method, and the Phase 3 tests didn't change.
+5. **Paymob has no idempotency key for refunds.** So the guarantee comes from our side: `paid → refund_pending` is atomic, three parallel refund requests make one decision, and a second full refund of the same transaction is refused by Paymob anyway. The fake provider deduplicates by key, like Stripe.
+6. **A customer who cancels on purpose and then pays gets a refund, not a revived order.** The guide's late-payment rule only covered the deadline. We look at the last `statusHistory` entry: revive only if the system cancelled it with reason `payment deadline passed`.
+7. **Mongo has no savepoints.** Re-reserving stock for a late payment must take all lines or none, but the transaction must survive (it still has to record the payment). So when a line is missing, the code puts back what it took **itself**, inside the same transaction. Nobody else ever sees the intermediate state.
+8. **"Paid twice" is a real case.** Two attempts for one order (the app retried with `/pay` before the first webhook arrived), both succeed: the second is `flagged` for a human, with the note "needs a refund".
+9. **An import cycle bit us.** `payment-events.service.ts` imported `DEADLINE_REASON` from `payment-jobs.service.ts`, which imports `PaymentEventsService`. Circular imports can make Nest's DI see `undefined`. Shared constants live in `order-state.ts`.
+10. **Checked on the real app** (`node dist/main`): bad signature → `401`; a valid signature for an unknown payment → `200 flagged`; the same event again → `200 duplicate`.
+11. **Not done yet:** the Paymob adapter was not run against the sandbox (needs your test account and a tunnel), and `fetchStatus` uses Paymob's transaction-inquiry endpoint, which should be verified there.
+
 ## Done checklist
 
-- [ ] `PaymentProvider` interface with a fake provider (tests) and a Paymob sandbox adapter; Paymob keys required only when used
-- [ ] Card checkout: stock reserved, `awaiting_payment` with a deadline, provider called **after** commit, `POST /orders/:n/pay` for retries
-- [ ] Webhook: signature checked with `timingSafeEqual`; invalid → 401 and stored; raw body available (also in tests)
-- [ ] Each event processed once (unique event id), also when sent 3× in parallel
-- [ ] Payment state machine: stale events ignored; amount/currency mismatches flagged, not paid
-- [ ] Deadline job releases stock (Phase 3 cancel logic reused); late-payment rule written and tested
-- [ ] Reconciliation job uses the same processing path as webhooks
-- [ ] Outbox row written in the same transaction as "paid" (exactly one per paid order)
-- [ ] Admin refund with a provider idempotency key; "refunded" only after the webhook
+- [x] `PaymentProvider` interface with a fake provider (tests) and a Paymob sandbox adapter; Paymob keys required only when used
+- [x] Card checkout: stock reserved, `awaiting_payment` with a deadline, provider called **after** commit, `POST /orders/:n/pay` for retries
+- [x] Webhook: signature checked with `timingSafeEqual`; invalid → 401 and stored; raw body available (also in tests)
+- [x] Each event processed once (unique event id), also when sent 5× in parallel
+- [x] Payment state machine: stale events ignored; amount/currency mismatches flagged, not paid
+- [x] Deadline job releases stock (Phase 3 cancel logic reused); late-payment rule written and tested
+- [x] Reconciliation job uses the same processing path as webhooks
+- [x] Outbox row written in the same transaction as "paid" (exactly one per paid order)
+- [x] Admin refund with a provider idempotency key; "refunded" only after the webhook
 - [ ] Tried end-to-end once with the Paymob sandbox and a test card through the tunnel
-- [ ] `docs/09-payments.md` written; Flutter contract shared
+- [x] `docs/09-payments.md` written
+- [ ] Flutter contract shared with the Flutter developer
 - [ ] PR merged into `master`
 
 ## Concepts you should be able to explain after this phase
