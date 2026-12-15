@@ -7,7 +7,10 @@ import { Connection } from 'mongoose';
 export interface ProfiledQuery {
   /** "products", "categories", ... */
   collection: string;
-  /** "find", "count" or "aggregate". */
+  /**
+   * Reads: "find", "count", "aggregate", "distinct".
+   * Writes: "insert", "update", "remove", "findAndModify".
+   */
   kind: string;
   /** MongoDB's one-line plan, e.g. "IXSCAN { status: 1, createdAt: -1 }". */
   plan: string;
@@ -65,7 +68,7 @@ export async function captureQueries(
 
   const entries = await db
     .collection<ProfileEntry>('system.profile')
-    .find({ op: { $in: ['query', 'command'] } })
+    .find({ op: { $in: ['query', 'command', 'insert', 'update', 'remove'] } })
     .sort({ ts: 1 })
     .toArray();
 
@@ -78,7 +81,11 @@ export async function captureQueries(
           ? 'aggregate'
           : command.count
             ? 'count'
-            : entry.op;
+            : command.distinct
+              ? 'distinct'
+              : command.findAndModify || command.findandmodify
+                ? 'findAndModify'
+                : entry.op;
       return {
         collection: entry.ns.split('.').slice(1).join('.'),
         kind,
@@ -92,8 +99,36 @@ export async function captureQueries(
     .filter(
       (q) =>
         !q.collection.startsWith('system.') &&
-        ['find', 'aggregate', 'count'].includes(q.kind),
+        q.collection !== '$cmd' &&
+        [...READS, ...WRITES].includes(q.kind),
     );
+}
+
+const READS = ['find', 'aggregate', 'count', 'distinct'];
+const WRITES = ['insert', 'update', 'remove', 'findAndModify'];
+
+/**
+ * How many database questions `fn` asked, split into reads and writes, and
+ * per collection (Phase 6, Step 7: proving there is no N+1).
+ */
+export async function countQueries(
+  connection: Connection,
+  fn: () => Promise<unknown>,
+): Promise<{
+  reads: number;
+  writes: number;
+  byCollection: Record<string, number>;
+}> {
+  const queries = await captureQueries(connection, fn);
+  const byCollection: Record<string, number> = {};
+  for (const q of queries) {
+    byCollection[q.collection] = (byCollection[q.collection] ?? 0) + 1;
+  }
+  return {
+    reads: queries.filter((q) => READS.includes(q.kind)).length,
+    writes: queries.filter((q) => WRITES.includes(q.kind)).length,
+    byCollection,
+  };
 }
 
 /** The one `find` on `collection` in a capture (fails loudly if not exactly one). */
