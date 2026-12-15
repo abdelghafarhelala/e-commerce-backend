@@ -48,6 +48,7 @@ Money is always **integer cents** (e.g. `19999` = $199.99).
 | `status` | `draft` \| `published` \| `archived` (default `draft`) |
 | `discountType` | `amount` \| `percentage` \| null |
 | `discountValue` | cents if amount; 1–100 if percentage; null when none |
+| `searchText` | **read-only**: the name in one clean form for search (`normalizeSearchText`), set on create and rename |
 | `minPrice`, `maxPrice` | **read-only summary** (Phase 6): cheapest / most expensive **active** variant **after discount**; null when no active variant |
 | `inStock` | **read-only summary**: ≥1 active variant with `stock > 0` |
 | `hasDiscount` | **read-only summary**: product discount, or ≥1 active variant with its own discount |
@@ -150,7 +151,7 @@ All optional and combinable:
 | Param | Behavior |
 |-------|----------|
 | `page`, `limit` | pagination (defaults 1, 10) |
-| `search` | case-insensitive name/slug |
+| `search` | **whole words** in the name, **all** of them (text index on `searchText`, Phase 6). Ignores case, Arabic alef forms (أ إ آ → ا), ى/ي, ة/ه and vowel marks. No partial words (`mu` ≠ `mug`), no English plurals (`mugs` ≠ `mug`) |
 | `category` | ObjectId |
 | `brand` | case-insensitive exact brand |
 | `status` | product status |

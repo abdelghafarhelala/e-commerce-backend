@@ -486,7 +486,7 @@ With a goal, "is it fast enough?" becomes a yes/no question. Later (Phase 11), t
 - [ ] Indexes follow ESR; every old index is either proven useful or removed
 - [x] Cursor pagination (`after`, `nextCursor`, `hasMore`); `page` still works; bad cursor → 400
 - [x] `minPrice` / `maxPrice` / `inStock` / `hasDiscount` on products, updated in the same transaction everywhere; migration; nightly check job
-- [ ] Search uses an index; Arabic variants tested
+- [x] Search uses an index; Arabic variants tested
 - [ ] Query-count tests: no request asks more questions when the list is longer
 - [ ] Redis cache for the category tree and product pages: deleted after changes, TTL, one rebuild at a time, still works without Redis
 - [ ] `$indexStats` checked; unused indexes hidden, then removed; cost of saving measured
@@ -730,3 +730,43 @@ The plain version is "`createdAt < c`, OR (`createdAt = c` AND `_id < id`)". Wri
 2. **The trade-off is real.** Ten write paths now do a little more work. Two of them needed a transaction they didn't have before. And there's a new job to run every night. Reading got much faster; writing got a bit slower and more complex. Step 9 measures the write cost.
 3. **Rare filters still walk a lot.** The plan walks the date index and checks each product's `minPrice`. For 100–500 EGP, about 8% of products match, so it reads 325 to find 21. For a **rare** range (100–105 EGP), it reads **23,834** products for 21 (99 ms alone). We tried a temporary index with the range field **after** the sort field, as ESR says (`{status, createdAt, _id, minPrice}`). Documents read dropped from 23,834 to **23**, because MongoDB checks `minPrice` inside the index before loading anything. But it still walks 23,834 index entries, and with the data already in memory the time only went from 31 to 21 ms. We removed the temporary index and kept it as an option for Step 9: it could **replace** `{status, createdAt, _id}` (same first fields, so it serves the same queries) at almost no extra cost.
 4. **Numbers jump around.** The `?page=2000` row had one p99 spike of 3.6 s in this run, with no code change on that path. Something else on the laptop (disk, another app, garbage collection) slowed a few requests. That's why we look at p95 across runs, and why Step 10 says "run more than once".
+
+### Step 6: search that uses an index (and Arabic)
+
+**What we built:**
+- `normalizeSearchText` (`src/common/text/search-text.ts`): lowercase; remove Arabic vowel marks and the tatweel (ـ); أ إ آ ٱ → ا; ى → ي; ة → ه; anything that isn't a letter or digit → a space.
+- `searchText` on each product: the name in that clean form. It's set on create and on rename, in the same place as the name, so it can't go stale.
+- **Search results** (`?search=`): a **text index** on `searchText` with `default_language: 'none'` (no English word stemming, which would damage Arabic words). Each word is sent in quotes, so a product must contain **all** the words. Without quotes, `$text` means **any** of them.
+- **Suggestions** (`GET /store/products/suggest?q=`): an anchored prefix `^...`, case-sensitive (`searchText` is already lowercase), on a `{ status, searchText }` index. At most 10 results, A to Z, only the fields a suggestion list shows.
+- **Migration:** `npm run migrate:product-search-text` (100,000 products in 5.6 s; safe to run again). The seed uses the same function.
+
+**A bug we found on the way:** creating a product with an **Arabic** name and no slug gave a **500**. The slug maker only kept `a-z`, so "أكواب سيراميك" became an empty slug. Slugs now keep letters of any language ("أكواب-سيراميك"). It has its own commit and test.
+
+**Tests:** 8 unit tests (the cleaning rules) and 17 e2e tests (whole words, all words, case, alef forms, ة/ه, vowel marks on either side, renamed products, regex characters, drafts hidden, suggestions, the Arabic slug), all red first. Two plan tests: search uses the text index (`_fts`), and suggestions use `{ status, searchText }` with no sort in memory. Full suites: 232 e2e and 64 unit tests pass.
+
+**One thing we didn't expect in the plan:** for "mug" in the test database, MongoDB read 48 documents for 24 matches. The text plan loads every match **twice**: once to check the words (`TEXT_MATCH`), and once more for the `status` filter. The second read comes from memory, so it's cheap. It's still "about the number of matches", not "the whole collection".
+
+**The plans** (one request; `bench/results/explain-step6.json`. The "before" numbers are the old query run by hand in `mongosh`):
+
+| Search | Before (`$regex`, "ignore case") | After (text index) |
+|---|---|---|
+| A word nobody has ("xylophone") | **79,742** docs read, 225 ms | **0** docs read, under 1 ms |
+| A common word ("mug", about 4% of products) | 481 docs read, 3 ms | 3,874 keys, 7,748 docs read, sorted in memory, 16 ms |
+| Suggest "ergo" | (didn't exist) | 10 keys, 10 docs, no sort |
+
+**The load test** (`bench/results/step6-search.json`):
+
+| Request | p95 before Step 6 | p95 after Step 6 |
+|---|---|---|
+| Search "mug" | 74 ms | **148 ms** (slower!) |
+| Search a word nobody has | (not measured under load; 225 ms alone) | **5 ms** (6,670 requests/s) |
+| Suggest "ergo" | (new) | **6 ms** (5,651 requests/s) |
+| Everything else | | unchanged (first page 44 ms, price 45 ms, cursor 43 ms) |
+
+**What we learned: an index changes the *shape* of the cost, not just its size.**
+
+1. **The old search was fast for common words by luck, and terrible for rare ones.** After Step 4, it walked the date index and stopped at the 21st match. With "mug" (4% of products), that's about 500 products. With a word nobody has, it never finds 21, so it walks **all 79,742** published products. That's the request a shopper with a typo makes.
+2. **The text index is the opposite.** It jumps straight to the matching products: 0 work when nothing matches. But it can't give them in date order, so it must collect **every** match and sort them all. For a common word, that's more work than the old lucky walk: 148 ms instead of 74 ms at p95.
+3. **Why we still keep it:** the cost now grows with **the number of matches**, which is predictable, and no longer with **the size of the shop**. The worst case went from "read all 80,000 products" to "read the products that contain the word". If a word matched half the shop, it would still be slow, and **that's** the point where a real search engine (Meilisearch, Elasticsearch, Atlas Search) earns its place. A search engine also ranks results by relevance and accepts spelling mistakes.
+4. **Suggestions are the cheapest request in the shop** (6 ms at p95): 10 index entries, already in order.
+5. **What we gave up:** partial words in search (`mu` doesn't find `mug`; that's what suggest is for), English plurals (`mugs` doesn't find `mug`, because there's no stemming), and the admin's old "part of the slug" search. The admin search now works like the storefront search.
