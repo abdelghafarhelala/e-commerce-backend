@@ -43,10 +43,16 @@ async function discover() {
   const parent = tree.find((c) => c.subCategories?.length) ?? tree[0];
   const leaf = parent.subCategories?.[0] ?? parent;
   const [first] = await getJson('/store/products?limit=1');
-  return { leafId: leaf._id, slug: first.slug };
+  // Same far bookmark as bench/storefront.mjs (see the note there).
+  const before = await getJson('/store/products?limit=20&page=2000');
+  const last = before[before.length - 1];
+  const farCursor = Buffer.from(
+    JSON.stringify({ v: 1, c: last.createdAt, i: last._id }),
+  ).toString('base64url');
+  return { leafId: leaf._id, slug: first.slug, farCursor };
 }
 
-function scenarios({ leafId, slug }) {
+function scenarios({ leafId, slug, farCursor }) {
   return [
     { name: 'list', title: 'First page, newest first', path: '/store/products?limit=20' },
     { name: 'category', title: 'One category', path: `/store/products?limit=20&category=${leafId}` },
@@ -57,6 +63,11 @@ function scenarios({ leafId, slug }) {
     },
     { name: 'search', title: 'Search "mug"', path: '/store/products?limit=20&search=mug' },
     { name: 'farpage', title: 'Far page (page=2000)', path: '/store/products?limit=20&page=2000' },
+    {
+      name: 'farcursor',
+      title: 'Far page with a cursor (same spot)',
+      path: `/store/products?limit=20&after=${farCursor}`,
+    },
     { name: 'product', title: 'One product page', path: `/store/products/${slug}` },
     { name: 'tree', title: 'Category tree', path: '/store/categories/tree' },
   ];

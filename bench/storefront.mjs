@@ -45,10 +45,22 @@ async function discover() {
 
   const products = await getJson('/store/products?limit=1');
   const slug = products[0].slug;
-  return { leafId, slug };
+
+  // A bookmark at the same spot as page 2000 (after 39,980 products), to
+  // compare "skip" with "cursor". Apps must never build cursors; the bench
+  // does it only to avoid walking 2,000 pages first. Same format as
+  // src/common/pagination/cursor.ts.
+  const before = await getJson('/store/products?limit=20&page=2000');
+  const last = before[before.length - 1];
+  const farCursor = last
+    ? Buffer.from(
+        JSON.stringify({ v: 1, c: last.createdAt, i: last._id }),
+      ).toString('base64url')
+    : null;
+  return { leafId, slug, farCursor };
 }
 
-function scenarios({ leafId, slug }) {
+function scenarios({ leafId, slug, farCursor }) {
   return [
     {
       name: 'list',
@@ -74,6 +86,11 @@ function scenarios({ leafId, slug }) {
       name: 'farpage',
       title: 'Far page (page=2000)',
       path: '/store/products?limit=20&page=2000',
+    },
+    {
+      name: 'farcursor',
+      title: 'Far page with a cursor (same spot)',
+      path: `/store/products?limit=20&after=${farCursor}`,
     },
     {
       name: 'product',
