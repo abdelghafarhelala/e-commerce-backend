@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -17,6 +18,14 @@ import {
   Category,
   CategoryDocument,
 } from '../categories/schemas/category.schema';
+import {
+  cursorFilter,
+  CursorPage,
+  decodeCursor,
+  NEWEST_FIRST,
+  toCursorPage,
+} from '../common/pagination/cursor';
+import { ApiException } from '../common/errors/api-exception';
 import { AdjustInventoryDto } from './dto/adjust-inventory.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { CreateVariantDto } from './dto/create-variant.dto';
@@ -40,6 +49,16 @@ import {
   DiscountSource,
   effectiveDiscountFor,
 } from './pricing';
+
+/** A product row from the variant-filter aggregation. */
+type ProductWithVariantsRow = ProductDocument & {
+  allVariants: ProductVariantDocument[];
+};
+
+/** Storefront list query: the admin filters minus status, plus a cursor. */
+export type StorefrontListQuery = Omit<ProductQueryDto, 'status'> & {
+  after?: string;
+};
 
 @Injectable()
 export class ProductsService {
@@ -153,7 +172,115 @@ export class ProductsService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
     const skip = (page - 1) * limit;
+    const productMatch = this.buildProductMatch(query);
 
+    if (!this.needsVariantFilter(query)) {
+      const [products, total] = await Promise.all([
+        this.productModel
+          .find(productMatch)
+          .populate('category')
+          .sort(NEWEST_FIRST)
+          .skip(skip)
+          .limit(limit)
+          .exec(),
+        this.productModel.countDocuments(productMatch).exec(),
+      ]);
+      const data = await this.attachVariants(products);
+      return { data, page, totalPages: Math.ceil(total / limit) || 1 };
+    }
+
+    const pipeline: PipelineStage[] = [
+      ...this.variantFilterStages(productMatch, query),
+      {
+        $facet: {
+          data: [{ $sort: NEWEST_FIRST }, { $skip: skip }, { $limit: limit }],
+          total: [{ $count: 'count' }],
+        },
+      },
+    ];
+
+    const [result] = await this.productModel.aggregate(pipeline).exec();
+    const rows = (result?.data ?? []) as ProductWithVariantsRow[];
+    const total = result?.total?.[0]?.count ?? 0;
+    const data = this.fromVariantRows(rows);
+    return { data, page, totalPages: Math.ceil(total / limit) || 1 };
+  }
+
+  /**
+   * Storefront list: ALWAYS published products, only active variants, no
+   * admin-only fields. The status is forced here, never taken from the query.
+   *
+   * Two answer shapes (Phase 6, Step 4):
+   * - `?page=N`: the old shape { data, page, totalPages }, for old app
+   *   versions. Costs a count of every matching product.
+   * - otherwise (first request, or `?after=<cursor>`): { data, nextCursor,
+   *   hasMore }. No count, and a far page costs the same as page 2.
+   */
+  async findPublished(
+    query: StorefrontListQuery,
+  ): Promise<
+    | { data: Record<string, unknown>[]; page: number; totalPages: number }
+    | CursorPage<Record<string, unknown>>
+  > {
+    if (query.page !== undefined && query.after !== undefined) {
+      throw new ApiException(
+        HttpStatus.BAD_REQUEST,
+        'INVALID_PAGINATION',
+        'Send either page or after, not both.',
+      );
+    }
+    const { after, ...filters } = query;
+    const published = { ...filters, status: ProductStatus.Published };
+
+    const result =
+      query.page !== undefined
+        ? await this.findAll(published)
+        : await this.findCursorPage(published, after);
+    return {
+      ...result,
+      data: result.data.map((product) => this.toStorefrontProduct(product)),
+    };
+  }
+
+  /**
+   * One cursor page, newest first. Asks for limit + 1 rows: the extra row
+   * only says "there is more", which is much cheaper than counting.
+   */
+  private async findCursorPage(
+    query: ProductQueryDto,
+    after: string | undefined,
+  ): Promise<CursorPage<Record<string, unknown>>> {
+    const limit = query.limit ?? 10;
+    const match = this.buildProductMatch(query);
+    // Decode first: a bad cursor is a 400 before any database work.
+    if (after !== undefined) {
+      Object.assign(match, cursorFilter(decodeCursor(after)));
+    }
+
+    if (!this.needsVariantFilter(query)) {
+      const products = await this.productModel
+        .find(match)
+        .populate('category')
+        .sort(NEWEST_FIRST)
+        .limit(limit + 1)
+        .exec();
+      const page = toCursorPage(products, limit);
+      return { ...page, data: await this.attachVariants(page.data) };
+    }
+
+    const rows = (await this.productModel
+      .aggregate([
+        ...this.variantFilterStages(match, query),
+        { $sort: NEWEST_FIRST },
+        { $limit: limit + 1 },
+      ])
+      .exec()) as ProductWithVariantsRow[];
+    const page = toCursorPage(rows, limit);
+    return { ...page, data: this.fromVariantRows(page.data) };
+  }
+
+  /** The product-level filters shared by every list (no paging, no variants). */
+  private buildProductMatch(query: ProductQueryDto): Record<string, unknown> {
     if (
       query.minPrice !== undefined &&
       query.maxPrice !== undefined &&
@@ -186,28 +313,28 @@ export class ProductsService {
     if (query.status) {
       productMatch.status = query.status;
     }
+    return productMatch;
+  }
 
-    const needsVariantFilter =
+  private needsVariantFilter(query: ProductQueryDto): boolean {
+    return (
       query.minPrice !== undefined ||
       query.maxPrice !== undefined ||
       query.inStock === true ||
-      query.hasDiscount === true;
+      query.hasDiscount === true
+    );
+  }
 
-    if (!needsVariantFilter) {
-      const [products, total] = await Promise.all([
-        this.productModel
-          .find(productMatch)
-          .populate('category')
-          .sort({ createdAt: -1 })
-          .skip(skip)
-          .limit(limit)
-          .exec(),
-        this.productModel.countDocuments(productMatch).exec(),
-      ]);
-      const data = await this.attachVariants(products);
-      return { data, page, totalPages: Math.ceil(total / limit) || 1 };
-    }
-
+  /**
+   * The aggregation stages for filters that live on variants (price, stock,
+   * discount): join each matching product with its variants, then keep the
+   * products with at least one fitting variant. Slow on a big catalog
+   * (Phase 6, Step 5 replaces it with a summary on the product).
+   */
+  private variantFilterStages(
+    productMatch: Record<string, unknown>,
+    query: ProductQueryDto,
+  ): PipelineStage[] {
     const variantMatch: Record<string, unknown> = { isActive: true };
     if (query.minPrice !== undefined) {
       variantMatch.price = {
@@ -225,7 +352,7 @@ export class ProductsService {
       variantMatch.stock = { $gt: 0 };
     }
 
-    const pipeline: PipelineStage[] = [
+    const stages: PipelineStage[] = [
       { $match: productMatch },
       {
         $lookup: {
@@ -282,51 +409,18 @@ export class ProductsService {
     }
 
     if (andConditions.length) {
-      pipeline.push({ $match: { $and: andConditions } });
+      stages.push({ $match: { $and: andConditions } });
     }
+    return stages;
+  }
 
-    pipeline.push({
-      $facet: {
-        data: [
-          { $sort: { createdAt: -1 } },
-          { $skip: skip },
-          { $limit: limit },
-        ],
-        total: [{ $count: 'count' }],
-      },
-    });
-
-    const [result] = await this.productModel.aggregate(pipeline).exec();
-    const rows = (result?.data ?? []) as Array<
-      ProductDocument & { allVariants: ProductVariantDocument[] }
-    >;
-    const total = result?.total?.[0]?.count ?? 0;
-
-    const data = rows.map((row) => {
+  private fromVariantRows(
+    rows: ProductWithVariantsRow[],
+  ): Record<string, unknown>[] {
+    return rows.map((row) => {
       const { allVariants, ...product } = row;
       return this.toProductResponseFromLean(product, allVariants);
     });
-
-    return { data, page, totalPages: Math.ceil(total / limit) || 1 };
-  }
-
-  /**
-   * Storefront list: ALWAYS published products, only active variants, no
-   * admin-only fields. The status is forced here, never taken from the query.
-   */
-  async findPublished(query: Omit<ProductQueryDto, 'status'>): Promise<{
-    data: Record<string, unknown>[];
-    page: number;
-    totalPages: number;
-  }> {
-    const result = await this.findAll({
-      ...query,
-      status: ProductStatus.Published,
-    });
-    return {
-      ...result,
-      data: result.data.map((product) => this.toStorefrontProduct(product)),
-    };
   }
 
   /** Storefront detail by slug; drafts and archived products are a 404. */
