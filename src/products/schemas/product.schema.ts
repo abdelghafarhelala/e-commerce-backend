@@ -79,6 +79,12 @@ export const ProductSchema = SchemaFactory.createForClass(Product);
  */
 ProductSchema.index({ status: 1, category: 1, createdAt: -1, _id: -1 });
 ProductSchema.index({ status: 1, createdAt: -1, _id: -1 });
+/**
+ * Admin list: every status, newest first. There is no equality field, so
+ * the sort field comes first. Without it, the admin list read and sorted
+ * all products (a COLLSCAN + SORT of 100,000 documents).
+ */
+ProductSchema.index({ createdAt: -1, _id: -1 });
 
 ProductSchema.index({ category: 1, brand: 1, status: 1 });
 ProductSchema.index({ name: 1 });
