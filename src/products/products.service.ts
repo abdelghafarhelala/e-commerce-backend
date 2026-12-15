@@ -889,12 +889,18 @@ export class ProductsService {
     }
   }
 
+  /**
+   * Keeps letters of ANY language (Arabic names used to give an empty slug
+   * and a 500). "أكواب سيراميك" -> "أكواب-سيراميك".
+   */
   private slugify(value: string): string {
-    return value
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '');
+    return (
+      value
+        .trim()
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, '-')
+        .replace(/^-+|-+$/g, '') || 'product'
+    );
   }
 
   private async resolveSku(
