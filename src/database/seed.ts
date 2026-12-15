@@ -19,7 +19,7 @@ import { Attribute } from '../attributes/schemas/attribute.schema';
 import { Category } from '../categories/schemas/category.schema';
 import { DiscountType } from '../products/enums/discount-type.enum';
 import { InventoryMovementType } from '../products/enums/inventory-movement-type.enum';
-import { normalizeSearchText } from '../common/text/search-text';
+import { brandKeyOf, normalizeSearchText } from '../common/text/search-text';
 import { ProductStatus } from '../products/enums/product-status.enum';
 import {
   computeProductSummary,
@@ -240,6 +240,9 @@ async function bootstrap() {
       createdAt,
       updatedAt: createdAt,
     };
+    // Same function the app uses (brandKeyOf). Set here, not above, so the
+    // faker calls stay in the same order (same data as before).
+    product.brandKey = brandKeyOf(product.brand as string);
     products.push(product);
     const productVariants: SummaryVariant[] = [];
 

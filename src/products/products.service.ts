@@ -26,7 +26,11 @@ import {
 } from '../common/pagination/cursor';
 import { CacheService } from '../cache/cache.service';
 import { ApiException } from '../common/errors/api-exception';
-import { normalizeSearchText, searchWords } from '../common/text/search-text';
+import {
+  brandKeyOf,
+  normalizeSearchText,
+  searchWords,
+} from '../common/text/search-text';
 import { AdjustInventoryDto } from './dto/adjust-inventory.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { CreateVariantDto } from './dto/create-variant.dto';
@@ -133,6 +137,7 @@ export class ProductsService {
                 images: dto.images ?? [],
                 category: dto.category,
                 brand: dto.brand,
+                brandKey: brandKeyOf(dto.brand),
                 status: dto.status ?? ProductStatus.Draft,
                 discountType: dto.discountType ?? null,
                 discountValue: dto.discountValue ?? null,
@@ -288,14 +293,19 @@ export class ProductsService {
       }
       productMatch.category = new Types.ObjectId(query.category);
     }
-    if (query.brand?.trim()) {
-      productMatch.brand = {
-        $regex: `^${this.escapeRegex(query.brand.trim())}$`,
-        $options: 'i',
-      };
+    const brandKey = brandKeyOf(query.brand);
+    if (brandKey) {
+      productMatch.brandKey = brandKey;
+    } else if (query.brand?.trim()) {
+      productMatch._id = { $in: [] }; // only punctuation: no brand is that
     }
     if (query.status) {
       productMatch.status = query.status;
+    } else if (brandKey) {
+      // Admin list (any status): naming every status lets MongoDB use
+      // { status, brandKey, createdAt, _id } and merge the three sorted
+      // runs, instead of sorting this brand's products in memory.
+      productMatch.status = { $in: Object.values(ProductStatus) };
     }
 
     // Price, stock and discount read the variant SUMMARY saved on the
@@ -415,6 +425,9 @@ export class ProductsService {
     }
     if (dto.name !== undefined) {
       payload.searchText = normalizeSearchText(dto.name);
+    }
+    if (dto.brand !== undefined) {
+      payload.brandKey = brandKeyOf(dto.brand);
     }
     if (dto.discountType === null) {
       payload.discountType = null;

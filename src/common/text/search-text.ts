@@ -37,3 +37,12 @@ export function searchWords(text: string): string[] {
   const clean = normalizeSearchText(text);
   return clean ? [...new Set(clean.split(' '))] : [];
 }
+
+/**
+ * The brand in the same clean form, or null when there is no brand
+ * (Phase 6 follow-up). Used both to save Product.brandKey and to filter,
+ * so both sides always match: "  ACME " and "acme" -> "acme".
+ */
+export function brandKeyOf(brand: string | null | undefined): string | null {
+  return normalizeSearchText(brand ?? '') || null;
+}

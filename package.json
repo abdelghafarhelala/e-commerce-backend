@@ -29,7 +29,8 @@
     "bench:explain": "node bench/explain.mjs",
     "migrate:product-summary": "ts-node -r tsconfig-paths/register src/database/migrations/2026-12-15-product-summary.ts",
     "migrate:product-search-text": "ts-node -r tsconfig-paths/register src/database/migrations/2026-12-15-product-search-text.ts",
-    "migrate:drop-unused-indexes": "ts-node -r tsconfig-paths/register src/database/migrations/2026-12-15-drop-unused-indexes.ts"
+    "migrate:drop-unused-indexes": "ts-node -r tsconfig-paths/register src/database/migrations/2026-12-15-drop-unused-indexes.ts",
+    "migrate:product-brand-key": "ts-node -r tsconfig-paths/register src/database/migrations/2026-12-16-product-brand-key.ts"
   },
   "dependencies": {
     "@bull-board/api": "^9.14.0",

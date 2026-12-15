@@ -1,4 +1,4 @@
-import { normalizeSearchText, searchWords } from './search-text';
+import { brandKeyOf, normalizeSearchText, searchWords } from './search-text';
 
 /**
  * Phase 6, Step 6: one clean form of the text, used when SAVING a product
@@ -42,5 +42,18 @@ describe('normalizeSearchText', () => {
 describe('searchWords', () => {
   it('splits the clean text into unique words', () => {
     expect(searchWords('Blue mug, BLUE')).toEqual(['blue', 'mug']);
+  });
+});
+
+describe('brandKeyOf', () => {
+  it('cleans the brand like the search text', () => {
+    expect(brandKeyOf('  ACME ')).toBe('acme');
+    expect(brandKeyOf('أَبو علي')).toBe('ابو علي');
+  });
+
+  it('no brand (or only spaces) -> null', () => {
+    expect(brandKeyOf(undefined)).toBeNull();
+    expect(brandKeyOf(null)).toBeNull();
+    expect(brandKeyOf('   ')).toBeNull();
   });
 });

@@ -88,6 +88,15 @@ export class Product {
    */
   @Prop({ type: String, default: '' })
   searchText!: string;
+
+  /**
+   * The brand in the same clean form (Phase 6 follow-up), so the brand
+   * filter is an exact match an index can find, instead of an "ignore
+   * case" $regex that reads every product. Set from brand on create /
+   * update: never set it anywhere else. null = no brand.
+   */
+  @Prop({ type: String, default: null })
+  brandKey!: string | null;
 }
 
 export const ProductSchema = SchemaFactory.createForClass(Product);
@@ -129,6 +138,12 @@ ProductSchema.index(
  * index. Published first (equality), then searchText (sort + range).
  */
 ProductSchema.index({ status: 1, searchText: 1 });
+/**
+ * Brand filter, newest first (ESR: status and brandKey equal, then the
+ * sort). The admin list (any status) uses it too: it asks for
+ * status $in [all three], and MongoDB merges three sorted runs.
+ */
+ProductSchema.index({ status: 1, brandKey: 1, createdAt: -1, _id: -1 });
 
 /*
  * Removed in Phase 6, Step 9 (unused in the load test, no query needs them;
