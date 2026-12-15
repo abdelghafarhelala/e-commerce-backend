@@ -63,6 +63,25 @@ export class Product {
   /** Percentage (1-100) or amount in minor units. */
   @Prop({ type: Number, default: null, validate: integerMinorUnits })
   discountValue?: number | null;
+
+  // ---- Variant summary (Phase 6, Step 5). A COPY of the variants, kept by
+  // ProductSummaryService only: never set these anywhere else.
+
+  /** Cheapest active variant, after discount ("from" price). */
+  @Prop({ type: Number, default: null })
+  minPrice?: number | null;
+
+  /** Most expensive active variant, after discount. */
+  @Prop({ type: Number, default: null })
+  maxPrice?: number | null;
+
+  /** At least one active variant has stock. */
+  @Prop({ type: Boolean, default: false })
+  inStock!: boolean;
+
+  /** The product or an active variant has a discount. */
+  @Prop({ type: Boolean, default: false })
+  hasDiscount!: boolean;
 }
 
 export const ProductSchema = SchemaFactory.createForClass(Product);

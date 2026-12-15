@@ -11,7 +11,6 @@ import {
   Connection,
   isValidObjectId,
   Model,
-  PipelineStage,
   Types,
 } from 'mongoose';
 import {
@@ -44,16 +43,12 @@ import {
   ProductVariantDocument,
 } from './schemas/product-variant.schema';
 import { Product, ProductDocument } from './schemas/product.schema';
+import { ProductSummaryService } from './product-summary.service';
 import {
   computeEffectivePrice,
   DiscountSource,
   effectiveDiscountFor,
 } from './pricing';
-
-/** A product row from the variant-filter aggregation. */
-type ProductWithVariantsRow = ProductDocument & {
-  allVariants: ProductVariantDocument[];
-};
 
 /** Storefront list query: the admin filters minus status, plus a cursor. */
 export type StorefrontListQuery = Omit<ProductQueryDto, 'status'> & {
@@ -73,6 +68,7 @@ export class ProductsService {
     private readonly movementModel: Model<InventoryMovementDocument>,
     @InjectModel(Category.name)
     private readonly categoryModel: Model<CategoryDocument>,
+    private readonly summaries: ProductSummaryService,
   ) {}
 
   async create(
@@ -149,6 +145,8 @@ export class ProductsService {
               ),
             );
           }
+          // Same transaction: the product never exists without its summary.
+          await this.summaries.refresh(product._id, session);
           return { product, variants };
         },
       );
@@ -174,35 +172,17 @@ export class ProductsService {
     const skip = (page - 1) * limit;
     const productMatch = this.buildProductMatch(query);
 
-    if (!this.needsVariantFilter(query)) {
-      const [products, total] = await Promise.all([
-        this.productModel
-          .find(productMatch)
-          .populate('category')
-          .sort(NEWEST_FIRST)
-          .skip(skip)
-          .limit(limit)
-          .exec(),
-        this.productModel.countDocuments(productMatch).exec(),
-      ]);
-      const data = await this.attachVariants(products);
-      return { data, page, totalPages: Math.ceil(total / limit) || 1 };
-    }
-
-    const pipeline: PipelineStage[] = [
-      ...this.variantFilterStages(productMatch, query),
-      {
-        $facet: {
-          data: [{ $sort: NEWEST_FIRST }, { $skip: skip }, { $limit: limit }],
-          total: [{ $count: 'count' }],
-        },
-      },
-    ];
-
-    const [result] = await this.productModel.aggregate(pipeline).exec();
-    const rows = (result?.data ?? []) as ProductWithVariantsRow[];
-    const total = result?.total?.[0]?.count ?? 0;
-    const data = this.fromVariantRows(rows);
+    const [products, total] = await Promise.all([
+      this.productModel
+        .find(productMatch)
+        .populate('category')
+        .sort(NEWEST_FIRST)
+        .skip(skip)
+        .limit(limit)
+        .exec(),
+      this.productModel.countDocuments(productMatch).exec(),
+    ]);
+    const data = await this.attachVariants(products);
     return { data, page, totalPages: Math.ceil(total / limit) || 1 };
   }
 
@@ -257,26 +237,14 @@ export class ProductsService {
       Object.assign(match, cursorFilter(decodeCursor(after)));
     }
 
-    if (!this.needsVariantFilter(query)) {
-      const products = await this.productModel
-        .find(match)
-        .populate('category')
-        .sort(NEWEST_FIRST)
-        .limit(limit + 1)
-        .exec();
-      const page = toCursorPage(products, limit);
-      return { ...page, data: await this.attachVariants(page.data) };
-    }
-
-    const rows = (await this.productModel
-      .aggregate([
-        ...this.variantFilterStages(match, query),
-        { $sort: NEWEST_FIRST },
-        { $limit: limit + 1 },
-      ])
-      .exec()) as ProductWithVariantsRow[];
-    const page = toCursorPage(rows, limit);
-    return { ...page, data: this.fromVariantRows(page.data) };
+    const products = await this.productModel
+      .find(match)
+      .populate('category')
+      .sort(NEWEST_FIRST)
+      .limit(limit + 1)
+      .exec();
+    const page = toCursorPage(products, limit);
+    return { ...page, data: await this.attachVariants(page.data) };
   }
 
   /** The product-level filters shared by every list (no paging, no variants). */
@@ -313,114 +281,23 @@ export class ProductsService {
     if (query.status) {
       productMatch.status = query.status;
     }
-    return productMatch;
-  }
 
-  private needsVariantFilter(query: ProductQueryDto): boolean {
-    return (
-      query.minPrice !== undefined ||
-      query.maxPrice !== undefined ||
-      query.inStock === true ||
-      query.hasDiscount === true
-    );
-  }
-
-  /**
-   * The aggregation stages for filters that live on variants (price, stock,
-   * discount): join each matching product with its variants, then keep the
-   * products with at least one fitting variant. Slow on a big catalog
-   * (Phase 6, Step 5 replaces it with a summary on the product).
-   */
-  private variantFilterStages(
-    productMatch: Record<string, unknown>,
-    query: ProductQueryDto,
-  ): PipelineStage[] {
-    const variantMatch: Record<string, unknown> = { isActive: true };
-    if (query.minPrice !== undefined) {
-      variantMatch.price = {
-        ...(variantMatch.price as object),
-        $gte: query.minPrice,
-      };
-    }
-    if (query.maxPrice !== undefined) {
-      variantMatch.price = {
-        ...(variantMatch.price as object),
-        $lte: query.maxPrice,
-      };
+    // Price, stock and discount read the variant SUMMARY saved on the
+    // product (Phase 6, Step 5), not the variants: no join, one collection.
+    // The price is the "from" price the shopper sees (after discount).
+    if (query.minPrice !== undefined || query.maxPrice !== undefined) {
+      const range: Record<string, number> = {};
+      if (query.minPrice !== undefined) range.$gte = query.minPrice;
+      if (query.maxPrice !== undefined) range.$lte = query.maxPrice;
+      productMatch.minPrice = range;
     }
     if (query.inStock === true) {
-      variantMatch.stock = { $gt: 0 };
+      productMatch.inStock = true;
     }
-
-    const stages: PipelineStage[] = [
-      { $match: productMatch },
-      {
-        $lookup: {
-          from: 'product_variants',
-          localField: '_id',
-          foreignField: 'product',
-          as: 'allVariants',
-        },
-      },
-      {
-        $lookup: {
-          from: 'categories',
-          localField: 'category',
-          foreignField: '_id',
-          as: 'categoryDocs',
-        },
-      },
-      {
-        $addFields: {
-          category: { $arrayElemAt: ['$categoryDocs', 0] },
-        },
-      },
-      { $project: { categoryDocs: 0 } },
-    ];
-
-    const andConditions: Record<string, unknown>[] = [];
-
-    if (
-      query.minPrice !== undefined ||
-      query.maxPrice !== undefined ||
-      query.inStock === true
-    ) {
-      andConditions.push({
-        allVariants: {
-          $elemMatch: variantMatch,
-        },
-      });
-    }
-
     if (query.hasDiscount === true) {
-      andConditions.push({
-        $or: [
-          { discountType: { $ne: null } },
-          {
-            allVariants: {
-              $elemMatch: {
-                isActive: true,
-                discountType: { $ne: null },
-              },
-            },
-          },
-        ],
-      });
+      productMatch.hasDiscount = true;
     }
-
-    if (andConditions.length) {
-      stages.push({ $match: { $and: andConditions } });
-    }
-    return stages;
-  }
-
-  private fromVariantRows(
-    rows: ProductWithVariantsRow[],
-  ): Record<string, unknown>[] {
-    return rows.map((row) => {
-      const { allVariants, ...product } = row;
-      return this.toProductResponseFromLean(product, allVariants);
-    });
+    return productMatch;
   }
 
   /** Storefront detail by slug; drafts and archived products are a 404. */
@@ -479,11 +356,23 @@ export class ProductsService {
     }
 
     try {
+      // A discount change changes the shown prices: product + summary in
+      // one transaction.
+      await this.connection.transaction(async (session) => {
+        const updated = await this.productModel
+          .findByIdAndUpdate(id, payload, {
+            new: true,
+            runValidators: true,
+            session,
+          })
+          .exec();
+        if (!updated) {
+          throw new NotFoundException(`Product ${id} not found`);
+        }
+        await this.summaries.refresh(updated._id, session);
+      });
       const updated = await this.productModel
-        .findByIdAndUpdate(id, payload, {
-          new: true,
-          runValidators: true,
-        })
+        .findById(id)
         .populate('category')
         .exec();
       if (!updated) {
@@ -532,6 +421,7 @@ export class ProductsService {
       await this.variantModel
         .updateMany({ product: product._id }, { isActive: false }, { session })
         .exec();
+      await this.summaries.refresh(product._id, session);
     });
 
     const refreshed = await this.variantModel
@@ -551,15 +441,18 @@ export class ProductsService {
 
     try {
       // Variant + its initial-stock movement: both or neither.
-      const variant = await this.connection.transaction((session) =>
-        this.createVariantDoc(
+      // Variant + its movement + the product summary: all or nothing.
+      const variant = await this.connection.transaction(async (session) => {
+        const created = await this.createVariantDoc(
           product._id,
           product.slug,
           dto,
           createdBy,
           session,
-        ),
-      );
+        );
+        await this.summaries.refresh(product._id, session);
+        return created;
+      });
       return this.toVariantResponse(variant, product);
     } catch (error) {
       this.throwIfDuplicate(error);
@@ -607,15 +500,21 @@ export class ProductsService {
     }
 
     try {
-      const updated = await this.variantModel
-        .findByIdAndUpdate(variantId, payload, {
-          new: true,
-          runValidators: true,
-        })
-        .exec();
-      if (!updated) {
-        throw new NotFoundException(`Variant ${variantId} not found`);
-      }
+      // Price, discount or isActive may change the summary: same transaction.
+      const updated = await this.connection.transaction(async (session) => {
+        const changed = await this.variantModel
+          .findByIdAndUpdate(variantId, payload, {
+            new: true,
+            runValidators: true,
+            session,
+          })
+          .exec();
+        if (!changed) {
+          throw new NotFoundException(`Variant ${variantId} not found`);
+        }
+        await this.summaries.refresh(product._id, session);
+        return changed;
+      });
       return this.toVariantResponse(updated, product);
     } catch (error) {
       if (error instanceof NotFoundException) {
@@ -640,7 +539,10 @@ export class ProductsService {
       throw new BadRequestException('Cannot delete the last variant');
     }
 
-    await this.variantModel.findByIdAndDelete(variantId).exec();
+    await this.connection.transaction(async (session) => {
+      await this.variantModel.findByIdAndDelete(variantId, { session }).exec();
+      await this.summaries.refresh(variant.product, session);
+    });
     return {
       deleted: true,
       id: variant.id,
@@ -697,6 +599,13 @@ export class ProductsService {
 
         // The real value after OUR update, straight from the database.
         const balanceAfter = variant.stock;
+        // Sold out or back in stock: the product's inStock may change.
+        await this.summaries.afterStockChange(
+          variant.product,
+          balanceAfter - dto.quantity,
+          balanceAfter,
+          session,
+        );
 
         // Array form: create(doc, { session }) would treat the options
         // object as a second document!
@@ -865,46 +774,6 @@ export class ProductsService {
     return json;
   }
 
-  private toProductResponseFromLean(
-    product: Record<string, unknown>,
-    variants: ProductVariantDocument[] | Record<string, unknown>[],
-  ): Record<string, unknown> {
-    const id = (product._id as Types.ObjectId).toString();
-    const discountSource: DiscountSource = {
-      discountType: product.discountType as DiscountType | null,
-      discountValue: product.discountValue as number | null,
-    };
-    return {
-      ...product,
-      id,
-      category: this.normalizeCategory(product.category),
-      variants: variants.map((v) => {
-        const variantJson =
-          typeof (v as ProductVariantDocument).toJSON === 'function'
-            ? ((v as ProductVariantDocument).toJSON() as unknown as Record<
-                string,
-                unknown
-              >)
-            : this.leanVariantToJson(v as Record<string, unknown>);
-        return this.withEffectivePrice(variantJson, discountSource);
-      }),
-    };
-  }
-
-  private normalizeCategory(category: unknown): unknown {
-    if (!category || typeof category !== 'object') {
-      return category;
-    }
-    const doc = category as Record<string, unknown>;
-    if (doc._id && !doc.id) {
-      return {
-        ...doc,
-        id: (doc._id as Types.ObjectId).toString(),
-      };
-    }
-    return category;
-  }
-
   private toVariantResponse(
     variant: ProductVariantDocument,
     product: DiscountSource,
@@ -934,23 +803,6 @@ export class ProductsService {
     variant: ProductVariantDocument,
   ): Record<string, unknown> {
     return variant.toJSON() as unknown as Record<string, unknown>;
-  }
-
-  private leanVariantToJson(
-    variant: Record<string, unknown>,
-  ): Record<string, unknown> {
-    const id = (variant._id as Types.ObjectId).toString();
-    let options = variant.options;
-    if (options && typeof options === 'object' && !(options instanceof Array)) {
-      if (options instanceof Map) {
-        options = Object.fromEntries(options);
-      }
-    }
-    return {
-      ...variant,
-      id,
-      options,
-    };
   }
 
   private async findProductOrThrow(id: string): Promise<ProductDocument> {

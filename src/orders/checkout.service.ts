@@ -30,6 +30,7 @@ import { CheckoutDto } from './dto/checkout.dto';
 import { OrderNumberService } from './order-number.service';
 import { OrderStatus, PaymentMethod } from './order-state';
 import { Order, OrderDocument, OrderItem } from './schemas/order.schema';
+import { ProductSummaryService } from '../products/product-summary.service';
 
 type LeanVariant = ProductVariant & { _id: Types.ObjectId };
 type LeanProduct = Product & { _id: Types.ObjectId };
@@ -68,6 +69,7 @@ export class CheckoutService {
     private readonly orderNumbers: OrderNumberService,
     private readonly paymentAttempts: PaymentAttemptsService,
     private readonly outbox: OutboxService,
+    private readonly summaries: ProductSummaryService,
     config: ConfigService,
   ) {
     this.shippingFee = Number(config.getOrThrow('SHIPPING_FEE'));
@@ -192,6 +194,14 @@ export class CheckoutService {
               { variantId: line.variant.toString(), sku: line.sku },
             );
           }
+          // Sold the last unit: the product summary may say "out of stock"
+          // now. Only on this crossing, so normal checkouts stay cheap.
+          await this.summaries.afterStockChange(
+            updated.product,
+            updated.stock + line.quantity,
+            updated.stock,
+            session,
+          );
           // Low stock: alert on the CROSSING only (before > threshold >= after).
           // Each $inc is atomic, so of two concurrent checkouts only one sees
           // the crossing; selling further below sends nothing; a restock above

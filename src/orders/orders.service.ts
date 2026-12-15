@@ -27,6 +27,7 @@ import {
   TRANSITIONS,
 } from './order-state';
 import { Order, OrderDocument } from './schemas/order.schema';
+import { ProductSummaryService } from '../products/product-summary.service';
 
 type Paginated<T> = { data: T[]; page: number; totalPages: number };
 
@@ -56,6 +57,7 @@ export class OrdersService {
     private readonly movementModel: Model<InventoryMovementDocument>,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     private readonly paymentAttempts: PaymentAttemptsService,
+    private readonly summaries: ProductSummaryService,
   ) {}
 
   // ===================================================================== read
@@ -231,6 +233,13 @@ export class OrdersService {
       if (!variant) {
         continue; // variant deleted since: nothing to restock
       }
+      // Back from 0: the product is in stock again.
+      await this.summaries.afterStockChange(
+        variant.product,
+        variant.stock - line.quantity,
+        variant.stock,
+        session,
+      );
       movements.push({
         variant: line.variant,
         type: wasReserved

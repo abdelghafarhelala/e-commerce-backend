@@ -49,6 +49,12 @@ describe('Storefront cursor pagination (e2e)', () => {
         slug: `p-${i}`,
         category: i % 2 === 0 ? categoryId : otherCategoryId,
         status: i < PUBLISHED ? ProductStatus.Published : ProductStatus.Draft,
+        // The variant summary (Step 5), as ProductSummaryService would save it
+        // for the one variant inserted below.
+        minPrice: 1000 * (i + 1),
+        maxPrice: 1000 * (i + 1),
+        inStock: true,
+        hasDiscount: false,
         createdAt,
         updatedAt: createdAt,
       };

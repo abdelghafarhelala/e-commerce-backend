@@ -32,6 +32,7 @@ import {
 } from './order-state';
 import { OrdersService, SYSTEM_ACTOR } from './orders.service';
 import { Order, OrderDocument } from './schemas/order.schema';
+import { ProductSummaryService } from '../products/product-summary.service';
 
 export interface EventOutcome {
   result: WebhookEventResult | 'duplicate';
@@ -89,6 +90,7 @@ export class PaymentEventsService {
     private readonly paymentAttempts: PaymentAttemptsService,
     private readonly ordersService: OrdersService,
     private readonly outbox: OutboxService,
+    private readonly summaries: ProductSummaryService,
   ) {}
 
   /** A request with a bad signature: keep it (attack detection), do nothing. */
@@ -404,14 +406,31 @@ export class PaymentEventsService {
         .exec();
       if (!variant) {
         for (const t of taken) {
-          await this.variantModel.updateOne(
-            { _id: t.line.variant },
-            { $inc: { stock: t.line.quantity } },
-            { session },
-          );
+          const back = await this.variantModel
+            .findOneAndUpdate(
+              { _id: t.line.variant },
+              { $inc: { stock: t.line.quantity } },
+              { new: true, session },
+            )
+            .lean()
+            .exec();
+          if (back) {
+            await this.summaries.afterStockChange(
+              back.product,
+              back.stock - t.line.quantity,
+              back.stock,
+              session,
+            );
+          }
         }
         return false;
       }
+      await this.summaries.afterStockChange(
+        variant.product,
+        variant.stock + line.quantity,
+        variant.stock,
+        session,
+      );
       taken.push({ line, balance: variant.stock });
     }
     await this.movementModel.insertMany(
