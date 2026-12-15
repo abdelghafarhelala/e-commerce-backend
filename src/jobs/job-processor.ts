@@ -1,5 +1,6 @@
 import { Inject, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { WorkerHost } from '@nestjs/bullmq';
+import { OnWorkerEvent, WorkerHost } from '@nestjs/bullmq';
+import type { Job } from 'bullmq';
 import { APP_ROLE, type AppRole } from './queues';
 
 /**
@@ -23,5 +24,20 @@ export abstract class JobProcessor
     this.worker.run().catch((error: unknown) => {
       this.logger.error(`worker stopped: ${String(error)}`);
     });
+  }
+
+  /**
+   * Fires on EVERY failed attempt; `finishedOn` is set only when BullMQ
+   * gives up (no attempts left, or UnrecoverableError). The job then stays
+   * in the queue's failed set: our dead-letter list (GET /admin/jobs/failed).
+   */
+  @OnWorkerEvent('failed')
+  onFailed(job: Job | undefined, error: Error) {
+    if (!job?.finishedOn) {
+      return; // will be retried
+    }
+    this.logger.error(
+      `DEAD LETTER ${job.queueName}/${job.name} id=${job.id} after ${job.attemptsMade} attempt(s): ${error.message}`,
+    );
   }
 }
