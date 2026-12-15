@@ -59,6 +59,11 @@ describe('Query plans (e2e)', () => {
             : i % 10 === 1
               ? ProductStatus.Archived
               : ProductStatus.Published,
+        // Variant summary (Step 5): "from" prices 10.00 to 500.00 EGP.
+        minPrice: 1000 * ((i % 50) + 1),
+        maxPrice: 1000 * ((i % 50) + 1),
+        inStock: i % 3 !== 0,
+        hasDiscount: i % 4 === 0,
         createdAt,
         updatedAt: createdAt,
       };
@@ -132,6 +137,24 @@ describe('Query plans (e2e)', () => {
     // jumps straight to it.
     expect(main.keysRead).toBeLessThanOrEqual((PAGE + 1) * 2);
     expect(main.docsRead).toBeLessThanOrEqual((PAGE + 1) * 2);
+  });
+
+  it('the price + stock filter reads products only: one find, no $lookup, no sort in memory', async () => {
+    const queries = await captureQueries(connection(), () =>
+      t
+        .http()
+        .get(
+          `/store/products?limit=${PAGE}&minPrice=10000&maxPrice=30000&inStock=true`,
+        )
+        .expect(200),
+    );
+    const productQueries = queries.filter((q) => q.collection === 'products');
+    // Before Step 5: one aggregate that joined every product with its variants.
+    expect(productQueries.map((q) => q.kind)).toEqual(['find']);
+    const main = productQueries[0];
+    expect(main.plan).not.toContain('COLLSCAN');
+    expect(main.sortInMemory).toBe(false);
+    expect(main.returned).toBe(PAGE + 1);
   });
 
   it('the admin product list (all statuses, newest first) uses an index, does not sort in memory, and reads about 20 products', async () => {
