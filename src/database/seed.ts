@@ -19,6 +19,7 @@ import { Attribute } from '../attributes/schemas/attribute.schema';
 import { Category } from '../categories/schemas/category.schema';
 import { DiscountType } from '../products/enums/discount-type.enum';
 import { InventoryMovementType } from '../products/enums/inventory-movement-type.enum';
+import { normalizeSearchText } from '../common/text/search-text';
 import { ProductStatus } from '../products/enums/product-status.enum';
 import {
   computeProductSummary,
@@ -221,6 +222,8 @@ async function bootstrap() {
     const product: Record<string, unknown> = {
       _id: productId,
       name,
+      // Same function the app uses on create / rename (Phase 6, Step 6).
+      searchText: normalizeSearchText(name),
       slug,
       description: faker.commerce.productDescription(),
       coverImage: faker.image.urlPicsumPhotos({ width: 600, height: 600 }),
