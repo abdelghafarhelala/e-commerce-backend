@@ -67,5 +67,18 @@ export class Product {
 
 export const ProductSchema = SchemaFactory.createForClass(Product);
 
+/**
+ * Storefront lists: "published, maybe in category X, newest first".
+ * Field order follows ESR (Equality, Sort, Range): the equality fields
+ * (status, category) first, then the sort field (createdAt). Inside one
+ * status + category, the entries are already in date order, so MongoDB
+ * reads the first 20 and stops: no in-memory SORT.
+ * _id breaks ties between products created in the same millisecond
+ * (cursor pagination, Step 4, needs a strict order).
+ * Guarded by test/query-plans.e2e-spec.ts.
+ */
+ProductSchema.index({ status: 1, category: 1, createdAt: -1, _id: -1 });
+ProductSchema.index({ status: 1, createdAt: -1, _id: -1 });
+
 ProductSchema.index({ category: 1, brand: 1, status: 1 });
 ProductSchema.index({ name: 1 });
