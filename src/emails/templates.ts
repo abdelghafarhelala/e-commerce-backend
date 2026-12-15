@@ -63,6 +63,16 @@ export const templates = {
       `Your payment for order ${p.orderNumber} arrived after the order had expired, and the items were no longer available.`,
       `We refunded the full ${formatMoney(p.total)}. Sorry about that!`,
     ]),
+  'low-stock': (p: {
+    name: string;
+    sku: string;
+    stock: number;
+    threshold: number;
+  }) =>
+    email(`Low stock: ${p.name} (${p.stock} left)`, [
+      `${p.name} (SKU ${p.sku}) is down to ${p.stock}, at or below its alert level of ${p.threshold}.`,
+      'Restock it from the admin dashboard before it sells out.',
+    ]),
 } as const;
 
 export type EmailTemplate = keyof typeof templates;

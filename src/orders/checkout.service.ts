@@ -192,6 +192,27 @@ export class CheckoutService {
               { variantId: line.variant.toString(), sku: line.sku },
             );
           }
+          // Low stock: alert on the CROSSING only (before > threshold >= after).
+          // Each $inc is atomic, so of two concurrent checkouts only one sees
+          // the crossing; selling further below sends nothing; a restock above
+          // the threshold re-arms it.
+          const before = updated.stock + line.quantity;
+          if (
+            before > updated.lowStockThreshold &&
+            updated.stock <= updated.lowStockThreshold
+          ) {
+            await this.outbox.add(
+              'stock.low',
+              {
+                variantId: line.variant.toString(),
+                sku: line.sku,
+                name: line.name,
+                stock: updated.stock,
+                threshold: updated.lowStockThreshold,
+              },
+              session,
+            );
+          }
           movements.push({
             variant: line.variant,
             type: movementType,
