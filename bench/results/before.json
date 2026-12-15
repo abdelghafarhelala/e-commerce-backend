@@ -1,0 +1,97 @@
+{
+  "at": "2026-12-15T11:10:20.529Z",
+  "base": "http://127.0.0.1:3001",
+  "durationSeconds": 30,
+  "connections": 20,
+  "rows": [
+    {
+      "name": "list",
+      "title": "First page, newest first",
+      "path": "/store/products?limit=20",
+      "requests": 935,
+      "reqPerSec": 31.2,
+      "p50": 629.6,
+      "p95": 730.5,
+      "p99": 984.6,
+      "max": 1126.8,
+      "errors": 0
+    },
+    {
+      "name": "category",
+      "title": "One category",
+      "path": "/store/products?limit=20&category=6b211effa78935415b03def2",
+      "requests": 12857,
+      "reqPerSec": 428.6,
+      "p50": 45.7,
+      "p95": 61.8,
+      "p99": 70.2,
+      "max": 101.4,
+      "errors": 0
+    },
+    {
+      "name": "price",
+      "title": "Price 100-500 EGP, in stock",
+      "path": "/store/products?limit=20&minPrice=10000&maxPrice=50000&inStock=true",
+      "requests": 0,
+      "reqPerSec": 0,
+      "p50": null,
+      "p95": null,
+      "p99": null,
+      "max": null,
+      "errors": 120
+    },
+    {
+      "name": "search",
+      "title": "Search \"mug\"",
+      "path": "/store/products?limit=20&search=mug",
+      "requests": 73,
+      "reqPerSec": 2.4,
+      "p50": 6109.2,
+      "p95": 7839.4,
+      "p99": 9882,
+      "max": 9882,
+      "errors": 14
+    },
+    {
+      "name": "farpage",
+      "title": "Far page (page=2000)",
+      "path": "/store/products?limit=20&page=2000",
+      "requests": 709,
+      "reqPerSec": 23.6,
+      "p50": 789.5,
+      "p95": 971.8,
+      "p99": 2291.6,
+      "max": 2321.5,
+      "errors": 0
+    },
+    {
+      "name": "product",
+      "title": "One product page",
+      "path": "/store/products/oriental-bamboo-mouse-74632",
+      "requests": 78095,
+      "reqPerSec": 2603.2,
+      "p50": 7.3,
+      "p95": 10.5,
+      "p99": 12.7,
+      "max": 61,
+      "errors": 0
+    },
+    {
+      "name": "tree",
+      "title": "Category tree",
+      "path": "/store/categories/tree",
+      "requests": 79158,
+      "reqPerSec": 2638.6,
+      "p50": 7.2,
+      "p95": 10.2,
+      "p99": 12.2,
+      "max": 30.7,
+      "errors": 0
+    }
+  ],
+  "notes": [
+    "category row re-run after fixing the leaf-category lookup (first run hit a parent category with no products)",
+    "price: every request timed out (autocannon 10 s timeout); alone, one request takes ~1.0 s"
+  ],
+  "machine": "Apple M1, 8 GB RAM, Node 26.13.1, MongoDB 8.0.38 (Docker/OrbStack), 100,000 products / 224,714 variants"
+}

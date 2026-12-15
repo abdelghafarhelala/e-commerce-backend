@@ -39,8 +39,8 @@ async function getJson(path) {
 /** Real ids from the database, so the requests ask for things that exist. */
 async function discover() {
   const tree = await getJson('/store/categories/tree');
-  const firstParent = tree.find((c) => c.children?.length) ?? tree[0];
-  const leaf = firstParent.children?.[0] ?? firstParent;
+  const firstParent = tree.find((c) => c.subCategories?.length) ?? tree[0];
+  const leaf = firstParent.subCategories?.[0] ?? firstParent;
   const leafId = leaf._id ?? leaf.id;
 
   const products = await getJson('/store/products?limit=1');

@@ -480,7 +480,7 @@ With a goal, "is it fast enough?" becomes a yes/no question. Later (Phase 11), t
 
 ## Done checklist
 
-- [ ] 100,000-product seed; "before" numbers (p50/p95/p99) written down for the 7 requests
+- [x] 100,000-product seed; "before" numbers (p50/p95/p99) written down for the 7 requests
 - [ ] A table of `explain` results (before/after) for the 7 requests
 - [ ] Tests that fail on a full scan or an in-memory sort, for the main product queries
 - [ ] Indexes follow ESR; every old index is either proven useful or removed
@@ -505,3 +505,39 @@ With a goal, "is it fast enough?" becomes a yes/no question. Later (Phase 11), t
 - What N+1 is, and how to prove it's not happening
 - How a cache works, when to delete its notes, and its three traps
 - Why every index makes saving a little slower
+
+---
+
+## What actually happened
+
+This section is filled in **while** we do the phase: real numbers from our own computer, and the surprises we met.
+
+**The computer:** Apple M1, 8 GB RAM, Node 26, MongoDB 8.0 in Docker (OrbStack). The app was the **built** app (`npm run build`, then `APP_ROLE=api npm run start:prod`), so no background jobs were running and competing for the CPU.
+
+### Step 0: the "before" numbers
+
+**The data:** 100,000 products, 224,714 variants, 32 categories. The seed took 32 seconds.
+
+**The test:** 20 connections ("phones") at the same time, 30 seconds per request, after a 5-second warm-up. Raw numbers: `bench/results/before.json`.
+
+| Request | p50 | p95 | p99 | Requests per second | Errors |
+|---|---|---|---|---|---|
+| First page, newest first | 630 ms | 731 ms | 985 ms | 31 | 0 |
+| One category | 46 ms | 62 ms | 70 ms | 429 | 0 |
+| Price 100-500 EGP, in stock | **over 10 s** | **over 10 s** | **over 10 s** | 0 | all 120 timed out |
+| Search "mug" | 6,109 ms | 7,839 ms | 9,882 ms | 2.4 | 14 timed out |
+| Far page (`page=2000`) | 790 ms | 972 ms | 2,292 ms | 24 | 0 |
+| One product page | 7 ms | 11 ms | 13 ms | 2,603 | 0 |
+| Category tree | 7 ms | 10 ms | 12 ms | 2,639 | 0 |
+
+**How to read this:** the product page and the category tree are fast. The product **list** is slow in every form except "one category". The price filter is completely broken under load.
+
+**For comparison, the same test on the old 1,000-product database** (a short trial run): first page p95 was 43 ms, price filter 166 ms, search 57 ms. So 100 times more products made the first page about **17 times slower**, and the price filter went from slow to unusable. Same code, more data. That's exactly the "10-page booklet vs encyclopedia" problem from the top of this guide.
+
+**Surprises:**
+
+1. **The price filter never answered in time.** One price request alone takes about **1 second**. With 20 at the same time, they wait for each other, every one takes more than 10 seconds, and autocannon gives up (it stops waiting after 10 seconds). This is the `$lookup` that reads every product's variants.
+2. **Search is fast alone, slow under load.** One search alone takes about 0.2 s. With 20 at the same time: 6 to 8 seconds. The "ignore case" `$regex` makes every request read all 100,000 products, so 20 searches at once means 2,000,000 product reads, all fighting for the same CPU.
+3. **"One category" is 10 times faster than "all products".** You'd expect the opposite, because it's the same question plus a filter. Our guess: the category filter can use the existing `category` index and only has about 3,000 products to sort, while "all products" has no index for "newest first" and must sort about 80,000 products in memory. Step 1 (`explain`) will check this guess.
+4. **A bug in our own test.** The first run said "one category" took 5 ms. Too good to be true: the script picked a **parent** category, and products only live in child categories, so the answer was an empty list. The category tree calls children `subCategories`, not `children`. We fixed the script and ran that row again. **Lesson:** when a number looks too good, check that the answer isn't empty.
+5. **Disk space.** Free disk went from 2.9 GB to 1.6 GB after the seed, although MongoDB reports only about 170 MB (data + indexes + oplog). Docker's virtual disk grows and doesn't shrink by itself. Something to watch on a small disk.
