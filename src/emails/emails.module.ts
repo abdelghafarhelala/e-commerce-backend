@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
+import { User, UserSchema } from '../users/schemas/user.schema';
+import { AdminAlertsService } from './admin-alerts.service';
 import { EMAIL_SENDER } from './email-sender';
 import { EmailLog, EmailLogSchema } from './email-log.schema';
 import { EmailProcessor } from './email.processor';
@@ -12,6 +14,7 @@ import { SmtpEmailSender } from './smtp-email.sender';
   imports: [
     MongooseModule.forFeature([
       { name: EmailLog.name, schema: EmailLogSchema },
+      { name: User.name, schema: UserSchema },
     ]),
   ],
   providers: [
@@ -28,7 +31,8 @@ import { SmtpEmailSender } from './smtp-email.sender';
     },
     EmailsService,
     EmailProcessor,
+    AdminAlertsService,
   ],
-  exports: [EmailsService, EMAIL_SENDER],
+  exports: [EmailsService, EMAIL_SENDER, AdminAlertsService],
 })
 export class EmailsModule {}

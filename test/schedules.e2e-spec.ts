@@ -43,10 +43,14 @@ describe('Scheduled jobs on many servers (e2e)', () => {
     ]);
     const schedulers = await maintenance().getJobSchedulers();
     expect(schedulers.map((s) => s.key).sort()).toEqual([
+      'daily-sales-report',
       'outbox-relay',
       'reconcile-payments',
       'release-expired-payments',
     ]);
+    // 02:00 Cairo time, whatever time zone the server runs in.
+    const report = schedulers.find((s) => s.key === 'daily-sales-report');
+    expect(report).toMatchObject({ pattern: '0 2 * * *', tz: 'Africa/Cairo' });
   });
 
   it('a schedule deleted from the code is removed from Redis', async () => {

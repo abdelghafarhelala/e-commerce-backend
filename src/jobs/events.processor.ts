@@ -1,6 +1,5 @@
 import { Processor } from '@nestjs/bullmq';
 import { Inject } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Job, UnrecoverableError } from 'bullmq';
 import { Model } from 'mongoose';
@@ -9,12 +8,12 @@ import {
   PermanentEmailError,
   type EmailSender,
 } from '../emails/email-sender';
+import { AdminAlertsService } from '../emails/admin-alerts.service';
 import { EmailsService } from '../emails/emails.service';
 import { renderEmail, type EmailTemplate } from '../emails/templates';
 import { PasswordResetService } from '../auth/password-reset.service';
 import { PaymentMethod } from '../orders/order-state';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
-import { Role } from '../users/enums/role.enum';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { JobProcessor } from './job-processor';
 import { EVENTS_QUEUE } from './queues';
@@ -49,7 +48,7 @@ export class EventsProcessor extends JobProcessor {
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     private readonly emails: EmailsService,
-    private readonly config: ConfigService,
+    private readonly adminAlerts: AdminAlertsService,
     private readonly passwordResets: PasswordResetService,
     @Inject(EMAIL_SENDER) private readonly sender: EmailSender,
   ) {
@@ -105,7 +104,7 @@ export class EventsProcessor extends JobProcessor {
       stock: Number(payload.stock),
       threshold: Number(payload.threshold),
     };
-    for (const to of await this.adminRecipients()) {
+    for (const to of await this.adminAlerts.recipients()) {
       await this.emails.enqueue({
         key: `low-stock:${job.id}:${to}`,
         to,
@@ -113,22 +112,6 @@ export class EventsProcessor extends JobProcessor {
         params,
       });
     }
-  }
-
-  /** ADMIN_ALERT_EMAILS, or every admin user when it's empty. */
-  private async adminRecipients(): Promise<string[]> {
-    const configured = String(this.config.get('ADMIN_ALERT_EMAILS') ?? '')
-      .split(',')
-      .map((e) => e.trim())
-      .filter(Boolean);
-    if (configured.length) {
-      return configured;
-    }
-    const admins = await this.userModel
-      .find({ role: Role.Admin }, { email: 1 })
-      .lean()
-      .exec();
-    return admins.map((a) => a.email);
   }
 
   /**

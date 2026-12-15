@@ -85,6 +85,26 @@ export const templates = {
       'Your password was just changed and every device was logged out.',
       "If this wasn't you, reset your password now and contact us.",
     ]),
+  'daily-report': (p: {
+    date: string;
+    orders: number;
+    revenue: number;
+    averageOrderValue: number;
+    topProducts: { name: string; quantity: number; revenue: number }[];
+  }) =>
+    email(
+      `Sales ${p.date}: ${p.orders} order${p.orders === 1 ? '' : 's'}, ${formatMoney(p.revenue)}`,
+      [
+        `Orders: ${p.orders}. Revenue: ${formatMoney(p.revenue)}. Average order: ${formatMoney(p.averageOrderValue)}.`,
+        p.topProducts.length
+          ? `Top products: ${p.topProducts
+              .map(
+                (t) => `${t.name} x${t.quantity} (${formatMoney(t.revenue)})`,
+              )
+              .join(', ')}.`
+          : 'No sales.',
+      ],
+    ),
 } as const;
 
 export type EmailTemplate = keyof typeof templates;
