@@ -23,6 +23,7 @@ import {
   ProductVariantDocument,
 } from '../products/schemas/product-variant.schema';
 import { Product, ProductDocument } from '../products/schemas/product.schema';
+import { OutboxService } from '../outbox/outbox.service';
 import { PaymentAttemptsService } from '../payments/payment-attempts.service';
 import { PaymentDocument } from '../payments/schemas/payment.schema';
 import { CheckoutDto } from './dto/checkout.dto';
@@ -66,6 +67,7 @@ export class CheckoutService {
     private readonly addressesService: AddressesService,
     private readonly orderNumbers: OrderNumberService,
     private readonly paymentAttempts: PaymentAttemptsService,
+    private readonly outbox: OutboxService,
     config: ConfigService,
   ) {
     this.shippingFee = Number(config.getOrThrow('SHIPPING_FEE'));
@@ -249,6 +251,14 @@ export class CheckoutService {
 
         await this.cartService.emptyInTransaction(cartId, session);
         // No emails or HTTP calls in here: this callback can be retried.
+        // "Tell the customer" is a ROW committed with the order (outbox);
+        // the relay and a worker send the email after the commit.
+        await this.outbox.add(
+          'order.placed',
+          { orderNumber },
+          session,
+          `order.placed:${orderNumber}`,
+        );
         return created;
       });
       // AFTER the commit: the HTTP call to the provider.

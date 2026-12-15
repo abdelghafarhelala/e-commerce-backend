@@ -12,6 +12,7 @@ import { EmailsModule } from './emails/emails.module';
 import { envValidationSchema } from './config/env.validation';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
+import { JobsModule } from './jobs/jobs.module';
 import { QueuesModule } from './jobs/queues.module';
 import { OrdersModule } from './orders/orders.module';
 import { PaymentsModule } from './payments/payments.module';
@@ -37,6 +38,7 @@ import { UsersModule } from './users/users.module';
     // Redis queues (Phase 5). Every process can add jobs; see JobProcessor.
     QueuesModule,
     EmailsModule,
+    JobsModule,
     UsersModule,
     AuthModule,
     CategoriesModule,
