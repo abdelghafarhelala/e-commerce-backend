@@ -1,0 +1,22 @@
+---
+description: Project rules for this NestJS + MongoDB e-commerce API (secrets, commits, how to work)
+alwaysApply: true
+---
+
+# Project rules
+
+## Secrets: never touch `.env`
+- Never open, read, print, edit, create or delete `.env` or any `.env.*` file (for example `.env.local`, `.env.backup-phase0`). They hold real secrets: the database URL, the JWT secret, payment provider keys.
+- The only exception is `.env.example`: it has no secrets, only the list of settings and safe example values. Read it to learn which settings exist.
+- When a new setting is needed: add it to `src/config/env.validation.ts` (with a default when possible) and to `.env.example`, then tell the developer which line to add to their own `.env`. The developer edits `.env` themselves.
+- Never put a secret in code, tests, logs, commit messages or chat. Tests set their own safe values in `test/setup-env.ts`.
+
+## Commits and pull requests
+- Commits and PRs must look written by the developer alone: no `Co-Authored-By` lines and no "Generated with ..." lines.
+- One commit per step; work on a branch, never directly on `master`.
+
+## How we work
+- Test first: write the test, watch it fail, then make it pass.
+- Tests run against the throwaway database `ecommerce_test` and Redis database 15, never the real ones.
+- Read `docs/README.md` and the docs it lists before changing code.
+- The developer is learning backend: explain in plain language, short sentences, define every new term, give an everyday example.
