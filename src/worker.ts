@@ -12,6 +12,12 @@ import { AppModule } from './app.module';
  */
 async function bootstrap() {
   const app = await NestFactory.createApplicationContext(AppModule);
+  // SIGTERM -> finish the jobs in progress, take no new ones, then exit.
+  // The platform must allow time for it (Docker: stop_grace_period,
+  // Kubernetes: terminationGracePeriodSeconds). A hard kill (-9) leaves the
+  // job "active" until its lock expires; then BullMQ treats it as stalled
+  // and another worker runs it again: one more reason jobs are idempotent.
+  app.enableShutdownHooks();
   const role = app.get(ConfigService).getOrThrow<string>('APP_ROLE');
   if (role === 'api') {
     Logger.error(

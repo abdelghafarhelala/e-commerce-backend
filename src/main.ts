@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { configureApp } from './app.setup';
+import { setupQueueDashboard } from './jobs/queue-dashboard';
 
 function setupSwagger(app: INestApplication) {
   const config = new DocumentBuilder()
@@ -28,6 +29,10 @@ async function bootstrap() {
   }
 
   configureApp(app);
+  // SIGTERM (a deploy, Docker stop) -> Nest's shutdown hooks: workers stop
+  // taking jobs and finish the running ones, then connections close.
+  app.enableShutdownHooks();
+  setupQueueDashboard(app, config.get<string>('QUEUE_DASHBOARD_PASSWORD'));
 
   // API docs are useful for attackers too: never expose them in production.
   if (config.get<string>('NODE_ENV') !== 'production') {

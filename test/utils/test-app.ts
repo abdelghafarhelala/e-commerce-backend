@@ -25,7 +25,11 @@ export interface TestContext {
 
 /** Builds the real app (same configureApp as main.ts) against ecommerce_test. */
 export async function createTestApp(
-  options: { role?: AppRole } = {},
+  options: {
+    role?: AppRole;
+    /** Runs before init, like main.ts does before listen (e.g. dashboards). */
+    beforeInit?: (app: INestApplication<App>) => void;
+  } = {},
 ): Promise<TestContext> {
   // Config is read once per test file, so per-app differences are overrides.
   const moduleRef = await Test.createTestingModule({
@@ -40,6 +44,7 @@ export async function createTestApp(
     rawBody: true,
   });
   configureApp(app);
+  options.beforeInit?.(app);
   await app.init();
   // Listen once, on 127.0.0.1 explicitly, for the whole suite.
   // Without this, supertest calls listen(0) for every request: that binds the
