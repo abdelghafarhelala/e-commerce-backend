@@ -1,0 +1,5 @@
+# Files Cursor's AI must never read, index or send anywhere (same syntax as .gitignore).
+# Secrets: database passwords, JWT secret, payment provider keys.
+.env
+.env.*
+!.env.example
