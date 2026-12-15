@@ -17,6 +17,7 @@ Stores metadata; interceptor reads it. Default message if missing: `"success"`.
 - Global via `APP_INTERCEPTOR`
 - Wraps controller return value into `{ statusCode, message, data }`
 - Detects paginated payloads `{ data: array, page, totalPages }` and adds `hasData`, `page`, `totalPages`
+- Detects cursor pages `{ data: array, nextCursor, hasMore }` (storefront list, Phase 6) and puts `nextCursor` and `hasMore` next to `data`
 - Sets HTTP status from `@HttpCode` metadata, else `201` for POST / `200` otherwise
 
 ## Exception filter

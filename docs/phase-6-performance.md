@@ -482,9 +482,9 @@ With a goal, "is it fast enough?" becomes a yes/no question. Later (Phase 11), t
 
 - [x] 100,000-product seed; "before" numbers (p50/p95/p99) written down for the 7 requests
 - [ ] A table of `explain` results (before/after) for the 7 requests
-- [ ] Tests that fail on a full scan or an in-memory sort, for the main product queries
+- [x] Tests that fail on a full scan or an in-memory sort, for the main product queries
 - [ ] Indexes follow ESR; every old index is either proven useful or removed
-- [ ] Cursor pagination (`after`, `nextCursor`, `hasMore`); `page` still works; bad cursor → 400
+- [x] Cursor pagination (`after`, `nextCursor`, `hasMore`); `page` still works; bad cursor → 400
 - [ ] `minPrice` / `maxPrice` / `inStock` / `hasDiscount` on products, updated in the same transaction everywhere; migration; nightly check job
 - [ ] Search uses an index; Arabic variants tested
 - [ ] Query-count tests: no request asks more questions when the list is longer
@@ -641,3 +641,47 @@ ProductSchema.index({ status: 1, createdAt: -1, _id: -1 });
 
 - **The admin product list sorted all 100,000 products (fixed).** Without a `status` filter (the admin sees all statuses), `find({}).sort({ createdAt: -1 })` can't use our new indexes (they start with `status`), so the plan was `COLLSCAN` + `SORT`: 100,000 documents read, 64 ms. The guide says admin lists "are small", but the products list isn't. We wrote a test first (red: `COLLSCAN`), then added `{ createdAt: -1, _id: -1 }`. There's no "equals" field here, so by ESR the sort field comes first. After: `IXSCAN`, **10 documents read, 1 ms**. (Filtering the admin list by category alone still sorts that category's products in memory, about 4,000 of them. Small enough to leave for now.)
 - **The brand filter can't use an index.** `brand` is matched with "ignore case" `$regex`. For a brand that doesn't exist, MongoDB walks all 79,742 published products to find nothing (201 ms). The same fix as search (Step 6) would work: save a lowercase copy of the brand and match it exactly.
+
+### Step 4: cursor pagination
+
+**What we built:**
+- `src/common/pagination/cursor.ts`: makes the bookmark and reads it back. The bookmark is the last product's `createdAt` and `_id`, packed as base64url JSON with a version number `v`, so we can change what's inside later. Anything we didn't make ourselves → `400 INVALID_CURSOR`.
+- `GET /store/products`: with no `page`, the answer is `{ data, nextCursor, hasMore }`. `after=<cursor>` continues from the bookmark. `?page=N` still gives the old answer, for old app versions. Sending `page` and `after` together → `400 INVALID_PAGINATION`.
+- "Is there more?" without counting: we ask MongoDB for **21** products when the page has 20. If the 21st exists, `hasMore` is `true`. That's why the plan tests now expect 21 returned.
+- Every list now sorts by `createdAt`, **then `_id`**. Without the tie-breaker, two products with the same date could swap places between two requests, and a product could be skipped or shown twice.
+
+**How "after the bookmark" is written,** and why it looks a bit odd:
+
+```ts
+{ createdAt: { $lte: c }, $and: [{ $or: [{ createdAt: { $lt: c } }, { _id: { $lt: id } }] }] }
+```
+
+The plain version is "`createdAt < c`, OR (`createdAt = c` AND `_id < id`)". Written like that, as a top-level `$or`, MongoDB plans two separate index scans and merges them. The `$lte` range lets it **jump** inside the index to the bookmark. The `$or` then only drops the few products that share the bookmark's exact date.
+
+**Tests:** 8 new e2e tests (`test/storefront-cursor.e2e-spec.ts`) and 10 unit tests (`cursor.spec.ts`), all red first. Two of the e2e tests check things from the guide: walking every page shows each product **exactly once**, even when 5 products share the same date; and adding a product mid-walk causes no duplicate. Two new plan tests: the storefront list asks **no count question**, and a far cursor page reads at most 42 index entries. Full suites: 200 e2e and 50 unit tests pass.
+
+**The plan, same spot in the list** (after 39,980 products; `bench/results/explain-step4.json`):
+
+| | Index keys read | Docs read | Database questions | Whole request |
+|---|---|---|---|---|
+| `?page=2000` (skip) | **40,000** | 20 | 4 (with the count) | 93 ms |
+| `?after=<cursor>` | **22** | 22 | 3 (no count) | 9 ms |
+
+**The load test** (20 connections, 30 s; `bench/results/step4-cursors.json`):
+
+| Request | p95 before Step 0 | after Step 3 | after Step 4 |
+|---|---|---|---|
+| First page, newest first | 731 ms | 85 ms | **37 ms** |
+| One category | 62 ms | 39 ms | **36 ms** |
+| Far page, `?page=2000` (old apps) | 972 ms | 352 ms | 351 ms (unchanged: still `skip` + count) |
+| Far page, cursor (same spot) | | | **40 ms** |
+| Search "mug" | 7,839 ms | 3,265 ms | **118 ms** |
+| Price 100-500, in stock | over 10 s | over 10 s | over 10 s (Step 5) |
+
+**What we learned:**
+
+1. **Page 2,000 with a cursor costs the same as page 1** (40 ms vs 37 ms). With `skip` it costs 351 ms, and it grows with every page.
+2. **The count was half the cost of the first page.** Removing it took the first page from 85 ms to 37 ms, and requests per second from 334 to 649.
+3. **Big surprise: search became 28 times faster (3,265 → 118 ms), and we didn't touch search.** The **count** was the slow part of search. Counting every product that contains "mug" forces MongoDB to check all 79,742 published products. Without the count, MongoDB walks the date index from the newest product and stops at the 21st mug. Mugs are about 4% of products, so that's around 500 products read. **But that's luck:** a search for a rare word, or a word that matches nothing, still walks everything. Step 6 is still needed.
+4. **Old apps still pay the old price.** `?page=` keeps the count and `skip`, on purpose, so they don't break. They get faster only when people update the app.
+5. **A tool for the bench, not for apps.** To measure "the same spot as page 2000" without walking 2,000 pages, the bench builds a cursor itself. Apps must never do that: the format is ours to change, which is why it has a version number.

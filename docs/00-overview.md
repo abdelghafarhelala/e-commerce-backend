@@ -88,7 +88,7 @@ Produced by [`ResponseInterceptor`](../src/common/interceptors/response.intercep
 }
 ```
 
-Paginated lists also include `page`, `hasData`, `totalPages` when the service returns `{ data, page, totalPages }`.
+Paginated lists also include `page`, `hasData`, `totalPages` when the service returns `{ data, page, totalPages }`. Cursor lists (the storefront product list) include `nextCursor` and `hasMore` instead.
 
 Default HTTP status: `201` for `POST` unless `@HttpCode` overrides (login uses `200`). `statusCode` in the JSON body matches the HTTP status.
 
