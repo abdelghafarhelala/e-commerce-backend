@@ -489,7 +489,7 @@ With a goal, "is it fast enough?" becomes a yes/no question. Later (Phase 11), t
 - [x] Search uses an index; Arabic variants tested
 - [x] Query-count tests: no request asks more questions when the list is longer
 - [x] Redis cache for the category tree and product pages: deleted after changes, TTL, one rebuild at a time, still works without Redis
-- [ ] `$indexStats` checked; unused indexes hidden, then removed; cost of saving measured
+- [x] `$indexStats` checked; unused indexes hidden, then removed; cost of saving measured
 - [ ] "After" load test and speed goals written down
 - [ ] `docs/11-performance.md` written; Flutter changes shared
 - [ ] PR merged into `master`
@@ -822,3 +822,49 @@ The plain version is "`createdAt < c`, OR (`createdAt = c` AND `_id < id`)". Wri
 2. **"Delete after commit", not "delete, then commit".** The order matters, and it's invisible in normal tests. You only see it when two requests overlap.
 3. **We did not cache the product list.** It has thousands of combinations (category × price × sort × cursor), each one changes on many writes, and with Steps 3–5 it's already about 40 ms. A cache there would add many delete rules for a small gain.
 4. **A cache hides problems.** The first request after a change is still the slow, uncached one. That's why we fixed the queries first (Steps 3–7) and added the cache last.
+
+### Step 9: removing the indexes nobody uses
+
+**1. Which indexes are used?** `$indexStats` counts uses **since MongoDB started**. Ours had been running for 5 hours, through every earlier step, so the totals mixed old code with new. Example: `{category, brand, status}` showed 216,300 uses, all from before Step 3. So we took a **snapshot before and after one full load test**, and compared:
+
+| Index | Uses during the full load test |
+|---|---|
+| products `{searchText: text}` | 112,145 |
+| products `{status, searchText}` | 88,555 |
+| variants `{product}` | 39,116 |
+| products `{status, createdAt, _id}` | 26,626 |
+| products `{status, category, createdAt, _id}` | 9,788 |
+| products `{status}` | 1,305 (the "how many published?" count) |
+| products `{category}`, `{brand}`, `{name}`, `{category, brand, status}` | **0** |
+| variants `{product, price, stock, isActive}` | **0** |
+
+**The load test only covers the storefront**, so a 0 is a clue, not proof. We checked the admin queries by hand with `explain`. One real need showed up: the **admin list filtered by category** used `{category}` and then read 393 products to find 20 in date order (261 ms). One new index, `{category, createdAt, _id}`, serves it with no sort, and replaces two old ones.
+
+**We left alone:** unique indexes (`slug`, `sku`, emails, order numbers…), because they keep data **correct**, and the small collections (orders, carts, users…). They had no traffic in dev, so their 0 proves nothing.
+
+**2. Hide first.** `hideIndex()` makes MongoDB ignore an index without deleting it; `unhideIndex()` brings it back in a second. With the 6 hidden:
+
+| Query | Before | Hidden |
+|---|---|---|
+| Admin list by category | 393 docs, 261 ms | **21 docs, 1 ms** (the new index) |
+| Count published products | `{status}`, COUNT_SCAN | `{status, category, ...}`, COUNT_SCAN. Same work |
+| Variants of one product | `{product}`, 2 docs | same |
+
+The first load test after hiding looked 5–6 ms slower on two rows. Hidden indexes can't slow queries that don't use them, so we ran a **fair A/B**: unhide → measure → hide → measure, twice, back to back. The result: no difference (±3 ms, in both directions). **Lesson: two runs 15 minutes apart on a laptop aren't a comparison. Measure A and B back to back, more than once.**
+
+**3. Remove.** The schemas no longer declare them, and `npm run migrate:drop-unused-indexes` drops them by name. Mongoose **creates** missing indexes on start, but **never drops** old ones, so without the migration they would stay forever. It's safe to run twice (the second run says "already gone"). A new test pins the exact list of product and variant indexes, with the query each one serves. Adding an index is now a decision, not an accident.
+
+**4. What it saves** (`bench/index-write-cost.mongosh.js`: the same 20,000 products and 40,000 variants inserted into scratch collections with each index set; median of 3 runs. Results in `bench/results/step9-indexes.json`):
+
+| | Before (12 + 4 indexes) | After (8 + 3) |
+|---|---|---|
+| Insert 20,000 products | 1,126 ms | **825 ms** (−27%) |
+| Insert 40,000 variants | 1,124 ms | **962 ms** (−14%) |
+| Update 20,000 products (status + brand) | 1,466 ms | 1,278 ms (−13%, noisy) |
+| Index size on dev, products + variants | 79 MB | **58 MB** |
+
+Reading speed didn't change (the A/B above). Every save got cheaper, and the indexes take 21 MB less memory. Indexes work best when they all fit in RAM.
+
+**Not done in this step:**
+- **The brand filter** is still an "ignore case" `$regex`, which can't use an index. A brand nobody has reads all 100,000 admin products (128 ms). The fix is the same idea as search: save a lowercase copy and match it exactly. Small follow-up.
+- **`{status, createdAt, _id, minPrice}`** instead of `{status, createdAt, _id}` (Step 5's idea for rare price ranges). It would make every price change update one more index entry, and the price filter is already at about 46 ms p95. We left it out.
