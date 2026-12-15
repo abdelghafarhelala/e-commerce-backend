@@ -1,0 +1,104 @@
+{
+  "at": "2026-12-15T12:04:13.225Z",
+  "base": "http://127.0.0.1:3001",
+  "durationSeconds": 30,
+  "connections": 20,
+  "rows": [
+    {
+      "name": "list",
+      "title": "First page, newest first",
+      "path": "/store/products?limit=20",
+      "requests": 18387,
+      "reqPerSec": 612.9,
+      "p50": 31.2,
+      "p95": 42.1,
+      "p99": 59,
+      "max": 142,
+      "errors": 0
+    },
+    {
+      "name": "category",
+      "title": "One category",
+      "path": "/store/products?limit=20&category=6b211effa78935415b03def2",
+      "requests": 18856,
+      "reqPerSec": 628.5,
+      "p50": 30.5,
+      "p95": 39.4,
+      "p99": 60.5,
+      "max": 227.5,
+      "errors": 0
+    },
+    {
+      "name": "price",
+      "title": "Price 100-500 EGP, in stock",
+      "path": "/store/products?limit=20&minPrice=10000&maxPrice=50000&inStock=true",
+      "requests": 17007,
+      "reqPerSec": 566.9,
+      "p50": 34.2,
+      "p95": 45,
+      "p99": 51.9,
+      "max": 114,
+      "errors": 0
+    },
+    {
+      "name": "search",
+      "title": "Search \"mug\"",
+      "path": "/store/products?limit=20&search=mug",
+      "requests": 13999,
+      "reqPerSec": 466.6,
+      "p50": 37.3,
+      "p95": 73.6,
+      "p99": 131.3,
+      "max": 299.2,
+      "errors": 0
+    },
+    {
+      "name": "farpage",
+      "title": "Far page (page=2000)",
+      "path": "/store/products?limit=20&page=2000",
+      "requests": 1879,
+      "reqPerSec": 62.6,
+      "p50": 285.6,
+      "p95": 351.4,
+      "p99": 3629.3,
+      "max": 4003.9,
+      "errors": 0
+    },
+    {
+      "name": "farcursor",
+      "title": "Far page with a cursor (same spot)",
+      "path": "/store/products?limit=20&after=eyJ2IjoxLCJjIjoiMjAyNS0xMi0xNVQwMTowMzowNi41NDlaIiwiaSI6IjZiMjExZWZmYTc4OTM1NDE1YjA2MWIyMCJ9",
+      "requests": 16764,
+      "reqPerSec": 558.8,
+      "p50": 34.9,
+      "p95": 42.8,
+      "p99": 52.6,
+      "max": 119.8,
+      "errors": 0
+    },
+    {
+      "name": "product",
+      "title": "One product page",
+      "path": "/store/products/oriental-bamboo-mouse-74632",
+      "requests": 67850,
+      "reqPerSec": 2261.7,
+      "p50": 8,
+      "p95": 14.5,
+      "p99": 22.5,
+      "max": 84.7,
+      "errors": 0
+    },
+    {
+      "name": "tree",
+      "title": "Category tree",
+      "path": "/store/categories/tree",
+      "requests": 76332,
+      "reqPerSec": 2544.4,
+      "p50": 7.5,
+      "p95": 10.9,
+      "p99": 14.6,
+      "max": 40.8,
+      "errors": 0
+    }
+  ]
+}

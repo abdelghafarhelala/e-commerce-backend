@@ -485,7 +485,7 @@ With a goal, "is it fast enough?" becomes a yes/no question. Later (Phase 11), t
 - [x] Tests that fail on a full scan or an in-memory sort, for the main product queries
 - [ ] Indexes follow ESR; every old index is either proven useful or removed
 - [x] Cursor pagination (`after`, `nextCursor`, `hasMore`); `page` still works; bad cursor → 400
-- [ ] `minPrice` / `maxPrice` / `inStock` / `hasDiscount` on products, updated in the same transaction everywhere; migration; nightly check job
+- [x] `minPrice` / `maxPrice` / `inStock` / `hasDiscount` on products, updated in the same transaction everywhere; migration; nightly check job
 - [ ] Search uses an index; Arabic variants tested
 - [ ] Query-count tests: no request asks more questions when the list is longer
 - [ ] Redis cache for the category tree and product pages: deleted after changes, TTL, one rebuild at a time, still works without Redis
@@ -685,3 +685,48 @@ The plain version is "`createdAt < c`, OR (`createdAt = c` AND `_id < id`)". Wri
 3. **Big surprise: search became 28 times faster (3,265 → 118 ms), and we didn't touch search.** The **count** was the slow part of search. Counting every product that contains "mug" forces MongoDB to check all 79,742 published products. Without the count, MongoDB walks the date index from the newest product and stops at the 21st mug. Mugs are about 4% of products, so that's around 500 products read. **But that's luck:** a search for a rare word, or a word that matches nothing, still walks everything. Step 6 is still needed.
 4. **Old apps still pay the old price.** `?page=` keeps the count and `skip`, on purpose, so they don't break. They get faster only when people update the app.
 5. **A tool for the bench, not for apps.** To measure "the same spot as page 2000" without walking 2,000 pages, the bench builds a cursor itself. Apps must never do that: the format is ours to change, which is why it has a version number.
+
+### Step 5: the variant summary on the product
+
+**A business decision first.** Today's price filter matched a product if **any** active variant's price **before discount** was in the range. With only `minPrice` and `maxPrice` on the product, we can't copy that rule exactly. A product with variants at 50 and 600 EGP "overlaps" 100–500, but has no variant in it. We chose to match on the **"from" price**: the cheapest active variant **after discount**, the price the shopper sees on the product card. It's one number, simple, and fast with an index. Two things change on purpose: discounts now count, and "in stock" no longer has to be the same variant as the price.
+
+**What we built:**
+- 4 new fields on products: `minPrice`, `maxPrice`, `inStock`, `hasDiscount` (`src/products/schemas/product.schema.ts`).
+- **One function** computes them: `computeProductSummary` (`src/products/product-summary.ts`). It's pure (no database), so it's easy to unit-test.
+- **One service** saves them: `ProductSummaryService.refresh(productId, session)`, called **inside the same transaction** as each change.
+- **The write paths we found** (we searched the code for every `$inc` on stock and every variant/product write): product create, product update (discount), archive, add / edit / delete variant, inventory adjust, checkout, cancel (this also covers the payment-deadline job), and the late-payment re-reservation, including its "put back" path when stock is gone. That's 10 places. Two of them (product update and variant delete) **weren't in a transaction before**. Now they are, so the change and its summary can't disagree.
+- **The cheap checkout trick:** stock changes only call `refresh` when a variant crosses 0 (`afterStockChange(product, before, after)`). Selling 1 of 50 doesn't touch the product.
+- **The filters** now read the product fields. The whole `$lookup` code path is gone, about 150 lines.
+- **The nightly check** (`check-product-summaries`, 03:30 Cairo time, on the Phase 5 maintenance queue) recomputes every summary in batches of 1,000, **logs** each wrong one and fixes it.
+- **Migration:** `npm run migrate:product-summary`. It uses the same `checkAll` code as the nightly check.
+
+**Tests:** 6 unit tests for the function and 12 e2e tests, one per write path, plus the nightly check (we break a summary on purpose) and the filters. All red first, except "inStock hides sold-out products", which also passed with the old code. A new plan test checks that the price + stock filter is **one `find` on products, with no `$lookup`**. (We wrote that plan test after the code, but it would fail on the old code: Step 1 showed the old filter was an `aggregate`.) Full suites: 213 e2e and 56 unit tests pass.
+
+**Migration on the dev database:** 100,000 products checked, 98,892 filled, in **8.2 s**. The other 1,108 have no active variant, so their correct summary is the same as the defaults (no price, not in stock). Run again: **0** changes. That proves it's safe to run more than once. We also seeded 300 products into a scratch database with the new seed, and the migration found 0 to fix: the seed and the app compute the summary the same way.
+
+**The plan for the price filter** (`bench/results/explain-step5.json`):
+
+| | Before | After |
+|---|---|---|
+| Database questions | 1 `aggregate` with `$lookup` | 1 `find` |
+| Plan | `IXSCAN {status}` + join + `SORT` | `IXSCAN {status, createdAt, _id}`, no sort |
+| Documents read for 21 | 264,428 (products + variants) | **325** |
+| Whole request | 1,065 ms | **50 ms** |
+
+**The load test** (`bench/results/step5-summary.json`):
+
+| Request | p95 Step 0 | Step 3 | Step 4 | **Step 5** |
+|---|---|---|---|---|
+| Price 100–500, in stock | all timed out (over 10 s) | timed out | timed out | **45 ms** (567 requests/s) |
+| First page | 731 ms | 85 ms | 37 ms | 42 ms |
+| One category | 62 ms | 39 ms | 36 ms | 39 ms |
+| Search "mug" | 7,839 ms | 3,265 ms | 118 ms | 74 ms |
+| Far page, cursor | | | 40 ms | 43 ms |
+| Far page, `?page=2000` | 972 ms | 352 ms | 351 ms | 351 ms (p99 3.6 s, see below) |
+
+**What we learned:**
+
+1. **The price filter went from "never answers" to 45 ms.** It was the worst request in the shop, and now it's as fast as the plain first page.
+2. **The trade-off is real.** Ten write paths now do a little more work. Two of them needed a transaction they didn't have before. And there's a new job to run every night. Reading got much faster; writing got a bit slower and more complex. Step 9 measures the write cost.
+3. **Rare filters still walk a lot.** The plan walks the date index and checks each product's `minPrice`. For 100–500 EGP, about 8% of products match, so it reads 325 to find 21. For a **rare** range (100–105 EGP), it reads **23,834** products for 21 (99 ms alone). We tried a temporary index with the range field **after** the sort field, as ESR says (`{status, createdAt, _id, minPrice}`). Documents read dropped from 23,834 to **23**, because MongoDB checks `minPrice` inside the index before loading anything. But it still walks 23,834 index entries, and with the data already in memory the time only went from 31 to 21 ms. We removed the temporary index and kept it as an option for Step 9: it could **replace** `{status, createdAt, _id}` (same first fields, so it serves the same queries) at almost no extra cost.
+4. **Numbers jump around.** The `?page=2000` row had one p99 spike of 3.6 s in this run, with no code change on that path. Something else on the laptop (disk, another app, garbage collection) slowed a few requests. That's why we look at p95 across runs, and why Step 10 says "run more than once".
