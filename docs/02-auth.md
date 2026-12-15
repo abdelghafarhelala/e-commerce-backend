@@ -26,6 +26,8 @@ Base path: `/auth`
 | POST | `/auth/logout` | JWT | 200 | — | `null` (revokes this device's session) |
 | POST | `/auth/logout-all` | JWT | 200 | — | `null` (revokes every session of the user) |
 | GET | `/auth/sessions` | JWT | 200 | — | active sessions: `{ id, userAgent, ip, createdAt, expiresAt, current }[]` |
+| POST | `/auth/forgot-password` | public | 200 | `{ email }` | `null`, same answer for unknown emails (see [10-jobs.md](./10-jobs.md)) |
+| POST | `/auth/reset-password` | public | 200 | `{ token, newPassword }` | `null`; revokes every session. `400 RESET_TOKEN_INVALID` |
 
 ## Register / login rules
 

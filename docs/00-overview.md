@@ -17,19 +17,26 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 |-----|------|
 | `NODE_ENV` | `development` \| `test` \| `production` (default `development`). Swagger is off in production, and the seed refuses to run there |
 | `MONGO_URI` | Mongo connection string. Docker: `mongodb://localhost:27018/ecommerce?replicaSet=rs0` (replica set, so transactions work) |
-| `REDIS_URL` | Redis (Docker: `redis://localhost:6379`). Not used yet; needed from Phase 5 |
+| `REDIS_URL` | Redis (Docker: `redis://localhost:6379`): queues, schedules, rate limits. Tests use database `/15` |
 | `PORT` | HTTP port (default `3001`) |
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_PRODUCTS` | Used by `npm run seed` only |
 | `JWT_ACCESS_SECRET` | Signs/verifies access tokens |
 | `JWT_ACCESS_EXPIRES` | Access token TTL (e.g. `90m`) |
 | `REFRESH_TOKEN_TTL_DAYS` | Session / refresh token lifetime in days (default `30`). Refresh tokens are opaque strings in the `sessions` collection, not JWTs |
 | `SHIPPING_FEE` / `FREE_SHIPPING_THRESHOLD` | Checkout shipping in piasters (defaults `5000` = 50 EGP, free from `100000` = 1,000 EGP) |
-| `PAYMENT_PROVIDER` | `fake` (default: in-memory, no account; tests/CI) \| `paymob` |
+| `PAYMENT_PROVIDER` | `fake` (default: in-memory, no account; tests/CI) \| `paymob` \| `xpay` |
 | `PAYMENT_DEADLINE_MINUTES` / `PAYMENT_RECONCILE_AFTER_MINUTES` | Unpaid card orders release stock after this (default `15`; with `xpay` default `31` and minimum `31`, because XPay pages live at least 30 minutes and must close first); open payments older than this are checked with the provider (default `10`) |
 | `APP_PUBLIC_URL` | Public URL of this API (the tunnel in dev); builds webhook and return URLs |
 | `PAYMOB_SECRET_KEY` / `PAYMOB_PUBLIC_KEY` / `PAYMOB_HMAC_SECRET` / `PAYMOB_CARD_INTEGRATION_ID` | Required **only** when `PAYMENT_PROVIDER=paymob`. Test-mode keys only on a laptop. `PAYMOB_BASE_URL` defaults to `https://accept.paymob.com` |
 | `FAKE_PAYMENT_WEBHOOK_SECRET` | Signs the fake provider's webhooks (default `fake-webhook-secret`) |
-| `JOBS_ENABLED` | Cron jobs (payment deadline every minute, reconciliation every 5 minutes). `false` in tests, which call the jobs directly |
+| `JOBS_ENABLED` | Registers the schedules in Redis at startup (outbox relay, payment deadline, reconciliation, daily report). `false` in tests, which add jobs or call the services directly |
+| `APP_ROLE` | `all` (default: HTTP + jobs), `api` (HTTP only), `worker` (jobs only, `npm run start:worker`) |
+| `QUEUE_PREFIX` / `JOB_BACKOFF_MS` | Redis key prefix of the queues (default `shop`); first retry delay, doubling (default `5000`) |
+| `EMAIL_TRANSPORT` / `SMTP_URL` / `EMAIL_FROM` | `smtp` (default, Mailpit at `smtp://localhost:1025`) \| `fake` (in memory, tests); sender address |
+| `ADMIN_ALERT_EMAILS` | Comma-separated recipients of low-stock alerts and daily reports; empty = every admin user |
+| `PASSWORD_RESET_URL` | Page or deep link that receives `?token=…` (default `http://localhost:3000/reset-password`) |
+| `REPORT_TIMEZONE` | Business time zone of the daily report (default `Africa/Cairo`; must be a valid IANA zone) |
+| `QUEUE_DASHBOARD_PASSWORD` | 16+ characters: enables Bull Board at `/admin/queues` (user `admin`). Unset: no dashboard |
 | `CORS_ORIGINS` | Comma-separated browser origins allowed with credentials. Outside production any `http://localhost:<port>` is also allowed |
 
 ## Local infrastructure and tooling
@@ -39,7 +46,7 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 - **Raw body:** the app is created with `{ rawBody: true }` in `main.ts` **and** in `test/utils/test-app.ts` (webhook signatures are checked over the exact bytes).
 - **Migrations:** [`src/database/migrations/`](../src/database/migrations), run via npm scripts (e.g. `npm run migrate:string-refs`).
 
-- [`docker-compose.yml`](../docker-compose.yml): `mongo` (8.0, single-member replica set `rs0`, port **27018**) and `redis` (7, port 6379), both with healthchecks.
+- [`docker-compose.yml`](../docker-compose.yml): `mongo` (8.0, single-member replica set `rs0`, port **27018**), `redis` (7, port 6379), and `mailpit` (fake SMTP on 1025, inbox at http://localhost:8025).
 - Swagger UI at `/docs` (set up in `main.ts`; the `@nestjs/swagger` CLI plugin in `nest-cli.json` reads DTOs + class-validator decorators automatically). Controllers carry `@ApiTags`, and guarded ones carry `@ApiBearerAuth`.
 - [`src/database/seed.ts`](../src/database/seed.ts): deterministic (`faker.seed(42)`), idempotent dev seed. Uses `create()` for users (so the password hook runs) and batched `insertMany` for products, variants, and movements.
 
@@ -49,7 +56,10 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 AppModule
 ├── ConfigModule (global)
 ├── MongooseModule.forRootAsync
-├── ScheduleModule    (cron: payment deadline + reconciliation)
+├── QueuesModule (global: Redis, queues emails/events/maintenance, rate limiter)
+├── EmailsModule      (EmailSender port, templates, email queue + log)
+├── JobsModule        (events + maintenance processors, schedules, admin jobs)
+├── ReportsModule     (daily sales report)
 ├── UsersModule
 ├── AuthModule  (imports UsersModule via forwardRef)
 ├── CategoriesModule
@@ -58,8 +68,8 @@ AppModule
 ├── StorefrontModule  (public /store reads; uses ProductsService + CategoriesService)
 ├── CartModule        (guest + user carts; exports CartService)
 ├── AddressesModule   (address book; exports AddressesService)
-├── PaymentsModule    (provider port + fake/Paymob adapters, payments + webhook_events; exports PaymentAttemptsService)
-├── OutboxModule      (transactional outbox rows; exports OutboxService)
+├── PaymentsModule    (provider port + fake/Paymob/XPay adapters, payments + webhook_events; exports PaymentAttemptsService)
+├── OutboxModule      (transactional outbox rows + relay to the events queue)
 └── OrdersModule      (checkout, orders, admin orders, webhooks, payment jobs, refunds;
                        uses CartService, AddressesService, PaymentsModule, OutboxModule)
 ```

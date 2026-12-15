@@ -341,21 +341,40 @@ Deploys send `SIGTERM`. Without care, the process dies mid-job.
 
 ---
 
+## What actually happened
+
+Things that went differently from the plan above, and why. Read these: they're the real lessons.
+
+1. **Processors are known everywhere, run only in workers.** The plan was to import the processors only when `APP_ROLE` isn't `api`. But Nest builds `AppModule` (and reads validated config) **once per process**, so two apps in one test file couldn't have different roles. Instead, every processor is declared `autorun: false`, and a base class ([`JobProcessor`](../src/jobs/job-processor.ts)) starts its worker only for `worker` / `all`. Tests pick the role by overriding the `APP_ROLE` provider.
+2. **BullMQ job ids can't contain `:`.** Our keys look like `order.paid:ORD-2026-000001`, and BullMQ throws `Custom Id cannot contain :` (the colon separates Redis key parts). Hence `toJobId()` (`:` → `_`) and outbox job ids `outbox_<id>`.
+3. **No `dead_letters` collection.** BullMQ already keeps jobs that used up their attempts in the queue's **failed set** (`removeOnFail: false`). A copy in MongoDB would be a second source of truth that can disagree (and the "copy it" step can itself fail). So the failed set *is* the dead-letter list: `GET /admin/jobs/failed`, `POST /admin/jobs/:queue/:id/retry`, plus a `DEAD LETTER` log line. Alerting properly is Phase 9. The final failure is detected with `job.finishedOn`: the worker's `failed` event fires on **every** failed attempt.
+4. **Every checkout now writes `order.placed`.** COD orders get their "order confirmed" email from it; card orders are confirmed by `order.paid`, so the handler skips them. The Phase 4 test helper `pay.outbox()` now ignores `order.placed`, otherwise every "exactly one outbox row" assertion would have broken.
+5. **The reset link never goes into a queue.** If the email job carried the link, it would sit in Redis for days (job history, failed set). So forgot-password queues only `{ email }` on the events queue, and the **worker** looks the user up, creates the token, stores its hash, and sends the email in the same job. A side effect: the API does the same work for known and unknown emails (one `queue.add`), so even the response time reveals nothing. The request isn't written to the outbox because it changes nothing in the database: there's no commit to stay consistent with.
+6. **Rate limits need shared state.** A counter in memory gives every API server its own limit. The limits are Redis counters (`INCR` + `EXPIRE NX`): 10 requests per IP per hour (then `429`), 3 emails per address per hour (silently, so the limit doesn't reveal accounts either). Email addresses are hashed in the keys.
+7. **Low-stock "re-arming" needs no extra field.** The plan had `lowStockAlertedAt`. Not needed: the crossing test `before > threshold >= after` is only true once per trip below the threshold, and each `$inc` is atomic, so two concurrent checkouts can't both see it.
+8. **The time-zone code was tested on the hard day.** Egypt brought summer time back in 2023: on 2026-04-24 the Cairo day has **23 hours**. `zonedDayRange` is built on `Intl` only (no library) and computes the offset twice for that reason.
+9. **Graceful shutdown was mostly free.** `@nestjs/bullmq` already closes workers in `onModuleDestroy` (waiting for running jobs) before closing the queues. The missing link was `app.enableShutdownHooks()`, which turns `SIGTERM` into that close. Checked on the built app: dashboard `401` / `200`, then a clean exit on `SIGTERM`.
+10. **Bull Board is mounted with Express, not `@bull-board/nestjs`.** That's one dependency less, and it must happen before `app.init()`/`listen()` (Nest adds its 404 handler at init). It's not mounted at all without `QUEUE_DASHBOARD_PASSWORD`, and the password check is constant-time.
+11. **Real run.** A built worker process (`node dist/worker`, no HTTP server) took a job from Redis and the email arrived in Mailpit.
+
+Tests: 186 e2e (36 new) and 40 unit, all passing.
+
 ## Done checklist
 
-- [ ] Redis-backed queues with `@nestjs/bullmq`; tests on Redis database 15, never your `.env`
-- [ ] `EmailSender` port with SMTP (Mailpit locally) and fake adapters; emails visible at `http://localhost:8025`
-- [ ] Separate worker entry point (`src/worker.ts`); `APP_ROLE=api|worker|all`
-- [ ] Outbox relay: atomic claim, lease recovery, `jobId` from the outbox id; Phase 4's `order.paid` / `order.refunded` emails are delivered exactly once in tests
-- [ ] Retries with exponential backoff; `UnrecoverableError` for permanent failures; dead letters recorded and retryable by an admin
-- [ ] Idempotent email consumer (`email_log` unique key); running a job twice sends one email
-- [ ] Payment deadline + reconciliation moved from `@Cron` to BullMQ job schedulers; two instances → processed once
-- [ ] Low-stock alert on the crossing only; re-armed by restocking
-- [ ] Password reset: no enumeration, hashed single-use 30-minute token, sessions revoked, confirmation email
-- [ ] Nightly sales report in Cairo time, idempotent per day, midnight boundary tested
-- [ ] Graceful shutdown: an active job finishes before the process exits
-- [ ] Bull Board at `/admin/queues`, admin only
-- [ ] `docs/10-jobs.md` written; Flutter contract shared
+- [x] Redis-backed queues with `@nestjs/bullmq`; tests on Redis database 15, never your `.env`
+- [x] `EmailSender` port with SMTP (Mailpit locally) and fake adapters; emails visible at `http://localhost:8025`
+- [x] Separate worker entry point (`src/worker.ts`); `APP_ROLE=api|worker|all`
+- [x] Outbox relay: atomic claim, lease recovery, `jobId` from the outbox id; Phase 4's `order.paid` / `order.refunded` emails are delivered exactly once in tests
+- [x] Retries with exponential backoff; `UnrecoverableError` for permanent failures; dead letters (the failed set) listed and retryable by an admin
+- [x] Idempotent email consumer (`email_log` unique key); running a job twice sends one email
+- [x] Payment deadline + reconciliation moved from `@Cron` to BullMQ job schedulers; two instances → processed once
+- [x] Low-stock alert on the crossing only; re-armed by restocking
+- [x] Password reset: no enumeration, hashed single-use 30-minute token, sessions revoked, confirmation email
+- [x] Nightly sales report in Cairo time, idempotent per day, midnight boundary tested
+- [x] Graceful shutdown: an active job finishes before the process exits
+- [x] Bull Board at `/admin/queues`, admin only
+- [x] `docs/10-jobs.md` written
+- [ ] Flutter contract shared (forgot / reset password, in `docs/10-jobs.md`)
 - [ ] PR merged into `master`
 
 ## Concepts you should be able to explain after this phase

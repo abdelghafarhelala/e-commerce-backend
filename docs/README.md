@@ -26,6 +26,7 @@
 | [07-cart.md](./07-cart.md) | Storefront (public catalog), cart, guest token, merge, notices, Flutter contract |
 | [08-orders.md](./08-orders.md) | Addresses, checkout (transaction, idempotency, error codes), order state machine, cancel, admin orders, Flutter contract |
 | [09-payments.md](./09-payments.md) | Card payments: provider port/adapters, payment attempts, webhooks, event processing, deadline + late payments, reconciliation, outbox, refunds, Flutter contract |
+| [10-jobs.md](./10-jobs.md) | Background jobs: queues, worker process, outbox relay, retries and dead letters, schedules, emails (Mailpit), low-stock alerts, password reset, daily report, queue dashboard, Flutter contract |
 
 ## Learning roadmap
 
