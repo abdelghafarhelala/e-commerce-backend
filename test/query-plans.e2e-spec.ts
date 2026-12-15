@@ -204,6 +204,60 @@ describe('Query plans (e2e)', () => {
     expect(main.docsRead).toBeLessThanOrEqual(PAGE * 2);
   });
 
+  it('the admin list filtered by category uses an index, does not sort in memory, and reads about 20 products', async () => {
+    const token = await t.loginAsAdmin();
+    const queries = await captureQueries(connection(), () =>
+      t
+        .http()
+        .get(`/products?limit=${PAGE}&category=${categoryIds[1].toString()}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200),
+    );
+    const main = onlyFind(queries, 'products');
+
+    expect(main.plan).not.toContain('COLLSCAN');
+    expect(main.sortInMemory).toBe(false);
+    expect(main.returned).toBe(PAGE);
+    expect(main.docsRead).toBeLessThanOrEqual(PAGE * 2);
+  });
+
+  /**
+   * Step 9: every index costs time on every save. These are the indexes the
+   * schemas declare, each one used by a query above (or unique, to keep data
+   * correct). Adding one should be a decision, not an accident: update this
+   * list together with the query it serves.
+   */
+  it('products and variants declare exactly the indexes we use', () => {
+    const declared = (name: string) =>
+      t
+        .getModel<Record<string, unknown>>(name)
+        .schema.indexes()
+        .map(([keys]) => JSON.stringify(keys))
+        .sort();
+
+    expect(declared('Product')).toEqual(
+      [
+        { slug: 1 }, // product page; unique
+        { status: 1, category: 1, createdAt: -1, _id: -1 }, // category page
+        { status: 1, createdAt: -1, _id: -1 }, // list, price, published count
+        { createdAt: -1, _id: -1 }, // admin list
+        { category: 1, createdAt: -1, _id: -1 }, // admin list by category
+        { searchText: 'text' }, // search
+        { status: 1, searchText: 1 }, // suggestions
+      ]
+        .map((k) => JSON.stringify(k))
+        .sort(),
+    );
+    expect(declared('ProductVariant')).toEqual(
+      [
+        { product: 1 }, // a product's variants ($in, $lookup)
+        { sku: 1 }, // unique
+      ]
+        .map((k) => JSON.stringify(k))
+        .sort(),
+    );
+  });
+
   it('the product page finds its product with one index lookup (guard: passes today, must keep passing)', async () => {
     const queries = await captureQueries(connection(), () =>
       t.http().get(`/store/products/${aSlug}`).expect(200),
