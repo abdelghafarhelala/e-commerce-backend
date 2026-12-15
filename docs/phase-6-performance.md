@@ -1,0 +1,507 @@
+# Phase 6: Making the app fast
+
+> Part of the [Backend Learning Roadmap](./ROADMAP.md). Needs [Phase 5](./phase-5-background-jobs.md) merged.
+
+This guide is written for someone **learning** backend. Every new word is explained the first time it appears, and there is a **word list** right below. If a sentence still doesn't make sense, that's a bug in this guide: ask, and we fix the guide.
+
+---
+
+## Words you will meet (read this first)
+
+| Word | What it means, in plain words |
+|---|---|
+| **Performance** | How fast the app answers, and how many users it can handle at the same time. |
+| **Latency** | The time one request takes, from "the phone asks" to "the phone gets the answer". Measured in milliseconds (ms). 1,000 ms = 1 second. |
+| **Load test** | A program that sends many requests to our app at the same time, like 20 phones using it nonstop, and measures how fast the answers come back. |
+| **p50, p95, p99** | Ways to describe "how fast", explained in Step 0. p95 = "95 out of 100 requests were faster than this number". |
+| **Query** | A question we ask the database, like "give me 20 published products, newest first". |
+| **Collection** | A MongoDB "table": `products`, `orders`, `users`... |
+| **Document** | One item in a collection: one product, one order. |
+| **Index** | A sorted list that helps the database find things fast, like the index at the back of a book. Explained in Step 1. |
+| **Full scan (COLLSCAN)** | The database reads **every** document in the collection to answer the question. Slow when the collection is big. |
+| **Index scan (IXSCAN)** | The database uses an index to jump to the right documents. Fast. |
+| **`explain()`** | A MongoDB feature: instead of running a query, it tells you **how** it would run it (full scan or index, how many documents it read). Like asking a taxi driver "which route will you take?" |
+| **Pagination** | Giving a long list in small pieces ("pages"), 20 products at a time. |
+| **Cursor (in pagination)** | A bookmark: "continue after this product". Explained in Step 4. |
+| **Denormalize** | Saving a **copy** of some data in a second place so reading it is faster. Explained in Step 5. |
+| **Cache** | A fast memory where we keep answers we already computed, so we don't compute them again. Explained in Step 8. |
+| **Redis** | The fast in-memory database we already run (Phase 5 uses it for queues). We'll also use it as our cache. |
+| **Invalidate (a cache)** | Throw away a saved answer because the real data changed and the saved one is now wrong. |
+| **TTL (time to live)** | An expiry time. "Keep this for 10 minutes, then delete it." |
+| **N+1 problem** | Asking the database once for a list, then once more **for each item** in it. 20 items = 21 questions instead of 2. Explained in Step 7. |
+| **Seed** | A script that fills the database with fake data for development (`npm run seed`). |
+
+---
+
+## Why this phase exists
+
+Right now our database has about **1,000 products**. With so few, every request feels instant, even when the code does things the slow way. A real shop can have **100,000 products**. Then the slow ways become very visible.
+
+A simple example. Imagine finding a word in a book:
+- In a **10-page** booklet, you can read every page. It takes 10 seconds. Fine.
+- In a **10,000-page** encyclopedia, reading every page takes days. You need the **index** at the back.
+
+Our code sometimes "reads every page". With 1,000 products nobody notices. With 100,000 products, a request takes seconds instead of milliseconds.
+
+Here are the real slow spots I found in our code today:
+
+| Where | What our code does today | Why it becomes slow with 100,000 products |
+|---|---|---|
+| Filter by price (`?minPrice=...`) | For **every** product, it loads **all** its variants, then checks the prices | About 300,000 variants are read for one request |
+| Search (`?search=mug`) | Uses `$regex` with "ignore upper/lower case" | MongoDB can't use an index for this, so it reads all 100,000 products |
+| Far pages (`?page=5000`) | Uses `skip(...)`, which means "jump over the first 99,980 products" | The database can't really jump: it walks over all 99,980 first |
+| Every list | Counts all matching products to show "page 1 of 5,000" | Counting 100,000 items on every single request |
+| Category tree | Rebuilds the tree from the database on every request | The same answer computed again and again, thousands of times a minute |
+| Indexes | Some were added "just in case" | Indexes have a cost too (Step 9). Some may help no query at all |
+
+**The rule for this whole phase:** first **measure** how slow something is, then change **one** thing, then **measure again**. If you change something and don't measure, you don't know if it helped. It's a guess.
+
+---
+
+## The steps
+
+```
+Step 0   Fill the database with 100,000 products, and measure the speed (the "before" numbers)
+Step 1   Learn to read explain(): see HOW the database answers a question
+Step 2   Write tests that fail if a query stops using an index
+Step 3   Create the right indexes, in the right order
+Step 4   A faster way to load "the next page" (cursors)
+Step 5   Save price and stock on the product itself (copies), so filters are fast
+Step 6   A search that uses an index (and works for Arabic)
+Step 7   Count how many database questions each request asks
+Step 8   Keep popular answers in Redis (a cache)
+Step 9   Remove the indexes nobody uses
+Step 10  Measure again (the "after" numbers) and write down our speed goals
+```
+
+Same habit as every phase: **write the test first, watch it fail, then make it pass.** In this phase we also write down numbers: the speed before and after each change.
+
+---
+
+## Step 0: A big database, and measuring the speed
+
+### 0.1 Fill the database
+Our seed script can already create many products. We run it with 100,000:
+
+```bash
+SEED_PRODUCTS=100000 npm run seed
+```
+
+The fake data must look like a **real** shop, otherwise our measurements lie. For example:
+- Products spread over all categories, with a few popular brands that have many products (real shops are like that).
+- Different prices, some discounts, some products out of stock, some drafts (not published).
+- Products created over 2 years (so "newest first" has real work to do).
+
+### 0.2 Measure the speed with a load test
+We install **autocannon**, a small tool that acts like many phones calling our API at once:
+
+```bash
+npm i -D autocannon
+```
+
+We write a small script (`bench/storefront.mjs`) that calls the requests the shopper app really makes:
+
+1. The first page of products, newest first
+2. Products of one category
+3. Products between two prices, in stock only
+4. A search ("mug")
+5. A far page (`?page=2000`)
+6. One product's page
+7. The category tree
+
+Each request type runs for 30 seconds with 20 "phones" at the same time. We run it against the **built** app (`npm run build`, then `npm run start:prod`), not `start:dev`. The dev mode watches files and restarts, which makes the numbers jump around.
+
+### 0.3 What p50, p95 and p99 mean
+Imagine 100 requests, sorted from fastest to slowest:
+- **p50** = the time of request number 50, the middle one. Half were faster, half were slower.
+- **p95** = the time of request number 95. 95 out of 100 were faster than this.
+- **p99** = request number 99. Only 1 in 100 was slower.
+
+**Why not just the average?** Because one very slow request hides inside an average. Example: 99 requests take 10 ms, and 1 takes 5,000 ms. The average is about 60 ms, which looks fine. But one customer waited **5 seconds**. p99 shows that number; the average hides it. On a phone with a weak connection, those slow requests are the ones that make people close the app.
+
+We write the "before" numbers in a table. Every later step adds "after" numbers to compare.
+
+---
+
+## Step 1: How the database finds things (indexes and `explain()`)
+
+### 1.1 What an index is
+Think of a phone book. It's **sorted by name**. To find "Mohamed Ali", you don't read every page: you open near "M", then go to "Mohamed". That's fast because the list is sorted.
+
+A MongoDB index is the same idea: a **sorted list** of some field's values, and for each value, where the document is.
+
+- Without an index on `category`, the question "products in category X?" means reading **all** 100,000 products and checking each one. That's a **full scan** (MongoDB calls it `COLLSCAN`, short for "collection scan").
+- With an index on `category`, MongoDB jumps straight to the right part of the sorted list. That's an **index scan** (`IXSCAN`).
+
+### 1.2 Asking MongoDB "how would you do this?"
+`explain()` doesn't run the query for real. It tells you the **plan**. Like asking a taxi driver which route they'll take before you get in.
+
+You can try it in `mongosh` (MongoDB's command line):
+
+```js
+db.products.find({ status: 'published' })
+  .sort({ createdAt: -1 })
+  .limit(20)
+  .explain('executionStats')
+```
+
+The answer is long. Look for these few things:
+
+| What to look at | Good sign | Bad sign |
+|---|---|---|
+| The plan's stages | `IXSCAN` (used an index) | `COLLSCAN` (read everything) |
+| A `SORT` stage | Missing: the index was already in the right order | Present: MongoDB had to sort the results itself, in memory, which is slow and has a size limit |
+| `totalDocsExamined` (documents read) | Close to the number returned (about 20) | Much bigger, like 100,000 to return 20 |
+| `executionTimeMillis` | Small | Big, and grows as data grows |
+
+### 1.3 The slow query log
+MongoDB can write down every query slower than a number you choose:
+
+```js
+db.setProfilingLevel(1, { slowms: 50 })     // remember queries slower than 50 ms
+db.system.profile.find().sort({ ts: -1 }).limit(5)   // show the last 5 slow ones
+```
+
+### Your task in this step
+For each of the 7 requests from Step 0, fill a table: did it use an index or a full scan, how many documents it read, how long it took. You will find the slow spots from the table at the top.
+
+---
+
+## Step 2: Tests that catch a missing index
+
+An index can disappear by accident. For example, someone deletes a line in a schema file, or changes a query so it no longer matches the index. The app still **works**, it just becomes slow, and nobody notices until customers complain.
+
+So we write tests that look at the plan:
+
+```ts
+it('the category page uses an index and does not sort in memory', async () => {
+  const plan = await planOf(products, { status: 'published', category }, { createdAt: -1 });
+  expect(plan.stages).not.toContain('COLLSCAN');   // no full scan
+  expect(plan.stages).not.toContain('SORT');       // no sorting in memory
+});
+```
+
+`planOf` is a small helper we'll write: it runs `explain()` and returns the list of stages.
+
+One detail: when a collection has very few documents, MongoDB sometimes decides a full scan is fine (reading 5 documents is fast anyway). So these tests insert a few hundred products first, to give MongoDB a reason to use the index.
+
+---
+
+## Step 3: Creating the right indexes
+
+### 3.1 An index can have several fields
+An index can sort by more than one field. A phone book is sorted by **city**, then **last name**, then **first name**. That's a "compound index" (an index made of several fields).
+
+**The order matters.** This phone book is great for "people named Ali in Cairo". It's useless for "everyone named Ali in any city": Alis are spread over every city section.
+
+### 3.2 The rule for the order: E, S, R
+There's a well-known rule for choosing the order. It's called **ESR**:
+
+1. **E = Equality** fields first. "Equals" conditions: `status = 'published'`, `category = X`.
+2. **S = Sort** field next. The field we sort by: `createdAt` (newest first).
+3. **R = Range** fields last. "Between / bigger than / smaller than": `price >= 100`.
+
+**Why this order?** After MongoDB finds "published + category X" in the sorted index, those entries are **already sorted by date**. MongoDB just reads the first 20 and stops. Done.
+
+If we put the price range before the date, the entries come grouped by price instead of by date. Then MongoDB must collect them all and sort them itself (the slow `SORT` stage from Step 1).
+
+### 3.3 The indexes for our main page
+Our product list asks: "published, maybe in category X, newest first". Following ESR:
+
+```ts
+ProductSchema.index({ status: 1, category: 1, createdAt: -1, _id: -1 });
+ProductSchema.index({ status: 1, createdAt: -1, _id: -1 });   // when there's no category filter
+```
+
+- `1` means "sorted small to big", `-1` means "big to small" (newest first for dates).
+- `_id` at the end breaks ties: two products created in the same millisecond still have a fixed order. Step 4 needs that.
+
+### 3.4 Check the indexes we already have
+Some indexes were added in earlier phases. For each one, we either find a query that uses it (proven with `explain`), or we plan to remove it (Step 9). Some questions to answer:
+
+- `products {category, brand, status}`: every storefront query filters on `status`, but `status` is **last** here. Is this index used at all?
+- `products {name}`: our search uses "ignore upper/lower case" `$regex`, which can't use this index. Does anything else use it?
+- `product_variants {product, price, stock, isActive}`: we find a product's variants by `product` alone. Does any query need the other three fields? (The roadmap asks us to **prove** it either way.)
+
+---
+
+## Step 4: A faster "next page" (cursor pagination)
+
+### 4.1 The problem with `page` and `skip`
+Today, page 3 means: "skip the first 40 products, give me the next 20". That's `skip(40)`.
+
+The database can't magically jump to product 41. It **walks** over products 1 to 40 and throws them away. For page 3, that's nothing. For page 5,000, it walks over 99,980 products to give you 20.
+
+There's a second problem. Imagine you're on page 1 and a new product is added. Everything moves down by one. When you open page 2, the last product of page 1 shows up **again** at the top of page 2. You've seen it twice.
+
+### 4.2 The fix: a bookmark
+Instead of "skip 40", we say: **"give me the 20 products that come after this one"**.
+
+It works like a bookmark in a book:
+1. The first request returns 20 products, plus a **cursor**: a bookmark pointing at the 20th product.
+2. The app sends that cursor with the next request: "continue after the bookmark".
+3. The database uses the index to jump **directly** to the bookmark and reads the next 20. No walking. Page 5,000 is as fast as page 2.
+
+What the bookmark contains: the 20th product's `createdAt` and `_id`. We pack it into a single string like `eyJjIjoiMjAyNi0x...` (the encoding is called base64). The app never needs to read what's inside. It just sends it back. That way we can change what's inside later without breaking the app.
+
+If someone sends a broken or edited cursor, we answer `400 INVALID_CURSOR` (a clear error), never a server crash.
+
+### 4.3 No "page 3 of 5,000" any more
+To show "page 3 of 5,000", the server must **count** all matching products on every request, which is expensive. A shopping app with endless scrolling doesn't need that number. It only needs to know "is there more?". So the answer becomes:
+
+```json
+{ "data": [ ...20 products... ], "nextCursor": "eyJjIjoi...", "hasMore": true }
+```
+
+### 4.4 Don't break old versions of the app
+People don't update their apps right away. An old version of our Flutter app may stay on phones for months, and it still sends `?page=2`. So:
+- the storefront **keeps** accepting `page`, and **adds** `after=<cursor>`;
+- the admin dashboard keeps normal pages (it needs "page 3 of 12", and its lists are small).
+
+### Tests for this step
+- Walk through all pages with cursors: every product appears **exactly once**, in the right order, even when several products have the same `createdAt`.
+- Adding a product while walking doesn't make any product appear twice.
+- A garbage cursor gives `400 INVALID_CURSOR`.
+
+---
+
+## Step 5: Saving price and stock on the product (copies)
+
+### 5.1 Why the price filter is slow
+Prices and stock live on **variants** (red/small, blue/large...), in another collection. To answer "products between 100 and 500 EGP, in stock", our code joins each product with all its variants, then checks them. With 300,000 variants, that's a lot of reading for each request.
+
+### 5.2 The fix: keep a summary on the product
+We add a few fields to each product, a **summary** of its variants:
+
+```ts
+minPrice: number;     // the cheapest active variant's price (after discount)
+maxPrice: number;     // the most expensive one
+inStock: boolean;     // true if at least one active variant has stock
+hasDiscount: boolean; // true if the product or a variant has a discount
+```
+
+Now "products between 100 and 500, in stock" is a question about **products only**, and it can use an index. No joining with variants.
+
+This idea, saving a copy of data in a second place to make reading faster, is called **denormalizing**. It's very common with MongoDB.
+
+### 5.3 The hard part: copies must stay correct
+A copy can become **wrong** (people say "stale" or "out of sync"). For example, a variant's price changes but the product's `minPrice` doesn't. Then the filter shows wrong results.
+
+So we list **every** place in the code that changes prices, stock or variants:
+- creating, editing, deactivating or deleting a variant;
+- changing a product's discount;
+- stock changes: checkout, cancel, the payment deadline job, late payments, admin stock adjustments, refunds.
+
+And we follow these rules:
+1. **One function** recomputes the summary: `ProductSummaryService.refresh(productId, session)`. Every place calls this same function. We never copy the logic around.
+2. It runs **in the same transaction** as the change (a transaction = "all of it happens, or none of it", from Phase 1). Then the product and its summary can't disagree.
+3. Checkout happens all the time, so we keep it cheap: `inStock` only changes when stock goes **from 1 to 0** (or from 0 up again). We update it only then. It's the same trick as the low-stock alert in Phase 5.
+4. A **migration** (a one-time script) fills the new fields for all existing products.
+5. A **nightly check job** (using Phase 5's queues) recomputes the summaries and logs any difference it finds. If it ever finds one, it means we forgot a place in our list.
+
+**The trade-off:** writing becomes a bit slower and more complicated, so that reading becomes much faster. For a shop, that's usually worth it: people **look at** products far more often than prices change. But it's a choice with a cost, not free speed.
+
+### Tests for this step
+- One test per write path in the list: after it, the summary is correct.
+- The nightly check finds a wrong summary that we break on purpose in the test.
+- The new price filter returns the **same** products as the old one on the same data.
+
+---
+
+## Step 6: Search that uses an index
+
+### 6.1 Why the current search is slow
+Today, `?search=mug` uses `$regex` (a pattern search) with "ignore upper/lower case". MongoDB can't use an index for that. It checks the pattern against every product's name: a full scan.
+
+### 6.2 Three ways to search
+| Way | What it's good at | What it can't do |
+|---|---|---|
+| **Text index** (a special MongoDB index for words) | Finds products containing the words, anywhere in the name or description, and ranks the best matches first | Only whole words: "mu" won't find "mug" |
+| **Prefix search** on a cleaned-up copy of the name | "Search as you type": "blue mu" finds "Blue Mug" | Only matches the **beginning** of the text |
+| **A search engine** (Elasticsearch, Meilisearch, Atlas Search) | Spelling mistakes ("mgu" finds "mug"), synonyms, filters with counts | It's another server to run and keep up to date |
+
+Our plan: a text index for the search results page, a prefix search for suggestions while typing, and knowing **when** we'd need a real search engine (when the business wants spelling-mistake tolerance or fine control over ranking).
+
+### 6.3 Arabic
+Egyptian customers will search in Arabic. Two problems:
+- MongoDB's text index understands English word forms ("mugs" ≈ "mug"), but **not Arabic** ones. So for Arabic we turn that feature off (`default_language: 'none'`).
+- The same Arabic word can be typed in different ways: أكواب / اكواب / إكواب, with or without تشكيل (the small vowel marks). A customer typing "اكواب" should still find "أكواب".
+
+The fix is **normalizing**: cleaning the text into one standard form before saving it **and** before searching. Remove the vowel marks, write all forms of alef (أ إ آ) as ا, ى as ي, ة as ه, and make English letters lowercase. We save the cleaned text in a separate field (`searchText`) and search on that field.
+
+### Tests for this step
+- "mug" finds "Blue Mug".
+- "اكواب" finds "أكواب", with or without vowel marks.
+- `explain` shows the search uses an index, not a full scan.
+
+---
+
+## Step 7: Counting the database questions (N+1)
+
+### 7.1 What N+1 means
+Imagine showing 20 products, each with its category name. A slow way:
+1. Ask the database for 20 products. (1 question)
+2. For each product, ask for its category. (20 more questions)
+
+That's **21 questions**: 1 for the list + 1 for **each** of the N items. Hence the name "N+1". Each question has a round trip to the database (sending it and waiting for the answer), so it adds up quickly.
+
+The fast way: ask for the 20 products, collect their 20 category ids, then ask **once**: "give me all categories with these ids" (MongoDB's `$in`). That's 2 questions, whether the list has 20 items or 200.
+
+### 7.2 Prove it, don't guess
+Most of our code already uses the fast way. But "I think it's fine" isn't proof. Mongoose (our MongoDB library) can tell us about every query it sends. We use that to count them in a test:
+
+```ts
+it('the product list asks the same number of questions for 10 or 50 products', async () => {
+  const for10 = await countQueries(() => http().get('/store/products?limit=10'));
+  const for50 = await countQueries(() => http().get('/store/products?limit=50'));
+  expect(for50).toBe(for10);   // with N+1, 50 products would mean many more questions
+});
+```
+
+We run this on the product list, product page, cart, checkout, "my orders" and the admin orders list.
+
+Two more free improvements while we look:
+- `.lean()` gives plain JavaScript objects instead of full Mongoose documents, which is faster when we only read.
+- A **projection** (choosing fields) like "don't load the long `description` for a list" means less data to read and send.
+
+---
+
+## Step 8: Keeping popular answers in Redis (a cache)
+
+### 8.1 The idea
+The category tree changes maybe once a week. But the app asks for it thousands of times a day, and every time we rebuild it from the database.
+
+A **cache** is like a note on your desk. Someone asks "what's the Wi-Fi password?". The first time, you go look it up. Then you write it on a note. Next time, you just read the note. Much faster.
+
+Our "note" lives in Redis, which keeps data in memory and answers in under a millisecond.
+
+### 8.2 How it works ("cache-aside")
+```
+When someone READS:
+   1. Look in Redis.
+   2. Found it?  → answer with it. (fast)
+   3. Not there? → build it from MongoDB, save it in Redis, then answer.
+
+When an admin CHANGES a category:
+   1. Save the change in MongoDB.
+   2. THEN delete the note from Redis.
+   3. The next reader won't find the note, so it rebuilds it with the new data.
+```
+
+### 8.3 The hard part: throwing away old notes at the right time
+If the Wi-Fi password changes and you forget to update your note, you'll give everyone the wrong password. Same here: after a change, the cached answer is **wrong** until we delete it. Deleting it at the right moment is called **invalidating** the cache, and it's famously the hard part.
+
+Rules:
+- **Delete the note, don't rewrite it.** If two admins change things at the same time and both rewrite the note, the older version can end up winning. Deleting is always safe: the next reader rebuilds it from the real data.
+- **Delete it after the change is saved**, not before. If we delete first, a reader can rebuild the note from the **old** data before our change is saved, and the wrong note comes back.
+- **List what each note depends on.** The tree depends on **every** category. A product page depends on the product, its variants, its stock and its category's name. Any of those changes means deleting that note.
+- **An expiry on every note** (TTL), for example 10 minutes. If we ever forget to delete one, it fixes itself after 10 minutes at most.
+
+### 8.4 Three more traps
+- **Everyone rebuilds at once.** When a popular note expires, 500 requests can arrive in the same second. All of them find nothing, and all 500 rebuild it from MongoDB at the same time. The fix: the first request takes a short "I'm rebuilding it" lock in Redis, and the others wait a moment for its result.
+- **Never share personal data.** Only cache what is the same for everyone (the category tree, a public product page). A cart is different for each user. Storing it under a shared name could show one person's cart to someone else.
+- **Redis down must not mean app down.** If Redis doesn't answer, we skip the cache and ask MongoDB directly (and write an error in the log). The app becomes a bit slower, not broken.
+
+### Tests for this step
+- The second request for the tree asks MongoDB **zero** questions (using Step 7's counter).
+- After renaming a category, the next tree request shows the new name.
+- With Redis stopped, the request still works.
+- 50 requests at once on an empty cache → MongoDB is asked only once.
+
+---
+
+## Step 9: Indexes have a cost
+
+An index makes **reading** faster, but every time a document is added or changed, MongoDB must also update every index on that collection. Like a book: adding a page means updating the index at the back too. So:
+- more indexes = slower saving (checkout, admin edits, imports);
+- indexes use memory, and they work best when they fit in RAM.
+
+So we only keep the indexes that are actually used. How do we know?
+
+```js
+db.products.aggregate([{ $indexStats: {} }])
+```
+
+This shows, for each index, **how many times it was used** since MongoDB started. After running our load test, an index used **0** times is a candidate for removal.
+
+Be careful with **unique** indexes (like "no two users with the same email"). They exist to keep data **correct**, not to be fast. Never remove those just because they look unused.
+
+Safe way to remove an index:
+1. **Hide** it first: `db.products.hideIndex('name_1')`. MongoDB ignores it, but it still exists. If something becomes slow, unhide it in one second.
+2. If everything is fine, remove it from the schema file in the code. (If we only drop it in the database, Mongoose would create it again on the next start.)
+
+---
+
+## Step 10: Measure again, and set speed goals
+
+We run the same load test as in Step 0, on the same data and the same computer. Now the table has "before" and "after" columns, and we can **see** what each change gave us.
+
+Then we write down **speed goals** (a "performance budget"), for example:
+
+| Request | p95 goal |
+|---|---|
+| Product list (any filter, any page) | under 100 ms |
+| One product's page | under 50 ms |
+| Category tree | under 20 ms (from the cache) |
+| Checkout | under 300 ms |
+
+With a goal, "is it fast enough?" becomes a yes/no question. Later (Phase 11), the load test can run automatically and warn us when a change makes the app slower than the goal.
+
+---
+
+## What changes for the Flutter app
+
+- The product list accepts `after=<cursor>`, and still accepts `page` for old app versions. The answer adds two fields:
+  ```json
+  { "data": [...], "nextCursor": "eyJjIjoi...", "hasMore": true }
+  ```
+  For endless scrolling: the first request has no `after`. Then send the `nextCursor` you got, again and again, until `hasMore` is `false`. Treat the cursor as a black box: never build or change it.
+- If the answer is `400 INVALID_CURSOR`, start again from the first page.
+- Search finds whole words, and ignores Arabic letter variants and vowel marks.
+- Answers may include `ETag` and `Cache-Control` headers. They let the phone ask "has this changed?" and get a tiny "no, not changed" answer (`304`) instead of downloading everything again. That saves mobile data.
+
+---
+
+## When something goes wrong
+
+| What you see | Why it happens | What to do |
+|---|---|---|
+| `explain` shows `COLLSCAN` | No index fits the question | Add one, using the ESR order |
+| `explain` shows a `SORT` stage, or the error "Sort exceeded memory limit" | The index isn't in the order we sort by | ESR order: equality fields, then the sort field, then ranges |
+| An index exists but isn't used | The query uses an "ignore case" `$regex`, or the field order doesn't fit | Use a cleaned-up field or a text index; fix the order |
+| A product appears on page 1 and again on page 2 | `skip` pages shift when data changes, or the sort has no tie-breaker | Cursor pagination with `_id` as a tie-breaker |
+| The price filter shows a wrong product | A summary copy (`minPrice`...) is out of date | Update it in the same transaction; the nightly check finds forgotten places |
+| Old data still shown after a change | The cache note wasn't deleted, or was deleted too early | Delete it after the change is saved; TTL as a safety net |
+| MongoDB suddenly gets very busy every 10 minutes | Many cache notes expire at the same moment, and everyone rebuilds | A small random part in each expiry; one rebuild at a time |
+| Saving got slower | Too many indexes | Check `$indexStats`, hide, then remove unused ones |
+| Load test numbers change a lot between runs | Dev mode, other apps running, too short a test | Use the built app, run 30+ seconds, do one warm-up run first |
+
+---
+
+## Done checklist
+
+- [ ] 100,000-product seed; "before" numbers (p50/p95/p99) written down for the 7 requests
+- [ ] A table of `explain` results (before/after) for the 7 requests
+- [ ] Tests that fail on a full scan or an in-memory sort, for the main product queries
+- [ ] Indexes follow ESR; every old index is either proven useful or removed
+- [ ] Cursor pagination (`after`, `nextCursor`, `hasMore`); `page` still works; bad cursor → 400
+- [ ] `minPrice` / `maxPrice` / `inStock` / `hasDiscount` on products, updated in the same transaction everywhere; migration; nightly check job
+- [ ] Search uses an index; Arabic variants tested
+- [ ] Query-count tests: no request asks more questions when the list is longer
+- [ ] Redis cache for the category tree and product pages: deleted after changes, TTL, one rebuild at a time, still works without Redis
+- [ ] `$indexStats` checked; unused indexes hidden, then removed; cost of saving measured
+- [ ] "After" load test and speed goals written down
+- [ ] `docs/11-performance.md` written; Flutter changes shared
+- [ ] PR merged into `master`
+
+## After this phase, you should be able to explain (in your own words)
+
+- Why we measure p95 and not only the average
+- What an index is, and how to read `explain()` (full scan vs index scan, documents read)
+- Why the order of fields in an index matters (the ESR rule)
+- Why far pages get slower with `skip`, and how a cursor (bookmark) fixes it
+- What denormalizing means, what it costs, and how to keep the copies correct
+- Why "ignore case" `$regex` can't use an index, and the three ways to search
+- What N+1 is, and how to prove it's not happening
+- How a cache works, when to delete its notes, and its three traps
+- Why every index makes saving a little slower
