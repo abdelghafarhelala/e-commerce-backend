@@ -73,6 +73,18 @@ export const templates = {
       `${p.name} (SKU ${p.sku}) is down to ${p.stock}, at or below its alert level of ${p.threshold}.`,
       'Restock it from the admin dashboard before it sells out.',
     ]),
+  'password-reset': (p: { name: string; resetUrl: string }) =>
+    email('Reset your password', [
+      `Hi ${p.name},`,
+      `Someone (hopefully you) asked to reset your password. Open this link within 30 minutes: ${p.resetUrl}`,
+      "If it wasn't you, ignore this email: your password stays the same.",
+    ]),
+  'password-changed': (p: { name: string }) =>
+    email('Your password was changed', [
+      `Hi ${p.name},`,
+      'Your password was just changed and every device was logged out.',
+      "If this wasn't you, reset your password now and contact us.",
+    ]),
 } as const;
 
 export type EmailTemplate = keyof typeof templates;

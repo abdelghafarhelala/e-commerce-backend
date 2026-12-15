@@ -21,3 +21,6 @@ export const APP_ROLE = Symbol('APP_ROLE');
  * idempotency keys do (order.paid:ORD-2026-000001).
  */
 export const toJobId = (key: string) => key.replace(/:/g, '_');
+
+/** A plain Redis client (rate limits). Queues have their own connections. */
+export const REDIS_CLIENT = Symbol('REDIS_CLIENT');

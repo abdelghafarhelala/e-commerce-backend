@@ -1,7 +1,9 @@
 import { BullModule } from '@nestjs/bullmq';
-import { Global, Module } from '@nestjs/common';
+import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
+import Redis from 'ioredis';
+import { RateLimiterService } from '../common/rate-limiter.service';
 import { ConfigService } from '@nestjs/config';
-import { ALL_QUEUES, APP_ROLE, type AppRole } from './queues';
+import { ALL_QUEUES, APP_ROLE, REDIS_CLIENT, type AppRole } from './queues';
 
 /**
  * Redis connection + every queue, available everywhere (@Global): any module
@@ -40,7 +42,20 @@ import { ALL_QUEUES, APP_ROLE, type AppRole } from './queues';
       useFactory: (config: ConfigService) =>
         config.getOrThrow<AppRole>('APP_ROLE'),
     },
+    {
+      provide: REDIS_CLIENT,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) =>
+        new Redis(config.getOrThrow<string>('REDIS_URL')),
+    },
+    RateLimiterService,
   ],
-  exports: [BullModule, APP_ROLE],
+  exports: [BullModule, APP_ROLE, REDIS_CLIENT, RateLimiterService],
 })
-export class QueuesModule {}
+export class QueuesModule implements OnApplicationShutdown {
+  constructor(@Inject(REDIS_CLIENT) private readonly redis: Redis) {}
+
+  async onApplicationShutdown() {
+    await this.redis.quit();
+  }
+}

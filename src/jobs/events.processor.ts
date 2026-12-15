@@ -1,10 +1,17 @@
 import { Processor } from '@nestjs/bullmq';
+import { Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Job, UnrecoverableError } from 'bullmq';
 import { Model } from 'mongoose';
+import {
+  EMAIL_SENDER,
+  PermanentEmailError,
+  type EmailSender,
+} from '../emails/email-sender';
 import { EmailsService } from '../emails/emails.service';
-import type { EmailTemplate } from '../emails/templates';
+import { renderEmail, type EmailTemplate } from '../emails/templates';
+import { PasswordResetService } from '../auth/password-reset.service';
 import { PaymentMethod } from '../orders/order-state';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { Role } from '../users/enums/role.enum';
@@ -34,6 +41,8 @@ export class EventsProcessor extends JobProcessor {
     'order.late_payment_refunded': (p) =>
       this.orderEmail(p, 'late-payment-refunded'),
     'stock.low': (p, job) => this.lowStock(p, job),
+    'auth.password_reset_requested': (p) => this.passwordReset(p),
+    'auth.password_changed': (p, job) => this.passwordChanged(p, job),
   };
 
   constructor(
@@ -41,6 +50,8 @@ export class EventsProcessor extends JobProcessor {
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     private readonly emails: EmailsService,
     private readonly config: ConfigService,
+    private readonly passwordResets: PasswordResetService,
+    @Inject(EMAIL_SENDER) private readonly sender: EmailSender,
   ) {
     super();
   }
@@ -118,5 +129,45 @@ export class EventsProcessor extends JobProcessor {
       .lean()
       .exec();
     return admins.map((a) => a.email);
+  }
+
+  /**
+   * Sent HERE, not through the emails queue: the email job would carry the
+   * token, and queue jobs are kept in Redis for days. If sending fails, the
+   * retry creates a new link (which cancels the old one).
+   */
+  private async passwordReset(payload: Payload) {
+    const link = await this.passwordResets.issue(String(payload.email));
+    if (!link) {
+      return; // unknown email: nothing to send (the API answered the same)
+    }
+    const message = renderEmail('password-reset', {
+      name: link.name,
+      resetUrl: link.resetUrl,
+    });
+    try {
+      await this.sender.send({ to: link.to, ...message });
+    } catch (error) {
+      if (error instanceof PermanentEmailError) {
+        throw new UnrecoverableError(error.message);
+      }
+      throw error;
+    }
+  }
+
+  private async passwordChanged(payload: Payload, job: Job<Payload>) {
+    const user = await this.userModel
+      .findById(String(payload.userId))
+      .lean()
+      .exec();
+    if (!user) {
+      return;
+    }
+    await this.emails.enqueue({
+      key: `password-changed:${job.id}`,
+      to: user.email,
+      template: 'password-changed',
+      params: { name: user.name },
+    });
   }
 }
