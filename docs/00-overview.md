@@ -45,6 +45,7 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 - **Schemas:** reference fields must use `MongooseSchema.Types.ObjectId` (`import { Schema as MongooseSchema } from 'mongoose'`). `Types.ObjectId` silently becomes `Mixed` with `@nestjs/mongoose` v12. Money fields use the `integerMinorUnits` validator ([`src/common/validators/money.ts`](../src/common/validators/money.ts)).
 - **Raw body:** the app is created with `{ rawBody: true }` in `main.ts` **and** in `test/utils/test-app.ts` (webhook signatures are checked over the exact bytes).
 - **Migrations:** [`src/database/migrations/`](../src/database/migrations), run via npm scripts (e.g. `npm run migrate:string-refs`).
+- **Performance:** `SEED_PRODUCTS=100000 npm run seed` for a big catalog (dev database only), then `npm run bench` (load test on the **built** app) and `npm run bench:explain` (query plans). Plan, query-count and index-list tests guard the main queries. See [11-performance.md](./11-performance.md).
 
 - [`docker-compose.yml`](../docker-compose.yml): `mongo` (8.0, single-member replica set `rs0`, port **27018**), `redis` (7, port 6379), and `mailpit` (fake SMTP on 1025, inbox at http://localhost:8025).
 - Swagger UI at `/docs` (set up in `main.ts`; the `@nestjs/swagger` CLI plugin in `nest-cli.json` reads DTOs + class-validator decorators automatically). Controllers carry `@ApiTags`, and guarded ones carry `@ApiBearerAuth`.
@@ -57,6 +58,7 @@ AppModule
 ├── ConfigModule (global)
 ├── MongooseModule.forRootAsync
 ├── QueuesModule (global: Redis, queues emails/events/maintenance, rate limiter)
+├── CacheModule  (global: cache-aside in Redis, own fail-fast connection; see 11-performance.md)
 ├── EmailsModule      (EmailSender port, templates, email queue + log)
 ├── JobsModule        (events + maintenance processors, schedules, admin jobs)
 ├── ReportsModule     (daily sales report)

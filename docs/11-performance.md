@@ -1,0 +1,91 @@
+# Performance: indexes, paging, search, cache (Phase 6)
+
+How the catalog stays fast with 100,000 products, and how we check that it does. Guide, with every measurement: [phase-6-performance.md](./phase-6-performance.md).
+
+## Where the code is
+
+| Path | What |
+|------|------|
+| [`src/products/schemas/product.schema.ts`](../src/products/schemas/product.schema.ts) | The product indexes, each with the query it serves (ESR order) |
+| [`src/common/pagination/cursor.ts`](../src/common/pagination/cursor.ts) | Cursor pagination: `encodeCursor` / `decodeCursor` (400 `INVALID_CURSOR`), `cursorFilter`, `NEWEST_FIRST`, `toCursorPage` (the "limit + 1" trick) |
+| [`src/products/product-summary.ts`](../src/products/product-summary.ts) | `computeProductSummary()`: `minPrice`, `maxPrice`, `inStock`, `hasDiscount` from a product's variants |
+| [`src/products/product-summary.service.ts`](../src/products/product-summary.service.ts) | `refresh()` (in the same transaction as the change), `afterStockChange()`, nightly `checkAll()`. Also deletes the cached product page |
+| [`src/common/text/search-text.ts`](../src/common/text/search-text.ts) | `normalizeSearchText()`: lowercase, Arabic vowel marks and tatweel removed, أ إ آ ٱ → ا, ى → ي, ة → ه |
+| [`src/cache/cache.service.ts`](../src/cache/cache.service.ts) | Redis cache-aside: `getOrBuild()` (TTL ±10%, one rebuild at a time), `invalidate()` (after the commit), `invalidatePrefix()`. Redis errors → ask MongoDB |
+| [`src/cache/cache.module.ts`](../src/cache/cache.module.ts) | The cache's own fail-fast Redis connection (`CACHE_REDIS`) |
+| [`src/database/migrations/`](../src/database/migrations) | `migrate:product-summary`, `migrate:product-search-text`, `migrate:drop-unused-indexes` |
+| [`bench/`](../bench) | `npm run bench` (autocannon load test, p50/p95/p99), `npm run bench:explain` (the plan of every database question), `index-write-cost.mongosh.js`, and every result in `bench/results/` |
+
+## Indexes
+
+Products (each one used; the list is pinned by `test/query-plans.e2e-spec.ts`):
+
+| Index | Serves |
+|---|---|
+| `{status, category, createdAt: -1, _id: -1}` | Category page, newest first |
+| `{status, createdAt: -1, _id: -1}` | Product list, price filter, cursor pages, published count |
+| `{createdAt: -1, _id: -1}` | Admin list (every status) |
+| `{category, createdAt: -1, _id: -1}` | Admin list filtered by category |
+| `{searchText: 'text'}`, `default_language: 'none'` | Search (whole words, all of them) |
+| `{status, searchText}` | Suggestions (anchored prefix) |
+| `{slug}` unique | Product page; unique slugs |
+
+Variants: `{product}` and `{sku}` (unique). Removed in Step 9 (unused): products `{status}`, `{category}`, `{brand}`, `{name}`, `{category, brand, status}`; variants `{product, price, stock, isActive}`.
+
+**Before adding an index:** write the query's plan test first (`test/query-plans.e2e-spec.ts`), add the index in ESR order (equality fields, then the sort field, then ranges), and add it to the pinned list with the query it serves.
+
+## Paging
+
+- Storefront list: `?after=<cursor>` → `{ data, nextCursor, hasMore }`. A cursor holds the last item's `createdAt` and `_id`. The next page starts right after it, so page 2,000 reads 22 index entries, like page 1.
+- `?page=N` still works for old app versions (the old `skip`, with a total count). `page` + `after` together → 400 `INVALID_PAGINATION`.
+- Admin lists keep `page` and the total.
+
+## Price, stock and discount on the product
+
+`minPrice` / `maxPrice` (the "from" price **after** discount, active variants only), `inStock` and `hasDiscount` are copies. They're updated in the **same transaction** as every change to a product, a variant or the stock (crossing zero). A job at 03:30 (`check-product-summaries`) recomputes them all and logs any it had to fix. A logged fix means a write path forgot to call `refresh()`.
+
+## Search
+
+- `?search=` → text index on `searchText` (the cleaned name). Whole words, all of them must match. No stemming: `mugs` doesn't find `mug`.
+- `GET /store/products/suggest?q=` → up to 10 `{ id, name, slug, coverImage, minPrice }` whose cleaned name **starts with** `q`.
+- Arabic: ignores vowel marks, tatweel, alef forms, ى/ي and ة/ه, on both sides.
+- Cost: grows with the number of matches, not with the size of the shop. A word nobody has costs nothing.
+
+## Cache (Redis)
+
+| Key | TTL | Deleted when |
+|---|---|---|
+| `{QUEUE_PREFIX}:cache:categories:tree` | 10 min ±10% | Any category create, update or delete |
+| `{QUEUE_PREFIX}:cache:product:<slug>` | 10 min ±10% | `ProductSummaryService.refresh()` (every product, variant and stock-crossing-zero change), the old slug on a slug change, every product page on any category change, the nightly fix |
+
+Rules: only answers that are the same for everyone (never a cart or an order); save in MongoDB first, then delete the note, after the commit; never cache a 404. If Redis is down, every request asks MongoDB, with at most one warning in the log every 10 s.
+
+## Speed goals (p95, 20 connections, 100,000 products)
+
+| Request | Goal | Measured (Step 10) |
+|---|---|---|
+| Product list (first page, category, price, cursor) | < 100 ms | 42–48 ms |
+| Search results | < 250 ms | 159 ms |
+| Suggestions; searches with few matches | < 20 ms | 5–6 ms |
+| Product page | < 50 ms | 1.7 ms (cache) |
+| Category tree | < 20 ms | 2 ms |
+| Checkout | < 300 ms | not measured under load yet (Phase 11) |
+
+To measure: `npm run build`, `APP_ROLE=api npm run start:prod`, then `npm run bench` (`BENCH_ONLY=list,search`, `BENCH_DURATION`, `BENCH_CONNECTIONS`, `BENCH_OUT`) and `npm run bench:explain`. Compare A and B back to back: runs minutes apart on a laptop differ by several ms.
+
+## Tests that guard it
+
+| Test | Fails when |
+|---|---|
+| `test/query-plans.e2e-spec.ts` | A main query does a full scan, sorts in memory, reads far more than one page, or the index list changes |
+| `test/query-count.e2e-spec.ts` | A request asks more database questions for a longer list (N+1) |
+| `test/product-summary.e2e-spec.ts` | A write path leaves `minPrice` / `inStock`... out of date |
+| `test/storefront-cursor.e2e-spec.ts`, `test/storefront-search.e2e-spec.ts` | Paging or search contracts break |
+| `test/cache.e2e-spec.ts` | A cached answer stays stale after a change, the stampede lock fails, or the app fails without Redis |
+
+## Flutter contract
+
+- **Endless scrolling:** first request without `after`. Then send the `nextCursor` you got, until `hasMore` is `false`. A cursor is a black box: never build or change it. On `400 INVALID_CURSOR`, start again from the first page.
+- **Search** finds whole words (all of them), and ignores Arabic letter variants and vowel marks. For "as you type", call `/store/products/suggest?q=` (wait about 250 ms after the last key press).
+- **List items** carry `minPrice`, `maxPrice`, `inStock` and `hasDiscount`: show "from {minPrice}" without loading variants.
+- **Not done:** `ETag` / `Cache-Control` headers (the phone asking "has this changed?" and getting `304`). Planned for later.
