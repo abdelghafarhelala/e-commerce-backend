@@ -38,18 +38,16 @@ export class Product {
     type: MongooseSchema.Types.ObjectId,
     ref: Category.name,
     required: true,
-    index: true,
   })
   category!: Types.ObjectId;
 
-  @Prop({ trim: true, index: true })
+  @Prop({ trim: true })
   brand?: string;
 
   @Prop({
     type: String,
     enum: ProductStatus,
     default: ProductStatus.Draft,
-    index: true,
   })
   status!: ProductStatus;
 
@@ -112,6 +110,8 @@ ProductSchema.index({ status: 1, createdAt: -1, _id: -1 });
  * all products (a COLLSCAN + SORT of 100,000 documents).
  */
 ProductSchema.index({ createdAt: -1, _id: -1 });
+/** Admin list filtered by category (any status), newest first. */
+ProductSchema.index({ category: 1, createdAt: -1, _id: -1 });
 
 /**
  * Search (Phase 6, Step 6). A text index splits searchText into words and
@@ -130,5 +130,10 @@ ProductSchema.index(
  */
 ProductSchema.index({ status: 1, searchText: 1 });
 
-ProductSchema.index({ category: 1, brand: 1, status: 1 });
-ProductSchema.index({ name: 1 });
+/*
+ * Removed in Phase 6, Step 9 (unused in the load test, no query needs them;
+ * every index slows every save): {status}, {category}, {brand}, {name},
+ * {category, brand, status}. Each one's job is done by an index above that
+ * starts with the same field. Migration: migrate:drop-unused-indexes.
+ * The full list is pinned by test/query-plans.e2e-spec.ts.
+ */
