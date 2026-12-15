@@ -83,6 +83,16 @@ function scenarios({ leafId, slug, farCursor }) {
       path: '/store/products?limit=20&search=mug',
     },
     {
+      name: 'searchnone',
+      title: 'Search a word nobody has ("xylophone")',
+      path: '/store/products?limit=20&search=xylophone',
+    },
+    {
+      name: 'suggest',
+      title: 'Suggest "ergo" (search as you type)',
+      path: '/store/products/suggest?q=ergo',
+    },
+    {
       name: 'farpage',
       title: 'Far page (page=2000)',
       path: '/store/products?limit=20&page=2000',

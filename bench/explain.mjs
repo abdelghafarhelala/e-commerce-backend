@@ -54,21 +54,51 @@ async function discover() {
 
 function scenarios({ leafId, slug, farCursor }) {
   return [
-    { name: 'list', title: 'First page, newest first', path: '/store/products?limit=20' },
-    { name: 'category', title: 'One category', path: `/store/products?limit=20&category=${leafId}` },
+    {
+      name: 'list',
+      title: 'First page, newest first',
+      path: '/store/products?limit=20',
+    },
+    {
+      name: 'category',
+      title: 'One category',
+      path: `/store/products?limit=20&category=${leafId}`,
+    },
     {
       name: 'price',
       title: 'Price 100-500 EGP, in stock',
       path: '/store/products?limit=20&minPrice=10000&maxPrice=50000&inStock=true',
     },
-    { name: 'search', title: 'Search "mug"', path: '/store/products?limit=20&search=mug' },
-    { name: 'farpage', title: 'Far page (page=2000)', path: '/store/products?limit=20&page=2000' },
+    {
+      name: 'search',
+      title: 'Search "mug"',
+      path: '/store/products?limit=20&search=mug',
+    },
+    {
+      name: 'searchnone',
+      title: 'Search a word nobody has ("xylophone")',
+      path: '/store/products?limit=20&search=xylophone',
+    },
+    {
+      name: 'suggest',
+      title: 'Suggest "ergo" (search as you type)',
+      path: '/store/products/suggest?q=ergo',
+    },
+    {
+      name: 'farpage',
+      title: 'Far page (page=2000)',
+      path: '/store/products?limit=20&page=2000',
+    },
     {
       name: 'farcursor',
       title: 'Far page with a cursor (same spot)',
       path: `/store/products?limit=20&after=${farCursor}`,
     },
-    { name: 'product', title: 'One product page', path: `/store/products/${slug}` },
+    {
+      name: 'product',
+      title: 'One product page',
+      path: `/store/products/${slug}`,
+    },
     { name: 'tree', title: 'Category tree', path: '/store/categories/tree' },
   ];
 }
@@ -94,7 +124,10 @@ async function main() {
       // Fresh, empty log for each request (the log can only be dropped
       // while the profiler is off).
       await db.command({ profile: 0 });
-      await db.collection('system.profile').drop().catch(() => {});
+      await db
+        .collection('system.profile')
+        .drop()
+        .catch(() => {});
       await db.command({ profile: 2 });
 
       const started = performance.now();
@@ -126,8 +159,12 @@ async function main() {
   }
 
   for (const row of rows) {
-    console.log(`\n### ${row.title}  (${row.totalMs} ms for the whole request, ${row.queries.length} database questions)`);
-    console.log('| Question | Plan | Sort in memory | Keys read | Docs read | Returned | DB ms |');
+    console.log(
+      `\n### ${row.title}  (${row.totalMs} ms for the whole request, ${row.queries.length} database questions)`,
+    );
+    console.log(
+      '| Question | Plan | Sort in memory | Keys read | Docs read | Returned | DB ms |',
+    );
     console.log('|---|---|---|---|---|---|---|');
     for (const q of row.queries) {
       console.log(
