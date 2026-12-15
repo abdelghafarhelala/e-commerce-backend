@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { MongooseModule } from '@nestjs/mongoose';
-import { ScheduleModule } from '@nestjs/schedule';
 import { AddressesModule } from './addresses/addresses.module';
 import { AttributesModule } from './attributes/attributes.module';
 import { AuthModule } from './auth/auth.module';
@@ -33,8 +32,6 @@ import { UsersModule } from './users/users.module';
         uri: configService.getOrThrow<string>('MONGO_URI'),
       }),
     }),
-    // Cron jobs (payment deadline, reconciliation). Phase 5 -> queues.
-    ScheduleModule.forRoot(),
     // Redis queues (Phase 5). Every process can add jobs; see JobProcessor.
     QueuesModule,
     EmailsModule,

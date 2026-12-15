@@ -57,5 +57,6 @@ import { Order, OrderSchema } from './schemas/order.schema';
     PaymentJobsService,
     OrderRefundsService,
   ],
+  exports: [PaymentJobsService],
 })
 export class OrdersModule {}
