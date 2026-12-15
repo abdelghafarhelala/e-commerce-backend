@@ -487,7 +487,7 @@ With a goal, "is it fast enough?" becomes a yes/no question. Later (Phase 11), t
 - [x] Cursor pagination (`after`, `nextCursor`, `hasMore`); `page` still works; bad cursor → 400
 - [x] `minPrice` / `maxPrice` / `inStock` / `hasDiscount` on products, updated in the same transaction everywhere; migration; nightly check job
 - [x] Search uses an index; Arabic variants tested
-- [ ] Query-count tests: no request asks more questions when the list is longer
+- [x] Query-count tests: no request asks more questions when the list is longer
 - [ ] Redis cache for the category tree and product pages: deleted after changes, TTL, one rebuild at a time, still works without Redis
 - [ ] `$indexStats` checked; unused indexes hidden, then removed; cost of saving measured
 - [ ] "After" load test and speed goals written down
@@ -770,3 +770,24 @@ The plain version is "`createdAt < c`, OR (`createdAt = c` AND `_id < id`)". Wri
 3. **Why we still keep it:** the cost now grows with **the number of matches**, which is predictable, and no longer with **the size of the shop**. The worst case went from "read all 80,000 products" to "read the products that contain the word". If a word matched half the shop, it would still be slow, and **that's** the point where a real search engine (Meilisearch, Elasticsearch, Atlas Search) earns its place. A search engine also ranks results by relevance and accepts spelling mistakes.
 4. **Suggestions are the cheapest request in the shop** (6 ms at p95): 10 index entries, already in order.
 5. **What we gave up:** partial words in search (`mu` doesn't find `mug`; that's what suggest is for), English plurals (`mugs` doesn't find `mug`, because there's no stemming), and the admin's old "part of the slug" search. The admin search now works like the storefront search.
+
+### Step 7: counting the database questions (N+1)
+
+**What we built:** `countQueries()` in `test/utils/query-plans.ts`. It reuses the profiler from Step 2, now counting **writes** too (inserts, updates, `findAndModify`), split by collection. The guide suggested Mongoose's debug output. We already had the profiler, and it sees what really reaches the database, including writes that Mongoose sends inside transactions.
+
+**The test** (`test/query-count.e2e-spec.ts`): ask once with a short list and once with a long one, and expect the **same** count.
+
+| Request | Short vs long | Questions (both) |
+|---|---|---|
+| Product list | 5 vs 30 products | 3 reads: products, categories (`$in`), variants (`$in`) |
+| Product page | 2 vs 20 variants | 3 reads: product, category, variants |
+| Cart | 1 vs 10 items | 3 reads: cart, variants (`$in`), products (`$in`) |
+| My orders | 1 vs 5 orders | 2 reads: the page + the count |
+| Admin orders | page of 2 vs 10 | 2 reads: the page + the count |
+| Checkout | 1 vs 5 lines | **7 reads** for both. Writes: **6 vs 10** |
+
+**Checkout's writes grow on purpose.** Each line is one atomic "check the stock and take it" update (`findOneAndUpdate` with `stock >= quantity`, from Phase 1). That's what stops two people from buying the last item. Putting all lines in one update would lose that per-line check. Everything else in checkout is one write no matter how many lines: the order, the stock movements (one `insertMany`), the outbox row, the counter, emptying the cart. So the test checks that writes grow by **exactly one per line**, and that the extra writes are on `product_variants`.
+
+**The surprise: every test passed on the first run.** Our code already loads lists with `$in`, so there was no N+1 to fix. But a test that has never been red might be a test that can't fail. So we **broke the code on purpose** for a moment: `attachVariants` loaded variants with one query **per product**. The product-list test went red: **7** questions for 5 products, **32** for 30. Then we undid the change. Now we know the test catches N+1, and that the code doesn't have it. **Lesson: when a new test passes right away, make it fail once on purpose before you trust it.**
+
+**Not done: `.lean()` and projections.** The guide lists them as free improvements. The product list still builds full Mongoose documents and sends every field, including the long `description`. With the list now at about 42 ms p95, and both changes touching the response the app reads (the `id` field and which fields are present), we left them out of this phase. They are a good small follow-up, measured with the bench like everything else.
