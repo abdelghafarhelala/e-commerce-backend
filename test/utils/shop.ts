@@ -15,7 +15,12 @@ export function shopHelpers(t: TestContext) {
     admin: () => bearer(adminToken),
 
     async product(
-      opts: { price?: number; stock?: number; name?: string } = {},
+      opts: {
+        price?: number;
+        stock?: number;
+        name?: string;
+        brand?: string;
+      } = {},
     ) {
       const res = await t
         .http()
@@ -27,6 +32,7 @@ export function shopHelpers(t: TestContext) {
           status: 'published',
           price: opts.price ?? 10000,
           stock: opts.stock ?? 50,
+          brand: opts.brand,
         })
         .expect(201);
       return {

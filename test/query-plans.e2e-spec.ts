@@ -57,6 +57,7 @@ describe('Query plans (e2e)', () => {
         slug: `product-${i}`,
         category: categoryIds[i % categoryIds.length],
         brand: `Brand ${i % 7}`,
+        brandKey: `brand ${i % 7}`,
         status:
           i % 10 === 0
             ? ProductStatus.Draft
@@ -221,6 +222,46 @@ describe('Query plans (e2e)', () => {
     expect(main.docsRead).toBeLessThanOrEqual(PAGE * 2);
   });
 
+  it('the brand filter uses an index, does not sort in memory, and reads about 20 products', async () => {
+    const queries = await captureQueries(connection(), () =>
+      t.http().get(`/store/products?limit=${PAGE}&brand=brand%203`).expect(200),
+    );
+    const main = onlyFind(queries, 'products');
+
+    expect(main.plan).not.toContain('COLLSCAN');
+    expect(main.sortInMemory).toBe(false);
+    expect(main.returned).toBe(PAGE + 1);
+    expect(main.docsRead).toBeLessThanOrEqual((PAGE + 1) * 2);
+  });
+
+  it('a brand nobody has reads nothing (it used to read every product)', async () => {
+    const queries = await captureQueries(connection(), () =>
+      t.http().get(`/store/products?limit=${PAGE}&brand=nobody`).expect(200),
+    );
+    const main = onlyFind(queries, 'products');
+
+    expect(main.docsRead).toBe(0);
+    expect(main.keysRead).toBeLessThanOrEqual(1);
+  });
+
+  it('the admin brand filter (all statuses) does not sort in memory either', async () => {
+    const token = await t.loginAsAdmin();
+    const queries = await captureQueries(connection(), () =>
+      t
+        .http()
+        .get(`/products?limit=${PAGE}&brand=brand%203`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200),
+    );
+    const main = onlyFind(queries, 'products');
+
+    expect(main.plan).not.toContain('COLLSCAN');
+    expect(main.sortInMemory).toBe(false);
+    expect(main.returned).toBe(PAGE);
+    // One sorted run per status (published, draft, archived), merged.
+    expect(main.docsRead).toBeLessThanOrEqual(PAGE * 3);
+  });
+
   /**
    * Step 9: every index costs time on every save. These are the indexes the
    * schemas declare, each one used by a query above (or unique, to keep data
@@ -244,6 +285,7 @@ describe('Query plans (e2e)', () => {
         { category: 1, createdAt: -1, _id: -1 }, // admin list by category
         { searchText: 'text' }, // search
         { status: 1, searchText: 1 }, // suggestions
+        { status: 1, brandKey: 1, createdAt: -1, _id: -1 }, // brand filter
       ]
         .map((k) => JSON.stringify(k))
         .sort(),
