@@ -101,6 +101,25 @@ describe('Query plans (e2e)', () => {
     expect(main.docsRead).toBeLessThanOrEqual(PAGE * 2);
   });
 
+  it('the admin product list (all statuses, newest first) uses an index, does not sort in memory, and reads about 20 products', async () => {
+    // No status filter: the admin sees drafts and archived products too, so
+    // the storefront indexes (which start with status) can't help here.
+    const token = await t.loginAsAdmin();
+    const queries = await captureQueries(connection(), () =>
+      t
+        .http()
+        .get(`/products?limit=${PAGE}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200),
+    );
+    const main = onlyFind(queries, 'products');
+
+    expect(main.plan).not.toContain('COLLSCAN');
+    expect(main.sortInMemory).toBe(false);
+    expect(main.returned).toBe(PAGE);
+    expect(main.docsRead).toBeLessThanOrEqual(PAGE * 2);
+  });
+
   it('the product page finds its product with one index lookup (guard: passes today, must keep passing)', async () => {
     const queries = await captureQueries(connection(), () =>
       t.http().get(`/store/products/${aSlug}`).expect(200),
