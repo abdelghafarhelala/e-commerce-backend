@@ -6,16 +6,32 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { isValidObjectId, Model } from 'mongoose';
+import { CacheService } from '../cache/cache.service';
 import { CreateCategoryDto } from './dto/create-category.dto';
 import { UpdateCategoryDto } from './dto/update-category.dto';
 import { Category, CategoryDocument } from './schemas/category.schema';
+
+/** Cache keys (Phase 6, Step 8). */
+export const TREE_CACHE_KEY = 'categories:tree';
+const TREE_TTL_SECONDS = 600;
 
 @Injectable()
 export class CategoriesService {
   constructor(
     @InjectModel(Category.name)
     private readonly categoryModel: Model<CategoryDocument>,
+    private readonly cache: CacheService,
   ) {}
+
+  /**
+   * After any category change: the tree is wrong, and so is every cached
+   * product page (it shows its category's name). Category changes are rare
+   * admin actions, so deleting all product pages is fine.
+   */
+  private async afterChange(): Promise<void> {
+    await this.cache.invalidate([TREE_CACHE_KEY]);
+    await this.cache.invalidatePrefix('product:');
+  }
 
   async create(createCategoryDto: CreateCategoryDto): Promise<Category> {
     const parent = createCategoryDto.parent ?? null;
@@ -33,7 +49,10 @@ export class CategoriesService {
         slug,
         parent,
       });
-      return await category.save();
+      const saved = await category.save();
+      // A new category only changes the tree (no product uses it yet).
+      await this.cache.invalidate([TREE_CACHE_KEY]);
+      return saved;
     } catch (error) {
       this.throwIfDuplicateSlug(error);
       throw error;
@@ -76,7 +95,14 @@ export class CategoriesService {
     };
   }
 
-  async findTree(): Promise<Record<string, unknown>[]> {
+  /** The same for everyone and rarely changed: kept in Redis for 10 min. */
+  findTree(): Promise<Record<string, unknown>[]> {
+    return this.cache.getOrBuild(TREE_CACHE_KEY, TREE_TTL_SECONDS, () =>
+      this.buildTree(),
+    );
+  }
+
+  private async buildTree(): Promise<Record<string, unknown>[]> {
     const categories = await this.categoryModel.find().sort({ name: 1 }).exec();
     const childrenByParent = new Map<string, CategoryDocument[]>();
     const roots: CategoryDocument[] = [];
@@ -140,6 +166,7 @@ export class CategoriesService {
       if (!category) {
         throw new NotFoundException(`Category ${id} not found`);
       }
+      await this.afterChange(); // saved first, THEN delete the notes
       return category;
     } catch (error) {
       if (error instanceof NotFoundException) {
@@ -168,6 +195,7 @@ export class CategoriesService {
     if (!category) {
       throw new NotFoundException(`Category ${id} not found`);
     }
+    await this.afterChange();
     return category;
   }
 

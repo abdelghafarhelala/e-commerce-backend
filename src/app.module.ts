@@ -13,6 +13,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
 import { JobsModule } from './jobs/jobs.module';
 import { QueuesModule } from './jobs/queues.module';
+import { CacheModule } from './cache/cache.module';
 import { OrdersModule } from './orders/orders.module';
 import { PaymentsModule } from './payments/payments.module';
 import { ProductsModule } from './products/products.module';
@@ -34,6 +35,7 @@ import { UsersModule } from './users/users.module';
     }),
     // Redis queues (Phase 5). Every process can add jobs; see JobProcessor.
     QueuesModule,
+    CacheModule,
     EmailsModule,
     JobsModule,
     UsersModule,

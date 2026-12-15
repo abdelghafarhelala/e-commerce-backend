@@ -24,6 +24,7 @@ import {
   NEWEST_FIRST,
   toCursorPage,
 } from '../common/pagination/cursor';
+import { CacheService } from '../cache/cache.service';
 import { ApiException } from '../common/errors/api-exception';
 import { normalizeSearchText, searchWords } from '../common/text/search-text';
 import { AdjustInventoryDto } from './dto/adjust-inventory.dto';
@@ -51,6 +52,11 @@ import {
   effectiveDiscountFor,
 } from './pricing';
 
+/** The cache key of a storefront product page (Phase 6, Step 8). */
+export function productPageCacheKey(slug: string): string {
+  return `product:${slug}`;
+}
+
 /** Storefront list query: the admin filters minus status, plus a cursor. */
 export type StorefrontListQuery = Omit<ProductQueryDto, 'status'> & {
   after?: string;
@@ -70,6 +76,7 @@ export class ProductsService {
     @InjectModel(Category.name)
     private readonly categoryModel: Model<CategoryDocument>,
     private readonly summaries: ProductSummaryService,
+    private readonly cache: CacheService,
   ) {}
 
   async create(
@@ -345,9 +352,22 @@ export class ProductsService {
 
   /** Storefront detail by slug; drafts and archived products are a 404. */
   async findPublishedBySlug(slug: string): Promise<Record<string, unknown>> {
+    const clean = slug.trim().toLowerCase();
+    // The same for everyone: kept in Redis for 10 min (Phase 6, Step 8).
+    // ProductSummaryService deletes it after every change to the product,
+    // its variants or their stock; CategoriesService after category changes.
+    // A 404 is not cached (the loader throws).
+    return this.cache.getOrBuild(productPageCacheKey(clean), 600, () =>
+      this.loadPublishedBySlug(clean),
+    );
+  }
+
+  private async loadPublishedBySlug(
+    slug: string,
+  ): Promise<Record<string, unknown>> {
     const product = await this.productModel
       .findOne({
-        slug: slug.trim().toLowerCase(),
+        slug,
         status: ProductStatus.Published,
       })
       .populate('category')
@@ -415,7 +435,15 @@ export class ProductsService {
         if (!updated) {
           throw new NotFoundException(`Product ${id} not found`);
         }
+        // refresh() deletes the cached page under the NEW slug; a slug
+        // change also leaves a page under the OLD one.
         await this.summaries.refresh(updated._id, session);
+        if (product.slug !== updated.slug) {
+          await this.cache.invalidate(
+            [productPageCacheKey(product.slug)],
+            session,
+          );
+        }
       });
       const updated = await this.productModel
         .findById(id)
