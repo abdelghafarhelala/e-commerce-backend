@@ -79,6 +79,23 @@ function scenarios({ leafId, slug, farCursor }) {
       title: 'Search a word nobody has ("xylophone")',
       path: '/store/products?limit=20&search=xylophone',
     },
+    // Brands from the seed (faker.seed(42)): the biggest and the smallest,
+    // written in lowercase on purpose (the filter ignores case).
+    {
+      name: 'brand',
+      title: 'Brand filter, a big brand (11,630 products)',
+      path: `/store/products?limit=20&brand=${encodeURIComponent('harvey - willms-nader')}`,
+    },
+    {
+      name: 'brandrare',
+      title: 'Brand filter, a small brand (1,078 products)',
+      path: `/store/products?limit=20&brand=${encodeURIComponent('wolf, emard and rippin')}`,
+    },
+    {
+      name: 'brandnone',
+      title: 'Brand filter, a brand nobody has',
+      path: '/store/products?limit=20&brand=nobody',
+    },
     {
       name: 'suggest',
       title: 'Suggest "ergo" (search as you type)',
