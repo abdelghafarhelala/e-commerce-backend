@@ -39,6 +39,11 @@ export class SchedulesService implements OnApplicationBootstrap {
         pattern: '0 2 * * *',
         tz: this.config.getOrThrow<string>('REPORT_TIMEZONE'),
       },
+      // 03:30 shop time, after the report: quiet hours for a full pass.
+      'check-product-summaries': {
+        pattern: '30 3 * * *',
+        tz: this.config.getOrThrow<string>('REPORT_TIMEZONE'),
+      },
     };
   }
 
