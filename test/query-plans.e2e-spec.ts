@@ -1,5 +1,6 @@
 import { getConnectionToken } from '@nestjs/mongoose';
 import { Connection, Model, Types } from 'mongoose';
+import { normalizeSearchText } from '../src/common/text/search-text';
 import { ProductStatus } from '../src/products/enums/product-status.enum';
 import { captureQueries, onlyFind } from './utils/query-plans';
 import { createTestApp, TestContext } from './utils/test-app';
@@ -48,8 +49,11 @@ describe('Query plans (e2e)', () => {
     const now = Date.now();
     const docs = Array.from({ length: PRODUCTS }, (_, i) => {
       const createdAt = new Date(now - i * 60_000);
+      // Every 25th product is a mug, for the search tests.
+      const name = i % 25 === 0 ? `Blue Mug ${i}` : `Product ${i}`;
       return {
-        name: `Product ${i}`,
+        name,
+        searchText: normalizeSearchText(name),
         slug: `product-${i}`,
         category: categoryIds[i % categoryIds.length],
         brand: `Brand ${i % 7}`,
@@ -155,6 +159,30 @@ describe('Query plans (e2e)', () => {
     expect(main.plan).not.toContain('COLLSCAN');
     expect(main.sortInMemory).toBe(false);
     expect(main.returned).toBe(PAGE + 1);
+  });
+
+  it('search uses the text index, not a scan of every product', async () => {
+    const queries = await captureQueries(connection(), () =>
+      t.http().get(`/store/products?limit=${PAGE}&search=mug`).expect(200),
+    );
+    const main = onlyFind(queries, 'products');
+    expect(main.plan).not.toContain('COLLSCAN');
+    // The text index's internal keys are called _fts / _ftsx.
+    expect(main.plan).toContain('_fts');
+    // 24 products are mugs. The text plan loads each match twice (once to
+    // check the words, once more for the status filter), so 48, not 600.
+    expect(main.docsRead).toBeLessThanOrEqual(24 * 2);
+  });
+
+  it('suggestions jump to the prefix in the { status, searchText } index, already in order', async () => {
+    const queries = await captureQueries(connection(), () =>
+      t.http().get('/store/products/suggest?q=product 1').expect(200),
+    );
+    const main = onlyFind(queries, 'products');
+    expect(main.plan).toContain('IXSCAN { status: 1, searchText: 1 }');
+    expect(main.sortInMemory).toBe(false);
+    expect(main.returned).toBe(10);
+    expect(main.docsRead).toBeLessThanOrEqual(10);
   });
 
   it('the admin product list (all statuses, newest first) uses an index, does not sort in memory, and reads about 20 products', async () => {
