@@ -1,0 +1,114 @@
+import { Connection } from 'mongoose';
+
+/**
+ * One database question, as MongoDB's profiler saw it (Phase 6, Step 2).
+ * Same fields as bench/explain.mjs, so tests and the bench speak one language.
+ */
+export interface ProfiledQuery {
+  /** "products", "categories", ... */
+  collection: string;
+  /** "find", "count" or "aggregate". */
+  kind: string;
+  /** MongoDB's one-line plan, e.g. "IXSCAN { status: 1, createdAt: -1 }". */
+  plan: string;
+  /** true = MongoDB had to sort the results itself (the slow SORT stage). */
+  sortInMemory: boolean;
+  /** Index entries read. */
+  keysRead: number;
+  /** Documents read. */
+  docsRead: number;
+  /** Documents returned. */
+  returned: number;
+}
+
+interface ProfileEntry {
+  ns: string;
+  op: string;
+  command?: Record<string, unknown>;
+  planSummary?: string;
+  hasSortStage?: boolean;
+  keysExamined?: number;
+  docsExamined?: number;
+  nreturned?: number;
+}
+
+/**
+ * Runs `fn` with MongoDB's profiler on, and returns every database question
+ * it caused, in order. Works because e2e tests run one at a time
+ * (--runInBand): nothing else talks to the test database meanwhile.
+ *
+ * Why the profiler and not explain()? explain() needs a COPY of the query,
+ * and a copy can drift from what the code really sends. The profiler records
+ * the real thing, so when someone changes a query, these tests see it.
+ */
+export async function captureQueries(
+  connection: Connection,
+  fn: () => Promise<unknown>,
+): Promise<ProfiledQuery[]> {
+  const db = connection.db;
+  if (!db || !db.databaseName.endsWith('_test')) {
+    throw new Error('captureQueries only runs on a *_test database');
+  }
+
+  // The log can only be emptied while the profiler is off.
+  await db.command({ profile: 0 });
+  await db
+    .collection('system.profile')
+    .drop()
+    .catch(() => undefined);
+  await db.command({ profile: 2 });
+  try {
+    await fn();
+  } finally {
+    await db.command({ profile: 0 });
+  }
+
+  const entries = await db
+    .collection<ProfileEntry>('system.profile')
+    .find({ op: { $in: ['query', 'command'] } })
+    .sort({ ts: 1 })
+    .toArray();
+
+  return entries
+    .map((entry) => {
+      const command = entry.command ?? {};
+      const kind = command.find
+        ? 'find'
+        : command.aggregate
+          ? 'aggregate'
+          : command.count
+            ? 'count'
+            : entry.op;
+      return {
+        collection: entry.ns.split('.').slice(1).join('.'),
+        kind,
+        plan: entry.planSummary ?? '',
+        sortInMemory: Boolean(entry.hasSortStage),
+        keysRead: entry.keysExamined ?? 0,
+        docsRead: entry.docsExamined ?? 0,
+        returned: entry.nreturned ?? 0,
+      };
+    })
+    .filter(
+      (q) =>
+        !q.collection.startsWith('system.') &&
+        ['find', 'aggregate', 'count'].includes(q.kind),
+    );
+}
+
+/** The one `find` on `collection` in a capture (fails loudly if not exactly one). */
+export function onlyFind(
+  queries: ProfiledQuery[],
+  collection: string,
+): ProfiledQuery {
+  const finds = queries.filter(
+    (q) => q.collection === collection && q.kind === 'find',
+  );
+  if (finds.length !== 1) {
+    throw new Error(
+      `Expected exactly 1 find on ${collection}, got ${finds.length}: ` +
+        JSON.stringify(queries, null, 2),
+    );
+  }
+  return finds[0];
+}

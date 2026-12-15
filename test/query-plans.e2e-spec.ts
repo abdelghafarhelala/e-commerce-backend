@@ -1,0 +1,113 @@
+import { getConnectionToken } from '@nestjs/mongoose';
+import { Connection, Model, Types } from 'mongoose';
+import { ProductStatus } from '../src/products/enums/product-status.enum';
+import { captureQueries, onlyFind } from './utils/query-plans';
+import { createTestApp, TestContext } from './utils/test-app';
+
+/**
+ * Phase 6, Step 2: tests that catch a missing index.
+ *
+ * An index can disappear by accident (a deleted schema line, a changed
+ * query). The app still WORKS, it just gets slow, and no normal test
+ * notices. These tests look at HOW MongoDB answered the real request:
+ *   - no full scan (COLLSCAN),
+ *   - no sorting in memory (the SORT stage),
+ *   - documents read close to documents returned.
+ *
+ * MongoDB may pick a full scan when a collection is tiny (reading 5
+ * documents is fast anyway), so we insert a few hundred products first.
+ */
+const PRODUCTS = 600;
+const PAGE = 20;
+
+describe('Query plans (e2e)', () => {
+  let t: TestContext;
+  let categoryIds: Types.ObjectId[];
+  let aSlug: string;
+
+  beforeAll(async () => {
+    t = await createTestApp();
+    await t.resetDb();
+
+    const products = t.getModel<Record<string, unknown>>('Product');
+    const categories = t.getModel<Record<string, unknown>>('Category');
+    // Make the test database's indexes match the schema exactly: create the
+    // missing ones and drop leftovers from older code. Otherwise a test could
+    // pass thanks to an index that the code no longer declares.
+    await (products as Model<unknown>).syncIndexes();
+
+    const created = await categories.insertMany(
+      ['Phones', 'Laptops', 'Shoes'].map((name) => ({
+        name,
+        slug: name.toLowerCase(),
+      })),
+    );
+    categoryIds = created.map((c) => c._id as Types.ObjectId);
+
+    // Spread over time and categories, mostly published: like the real shop.
+    const now = Date.now();
+    const docs = Array.from({ length: PRODUCTS }, (_, i) => {
+      const createdAt = new Date(now - i * 60_000);
+      return {
+        name: `Product ${i}`,
+        slug: `product-${i}`,
+        category: categoryIds[i % categoryIds.length],
+        brand: `Brand ${i % 7}`,
+        status:
+          i % 10 === 0
+            ? ProductStatus.Draft
+            : i % 10 === 1
+              ? ProductStatus.Archived
+              : ProductStatus.Published,
+        createdAt,
+        updatedAt: createdAt,
+      };
+    });
+    await products.insertMany(docs);
+    aSlug = 'product-5';
+  });
+  afterAll(() => t.close());
+
+  const connection = () => t.app.get<Connection>(getConnectionToken());
+
+  it('the product list (newest first) uses an index, does not sort in memory, and reads about 20 products', async () => {
+    const queries = await captureQueries(connection(), () =>
+      t.http().get(`/store/products?limit=${PAGE}`).expect(200),
+    );
+    const main = onlyFind(queries, 'products');
+
+    expect(main.plan).not.toContain('COLLSCAN');
+    expect(main.sortInMemory).toBe(false);
+    expect(main.returned).toBe(PAGE);
+    // Some slack (2x) for drafts the index can't skip in other shapes,
+    // but nowhere near "all published products" (480 here).
+    expect(main.docsRead).toBeLessThanOrEqual(PAGE * 2);
+  });
+
+  it('the category page (newest first) uses an index, does not sort in memory, and reads about 20 products', async () => {
+    const queries = await captureQueries(connection(), () =>
+      t
+        .http()
+        .get(
+          `/store/products?limit=${PAGE}&category=${categoryIds[1].toString()}`,
+        )
+        .expect(200),
+    );
+    const main = onlyFind(queries, 'products');
+
+    expect(main.plan).not.toContain('COLLSCAN');
+    expect(main.sortInMemory).toBe(false);
+    expect(main.returned).toBe(PAGE);
+    expect(main.docsRead).toBeLessThanOrEqual(PAGE * 2);
+  });
+
+  it('the product page finds its product with one index lookup (guard: passes today, must keep passing)', async () => {
+    const queries = await captureQueries(connection(), () =>
+      t.http().get(`/store/products/${aSlug}`).expect(200),
+    );
+    const main = onlyFind(queries, 'products');
+
+    expect(main.plan).toContain('IXSCAN');
+    expect(main.docsRead).toBe(1);
+  });
+});
