@@ -1,0 +1,128 @@
+{
+  "at": "2026-12-15T13:21:10.331Z",
+  "base": "http://127.0.0.1:3001",
+  "durationSeconds": 30,
+  "connections": 20,
+  "rows": [
+    {
+      "name": "list",
+      "title": "First page, newest first",
+      "path": "/store/products?limit=20",
+      "requests": 17470,
+      "reqPerSec": 582.3,
+      "p50": 33.3,
+      "p95": 42.6,
+      "p99": 54.8,
+      "max": 120,
+      "errors": 0
+    },
+    {
+      "name": "category",
+      "title": "One category",
+      "path": "/store/products?limit=20&category=6b211effa78935415b03def2",
+      "requests": 17550,
+      "reqPerSec": 585,
+      "p50": 33.3,
+      "p95": 42.1,
+      "p99": 51.3,
+      "max": 114.1,
+      "errors": 0
+    },
+    {
+      "name": "price",
+      "title": "Price 100-500 EGP, in stock",
+      "path": "/store/products?limit=20&minPrice=10000&maxPrice=50000&inStock=true",
+      "requests": 15857,
+      "reqPerSec": 528.6,
+      "p50": 36.8,
+      "p95": 48.4,
+      "p99": 57.3,
+      "max": 100,
+      "errors": 0
+    },
+    {
+      "name": "search",
+      "title": "Search \"mug\"",
+      "path": "/store/products?limit=20&search=mug",
+      "requests": 4891,
+      "reqPerSec": 163,
+      "p50": 120.4,
+      "p95": 159.4,
+      "p99": 201.6,
+      "max": 336.6,
+      "errors": 0
+    },
+    {
+      "name": "searchnone",
+      "title": "Search a word nobody has (\"xylophone\")",
+      "path": "/store/products?limit=20&search=xylophone",
+      "requests": 192127,
+      "reqPerSec": 6404.2,
+      "p50": 3.1,
+      "p95": 4.7,
+      "p99": 6.3,
+      "max": 19.4,
+      "errors": 0
+    },
+    {
+      "name": "suggest",
+      "title": "Suggest \"ergo\" (search as you type)",
+      "path": "/store/products/suggest?q=ergo",
+      "requests": 155473,
+      "reqPerSec": 5182.4,
+      "p50": 3.7,
+      "p95": 6.1,
+      "p99": 8.5,
+      "max": 54.1,
+      "errors": 0
+    },
+    {
+      "name": "farpage",
+      "title": "Far page (page=2000)",
+      "path": "/store/products?limit=20&page=2000",
+      "requests": 1961,
+      "reqPerSec": 65.4,
+      "p50": 304.2,
+      "p95": 392.8,
+      "p99": 460.3,
+      "max": 589.7,
+      "errors": 0
+    },
+    {
+      "name": "farcursor",
+      "title": "Far page with a cursor (same spot)",
+      "path": "/store/products?limit=20&after=eyJ2IjoxLCJjIjoiMjAyNS0xMi0xNVQwMTowMzowNi41NDlaIiwiaSI6IjZiMjExZWZmYTc4OTM1NDE1YjA2MWIyMCJ9",
+      "requests": 15436,
+      "reqPerSec": 514.5,
+      "p50": 38,
+      "p95": 47.3,
+      "p99": 58,
+      "max": 124.5,
+      "errors": 0
+    },
+    {
+      "name": "product",
+      "title": "One product page",
+      "path": "/store/products/oriental-bamboo-mouse-74632",
+      "requests": 486039,
+      "reqPerSec": 16201.3,
+      "p50": 1.2,
+      "p95": 1.7,
+      "p99": 2.2,
+      "max": 11.7,
+      "errors": 0
+    },
+    {
+      "name": "tree",
+      "title": "Category tree",
+      "path": "/store/categories/tree",
+      "requests": 366752,
+      "reqPerSec": 12225.1,
+      "p50": 1.6,
+      "p95": 2,
+      "p99": 2.5,
+      "max": 11.5,
+      "errors": 0
+    }
+  ]
+}

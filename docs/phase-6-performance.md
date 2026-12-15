@@ -458,7 +458,7 @@ With a goal, "is it fast enough?" becomes a yes/no question. Later (Phase 11), t
   For endless scrolling: the first request has no `after`. Then send the `nextCursor` you got, again and again, until `hasMore` is `false`. Treat the cursor as a black box: never build or change it.
 - If the answer is `400 INVALID_CURSOR`, start again from the first page.
 - Search finds whole words, and ignores Arabic letter variants and vowel marks.
-- Answers may include `ETag` and `Cache-Control` headers. They let the phone ask "has this changed?" and get a tiny "no, not changed" answer (`304`) instead of downloading everything again. That saves mobile data.
+- *(Not built in this phase; see `docs/11-performance.md`.)* Answers may include `ETag` and `Cache-Control` headers. They let the phone ask "has this changed?" and get a tiny "no, not changed" answer (`304`) instead of downloading everything again. That saves mobile data.
 
 ---
 
@@ -481,17 +481,17 @@ With a goal, "is it fast enough?" becomes a yes/no question. Later (Phase 11), t
 ## Done checklist
 
 - [x] 100,000-product seed; "before" numbers (p50/p95/p99) written down for the 7 requests
-- [ ] A table of `explain` results (before/after) for the 7 requests
+- [x] A table of `explain` results (before/after) for the 7 requests
 - [x] Tests that fail on a full scan or an in-memory sort, for the main product queries
-- [ ] Indexes follow ESR; every old index is either proven useful or removed
+- [x] Indexes follow ESR; every old index is either proven useful or removed
 - [x] Cursor pagination (`after`, `nextCursor`, `hasMore`); `page` still works; bad cursor → 400
 - [x] `minPrice` / `maxPrice` / `inStock` / `hasDiscount` on products, updated in the same transaction everywhere; migration; nightly check job
 - [x] Search uses an index; Arabic variants tested
 - [x] Query-count tests: no request asks more questions when the list is longer
 - [x] Redis cache for the category tree and product pages: deleted after changes, TTL, one rebuild at a time, still works without Redis
 - [x] `$indexStats` checked; unused indexes hidden, then removed; cost of saving measured
-- [ ] "After" load test and speed goals written down
-- [ ] `docs/11-performance.md` written; Flutter changes shared
+- [x] "After" load test and speed goals written down
+- [x] `docs/11-performance.md` written; Flutter changes shared
 - [ ] PR merged into `master`
 
 ## After this phase, you should be able to explain (in your own words)
@@ -868,3 +868,58 @@ Reading speed didn't change (the A/B above). Every save got cheaper, and the ind
 **Not done in this step:**
 - **The brand filter** is still an "ignore case" `$regex`, which can't use an index. A brand nobody has reads all 100,000 admin products (128 ms). The fix is the same idea as search: save a lowercase copy and match it exactly. Small follow-up.
 - **`{status, createdAt, _id, minPrice}`** instead of `{status, createdAt, _id}` (Step 5's idea for rare price ranges). It would make every price change update one more index entry, and the price filter is already at about 46 ms p95. We left it out.
+
+### Step 10: the final measurements and our speed goals
+
+Same computer, same 100,000 products, same load test as Step 0: the **built** app, 20 connections, 30 s per request after a 5 s warm-up. `bench/results/before.json` → `bench/results/after.json`.
+
+**The load test** (milliseconds; "–" = the request didn't exist in Step 0):
+
+| Request | p50 before → after | p95 before → after | p99 before → after | Requests/s before → after |
+|---|---|---|---|---|
+| First page, newest first | 630 → **33** | 731 → **43** | 985 → **55** | 31 → **582** |
+| One category | 46 → **33** | 62 → **42** | 70 → **51** | 429 → **585** |
+| Price 100–500 EGP, in stock | **all 120 timed out** (1 s alone) → **37** | timed out → **48** | timed out → **57** | 0 → **529** |
+| Search "mug" | 6,109 → **120** | 7,839 → **159** | 9,882 → **202** | 2.4 (14 errors) → **163** |
+| Search a word nobody has | – → 3 | – → **5** | – → 6 | – → 6,404 |
+| Suggest (search as you type) | – → 4 | – → **6** | – → 9 | – → 5,182 |
+| Far page, `?page=2000` (old apps) | 790 → 304 | 972 → 393 | 2,292 → 460 | 24 → 65 |
+| Far page with a cursor | – → 38 | – → **47** | – → 58 | – → 515 |
+| One product page | 7 → **1.2** | 10.5 → **1.7** | 12.7 → **2.2** | 2,603 → **16,201** |
+| Category tree | 7 → **1.6** | 10.2 → **2.0** | 12.2 → **2.5** | 2,639 → **12,225** |
+
+**The plans** (one request each, cache emptied first; `bench/results/explain-before.json` → `explain-after.json`). "Read" means documents read:
+
+| Request | Before | After |
+|---|---|---|
+| First page | `IXSCAN {status}` + **SORT in memory**: 79,742 read, plus a count of 79,742 | `IXSCAN {status, createdAt, _id}`, no sort: **21 read**, no count |
+| One category | `{category, brand, status}` + SORT: 3,377 read, plus a count | `{status, category, createdAt, _id}`: **21 read**, no count |
+| Price + stock | `$lookup` on every product's variants + SORT: **264,428 read** | `minPrice` on the product (Step 5): about 325 read |
+| Search "mug" | `$regex` on `name` and `slug`: **200,000 keys** + a count of 79,742 | text index: 3,874 keys, sorted in memory (the matches only) |
+| Search, no match | 79,742 read | **0** |
+| Far page, cursor | (didn't exist) | **22 keys, 22 read** |
+| Far page, `?page=2000` | 79,742 read + SORT | 40,000 keys (skip), 20 read, no sort |
+| Product page | 1 read (already fine) | from Redis: **0 questions** (on a miss: 1 read) |
+| Category tree | a full scan of 32 categories | from Redis: **0 questions** |
+
+**Our speed goals** (p95 at 20 connections, on this laptop, with 100,000 products):
+
+| Request | p95 goal | Today | Met? |
+|---|---|---|---|
+| Product list: first page, category, price, cursor pages | under **100 ms** | 42–48 ms | yes |
+| Search results | under **250 ms** | 159 ms ("mug": 4% of products) | yes |
+| Suggestions, and searches with few matches | under **20 ms** | 5–6 ms | yes |
+| One product page | under **50 ms** | 1.7 ms (cache); about 10 ms on a miss | yes |
+| Category tree | under **20 ms** | 2 ms | yes |
+| `?page=N` far pages | no goal: kept only for old app versions | 393 ms at page 2,000 | – |
+| Checkout | under **300 ms** | **not measured under load** | ? |
+
+**Why these numbers?** The list goal is generous on purpose (100 ms with 42 ms today): a goal should warn about a real slowdown, not about noise. Search gets its own, higher goal. Its cost grows with the number of matches (Step 6), and a word that matches half the shop would break it. That's the signal to move search to a search engine.
+
+**Checkout isn't measured.** A checkout load test needs thousands of shoppers, each with their own cart and stock, and it would fill the dev database with orders. We left it for Phase 11, which runs the load test automatically on its own database. Until then, the query-count test (Step 7) is the guard: checkout asks 7 reads, whatever the cart size.
+
+**What we learned in the whole phase:**
+1. **Measure first, then change one thing, then measure again.** Every step has a before and an after. Two of our guesses were wrong: the admin list had no problem until we looked (Step 3), and search with a common word got **slower** (Step 6).
+2. **Most of the speed came from indexes that match the question** (ESR), and from not asking unnecessary questions (no count; cursors instead of skip). The cache came **last**, on purpose.
+3. **Every speed-up has a price somewhere else:** copies that must be kept up to date (Step 5), cache notes that must be deleted (Step 8), indexes that slow every save (Step 9). We wrote each price down.
+4. **A test that has never failed proves nothing.** Three times we broke the code on purpose to watch a new test go red.
