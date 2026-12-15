@@ -1,0 +1,44 @@
+{
+  "at": "2026-12-15T13:33:21.472Z",
+  "base": "http://127.0.0.1:3001",
+  "durationSeconds": 30,
+  "connections": 20,
+  "rows": [
+    {
+      "name": "brand",
+      "title": "Brand filter, a big brand (11,630 products)",
+      "path": "/store/products?limit=20&brand=harvey%20-%20willms-nader",
+      "requests": 16372,
+      "reqPerSec": 545.7,
+      "p50": 35.3,
+      "p95": 46.6,
+      "p99": 60.7,
+      "max": 162.8,
+      "errors": 0
+    },
+    {
+      "name": "brandrare",
+      "title": "Brand filter, a small brand (1,078 products)",
+      "path": "/store/products?limit=20&brand=wolf%2C%20emard%20and%20rippin",
+      "requests": 14744,
+      "reqPerSec": 491.5,
+      "p50": 39.1,
+      "p95": 56.3,
+      "p99": 72.3,
+      "max": 125.1,
+      "errors": 0
+    },
+    {
+      "name": "brandnone",
+      "title": "Brand filter, a brand nobody has",
+      "path": "/store/products?limit=20&brand=nobody",
+      "requests": 440,
+      "reqPerSec": 14.7,
+      "p50": 1289.6,
+      "p95": 1498,
+      "p99": 2348.4,
+      "max": 2531.5,
+      "errors": 0
+    }
+  ]
+}

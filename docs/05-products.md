@@ -49,6 +49,7 @@ Money is always **integer cents** (e.g. `19999` = $199.99).
 | `discountType` | `amount` \| `percentage` \| null |
 | `discountValue` | cents if amount; 1–100 if percentage; null when none |
 | `searchText` | **read-only**: the name in one clean form for search (`normalizeSearchText`), set on create and rename |
+| `brandKey` | **read-only**: the brand in the same clean form (`brandKeyOf`), or null; set on create and when `brand` changes. The brand filter matches it |
 | `minPrice`, `maxPrice` | **read-only summary** (Phase 6): cheapest / most expensive **active** variant **after discount**; null when no active variant |
 | `inStock` | **read-only summary**: ≥1 active variant with `stock > 0` |
 | `hasDiscount` | **read-only summary**: product discount, or ≥1 active variant with its own discount |
@@ -153,7 +154,7 @@ All optional and combinable:
 | `page`, `limit` | pagination (defaults 1, 10) |
 | `search` | **whole words** in the name, **all** of them (text index on `searchText`, Phase 6). Ignores case, Arabic alef forms (أ إ آ → ا), ى/ي, ة/ه and vowel marks. No partial words (`mu` ≠ `mug`), no English plurals (`mugs` ≠ `mug`) |
 | `category` | ObjectId |
-| `brand` | case-insensitive exact brand |
+| `brand` | the **whole** brand, exact (on `brandKey`, Phase 6). Ignores case, spaces around it, Arabic alef forms and vowel marks. No partial brands (`acm` ≠ `ACME`) |
 | `status` | product status |
 | `minPrice` / `maxPrice` | cents; the product's **"from" price** (summary `minPrice`: cheapest active variant **after discount**) is in the range |
 | `hasDiscount=true` | summary `hasDiscount` |

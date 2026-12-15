@@ -13,7 +13,7 @@ How the catalog stays fast with 100,000 products, and how we check that it does.
 | [`src/common/text/search-text.ts`](../src/common/text/search-text.ts) | `normalizeSearchText()`: lowercase, Arabic vowel marks and tatweel removed, أ إ آ ٱ → ا, ى → ي, ة → ه |
 | [`src/cache/cache.service.ts`](../src/cache/cache.service.ts) | Redis cache-aside: `getOrBuild()` (TTL ±10%, one rebuild at a time), `invalidate()` (after the commit), `invalidatePrefix()`. Redis errors → ask MongoDB |
 | [`src/cache/cache.module.ts`](../src/cache/cache.module.ts) | The cache's own fail-fast Redis connection (`CACHE_REDIS`) |
-| [`src/database/migrations/`](../src/database/migrations) | `migrate:product-summary`, `migrate:product-search-text`, `migrate:drop-unused-indexes` |
+| [`src/database/migrations/`](../src/database/migrations) | `migrate:product-summary`, `migrate:product-search-text`, `migrate:drop-unused-indexes`, `migrate:product-brand-key` |
 | [`bench/`](../bench) | `npm run bench` (autocannon load test, p50/p95/p99), `npm run bench:explain` (the plan of every database question), `index-write-cost.mongosh.js`, and every result in `bench/results/` |
 
 ## Indexes
@@ -28,6 +28,7 @@ Products (each one used; the list is pinned by `test/query-plans.e2e-spec.ts`):
 | `{category, createdAt: -1, _id: -1}` | Admin list filtered by category |
 | `{searchText: 'text'}`, `default_language: 'none'` | Search (whole words, all of them) |
 | `{status, searchText}` | Suggestions (anchored prefix) |
+| `{status, brandKey, createdAt: -1, _id: -1}` | Brand filter (storefront; the admin list asks `status $in [all]` to use it too) |
 | `{slug}` unique | Product page; unique slugs |
 
 Variants: `{product}` and `{sku}` (unique). Removed in Step 9 (unused): products `{status}`, `{category}`, `{brand}`, `{name}`, `{category, brand, status}`; variants `{product, price, stock, isActive}`.
@@ -50,6 +51,7 @@ Variants: `{product}` and `{sku}` (unique). Removed in Step 9 (unused): products
 - `GET /store/products/suggest?q=` → up to 10 `{ id, name, slug, coverImage, minPrice }` whose cleaned name **starts with** `q`.
 - Arabic: ignores vowel marks, tatweel, alef forms, ى/ي and ة/ه, on both sides.
 - Cost: grows with the number of matches, not with the size of the shop. A word nobody has costs nothing.
+- `?brand=` matches `brandKey` (the brand cleaned the same way) **exactly**: whole brand, any case, Arabic variants ignored. A brand nobody has reads nothing.
 
 ## Cache (Redis)
 
@@ -86,6 +88,6 @@ To measure: `npm run build`, `APP_ROLE=api npm run start:prod`, then `npm run be
 ## Flutter contract
 
 - **Endless scrolling:** first request without `after`. Then send the `nextCursor` you got, until `hasMore` is `false`. A cursor is a black box: never build or change it. On `400 INVALID_CURSOR`, start again from the first page.
-- **Search** finds whole words (all of them), and ignores Arabic letter variants and vowel marks. For "as you type", call `/store/products/suggest?q=` (wait about 250 ms after the last key press).
+- **Search** finds whole words (all of them), and ignores Arabic letter variants and vowel marks. **`brand`** must be the whole brand, in any case. For "as you type", call `/store/products/suggest?q=` (wait about 250 ms after the last key press).
 - **List items** carry `minPrice`, `maxPrice`, `inStock` and `hasDiscount`: show "from {minPrice}" without loading variants.
 - **Not done:** `ETag` / `Cache-Control` headers (the phone asking "has this changed?" and getting `304`). Planned for later.

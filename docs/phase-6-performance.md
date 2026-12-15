@@ -866,7 +866,7 @@ The first load test after hiding looked 5–6 ms slower on two rows. Hidden inde
 Reading speed didn't change (the A/B above). Every save got cheaper, and the indexes take 21 MB less memory. Indexes work best when they all fit in RAM.
 
 **Not done in this step:**
-- **The brand filter** is still an "ignore case" `$regex`, which can't use an index. A brand nobody has reads all 100,000 admin products (128 ms). The fix is the same idea as search: save a lowercase copy and match it exactly. Small follow-up.
+- **The brand filter** is still an "ignore case" `$regex`, which can't use an index. *(Fixed right after the phase: see "Follow-up: the brand filter" below.)*
 - **`{status, createdAt, _id, minPrice}`** instead of `{status, createdAt, _id}` (Step 5's idea for rare price ranges). It would make every price change update one more index entry, and the price filter is already at about 46 ms p95. We left it out.
 
 ### Step 10: the final measurements and our speed goals
@@ -923,3 +923,28 @@ Same computer, same 100,000 products, same load test as Step 0: the **built** ap
 2. **Most of the speed came from indexes that match the question** (ESR), and from not asking unnecessary questions (no count; cursors instead of skip). The cache came **last**, on purpose.
 3. **Every speed-up has a price somewhere else:** copies that must be kept up to date (Step 5), cache notes that must be deleted (Step 8), indexes that slow every save (Step 9). We wrote each price down.
 4. **A test that has never failed proves nothing.** Three times we broke the code on purpose to watch a new test go red.
+
+### Follow-up: the brand filter
+
+**The problem (found in Step 3, left open in Step 9):** the brand filter was an "ignore case" `$regex` (`^acme$` with `i`), and MongoDB can't use an index for that. It walked the products newest first and checked each one's brand, just like the old search (Step 6). For a big brand, it finds 20 quickly. For a brand nobody has, it reads **every** published product to find nothing. And the filter is open to shoppers (`/store/products?brand=`), not only the admin.
+
+**The fix (the same idea as search):**
+- `brandKeyOf()` in `src/common/text/search-text.ts`: the brand through `normalizeSearchText` (lowercase, Arabic variants and vowel marks unified), or `null` for no brand.
+- `brandKey` on each product: set on create and when `brand` changes, never anywhere else. `npm run migrate:product-brand-key` filled it (100,000 products in 5 s; a second run updates 0). The seed sets it too.
+- The filter matches `brandKey` **exactly**, with a new index `{status, brandKey, createdAt, _id}` (ESR: two equality fields, then the sort).
+- **The admin list** has no status. Without one, the index (which starts with `status`) can't help. So when the admin filters by brand, we ask `status: { $in: [published, draft, archived] }`. MongoDB reads the three sorted runs and merges them (`SORT_MERGE`): no sort in memory, about 20 products read per status.
+- **A small bug the tests found:** `?brand=.*` cleans down to nothing, and "no brand" meant "no filter", so it returned **every** product. Now a brand made only of punctuation finds nothing, like search.
+
+**Tests:** 7 e2e tests (case, spaces, whole brand only, Arabic, regex characters, renaming the brand, drafts for shoppers vs the admin), 3 plan tests (a brand reads about 20, a brand nobody has reads **0**, the admin filter doesn't sort in memory), 2 unit tests, and the pinned index list. All red first. Full suites: 263 e2e and 66 unit tests pass.
+
+**The numbers** (`bench/results/brand-before.json` → `brand-after.json`; plans in `explain-brand-before.json` → `explain-brand-after.json`):
+
+| Brand filter | Docs read before → after | p95 before → after | Requests/s before → after |
+|---|---|---|---|
+| A big brand (11,630 products) | 144 → **21** | 47 → 54 ms (noise) | 546 → 501 |
+| A small brand (1,078 products) | 1,601 → **21** | 56 → **44 ms** | 492 → 563 |
+| A brand nobody has | **79,742** → **0** | **1,498 → 4.4 ms** | **15 → 6,967** |
+
+The big brand was already fast: walking newest first, it finds 20 of its products after about 144. The difference there is noise (the plan reads less, not more). The real win is the worst case. Before, one shopper typing a brand that doesn't exist cost as much as about 300 normal requests.
+
+**The cost:** one more index on products (8 → 9), so every save does a bit more work (Step 9). It's worth it here: it serves a filter shoppers use, and it removes the last "read the whole shop" request we know of.
