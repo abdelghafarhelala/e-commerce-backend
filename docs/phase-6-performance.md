@@ -541,3 +541,48 @@ This section is filled in **while** we do the phase: real numbers from our own c
 3. **"One category" is 10 times faster than "all products".** You'd expect the opposite, because it's the same question plus a filter. Our guess: the category filter can use the existing `category` index and only has about 3,000 products to sort, while "all products" has no index for "newest first" and must sort about 80,000 products in memory. Step 1 (`explain`) will check this guess.
 4. **A bug in our own test.** The first run said "one category" took 5 ms. Too good to be true: the script picked a **parent** category, and products only live in child categories, so the answer was an empty list. The category tree calls children `subCategories`, not `children`. We fixed the script and ran that row again. **Lesson:** when a number looks too good, check that the answer isn't empty.
 5. **Disk space.** Free disk went from 2.9 GB to 1.6 GB after the seed, although MongoDB reports only about 170 MB (data + indexes + oplog). Docker's virtual disk grows and doesn't shrink by itself. Something to watch on a small disk.
+
+### Step 1: how the database answers each request (the "before" plans)
+
+**How we got this table:** instead of copying our queries by hand, the script `bench/explain.mjs` (`npm run bench:explain`) switches on MongoDB's **profiler** (a log of every database question), calls each request **once**, and reads the log. So these are the questions our code **really** asks. Raw data: `bench/results/explain-before.json`.
+
+One request at a time (no load), 100,000 products:
+
+| Request | Whole request | DB questions | Main query plan | Sort in memory? | Docs read to return 20 |
+|---|---|---|---|---|---|
+| First page, newest first | 61 ms | 4 | `IXSCAN { status: 1 }` | **yes** | **79,742** |
+| One category | 14 ms | 4 | `IXSCAN { category, brand, status }` | yes | 3,377 |
+| Price 100-500, in stock | **1,065 ms** | 1 (aggregate) | `IXSCAN { status: 1 }`, then `$lookup` | yes | **264,428** (products + their variants) |
+| Search "mug" | 198 ms | 4 | `IXSCAN { slug }` + `IXSCAN { name }` | yes | 3,874 docs, but **200,000 index keys** |
+| Far page (`page=2000`) | 95 ms | 4 | `IXSCAN { status: 1 }` | **yes** | **79,742** |
+| One product page | 4 ms | 3 | `IXSCAN { slug: 1 }` | no | 1 |
+| Category tree | 3 ms | 1 | `COLLSCAN` | yes | 32 |
+
+Every product list asks **4 questions**: count the matches, find the 20 products, load their categories (one `$in`), load their variants (one `$in`). That's not N+1 (Step 7 will prove it with a test).
+
+The full `explain()` of the main list query, in `mongosh`, shows the plan as three stages, read from the bottom up:
+
+```
+IXSCAN  (walk the status index: 79,742 "published" entries)
+  → FETCH (load all 79,742 products)
+    → SORT  (sort them all by createdAt, in memory, keep the first 20)
+```
+
+**What we learned (and what surprised us):**
+
+1. **`IXSCAN` does not mean fast.** The guide said to look for `COLLSCAN`, and we found almost none. But the main list "uses an index" and still reads 79,742 products to return 20. The `status` index barely helps: 80% of products are published, so "find the published ones" is almost "find all of them". **The real number to watch is "docs read" compared to "returned"**: 79,742 read for 20 returned is a terrible ratio, index or not.
+2. **The real enemy is the `SORT` stage.** No index is sorted by `createdAt`, so MongoDB loads every published product and sorts them itself, on **every** request. That's why the first page is slow. Step 3's ESR index (`status, createdAt`) is the fix: the index is already in date order, so MongoDB reads 20 entries and stops.
+3. **The far page isn't slower because of `skip` (yet).** We expected `page=2000` to be much slower than page 1 because of `skip`. It's only a bit slower (95 vs 61 ms), because **both** sort all 79,742 products first, and that hides the cost of skipping. Once Step 3 removes the sort, `skip` becomes the slow part, and Step 4 (cursors) will fix it.
+4. **Surprise #3 from Step 0 is explained.** "One category" uses the old `{ category, brand, status }` index. Its first field is `category`, so MongoDB only reads that category's 3,377 products, and sorting 3,377 is much cheaper than sorting 79,742. Our guess was right, and now we've proved it.
+5. **Search reads every index key.** The `name` and `slug` indexes **are** used, but an "ignore case, anywhere in the text" `$regex` can't jump to a spot in a sorted list. So MongoDB walks **all** 100,000 keys of **both** indexes (200,000 keys) and tests the pattern on each one. And the count question reads 79,742 more documents. Search does the slow work twice.
+6. **The price filter reads a quarter of a million documents.** 79,742 published products, plus about 184,000 variants pulled in by `$lookup`, all to return 20. One request takes 1 second. That's why 20 at once all timed out in Step 0.
+7. **The category tree does a full scan, and that's fine.** `COLLSCAN` on 32 categories reads 32 documents in under 1 ms. **A full scan is only a problem when the collection is big.** No index needed here. Step 8's cache is about not repeating the work, not about speed.
+
+**The slow query log (1.3):** we set `db.setProfilingLevel(1, { slowms: 50 })`, ran a short load test (5 connections, 5 seconds per request), and asked the log what was slow. It found only two kinds of queries:
+
+| Query plan | Times it was slower than 50 ms | Average | Slowest |
+|---|---|---|---|
+| `IXSCAN { status: 1 }` (list + counts) | 450 | 191 ms | 1,166 ms |
+| `IXSCAN { slug }, IXSCAN { name }` (search) | 59 | 976 ms | 1,657 ms |
+
+That's exactly what the table above predicted. In a real app you wouldn't know the queries in advance, so this log is how you'd **find** them. (We set the profiler back to off afterwards. It slows every query down a little.)

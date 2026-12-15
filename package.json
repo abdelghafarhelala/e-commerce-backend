@@ -25,7 +25,8 @@
     "db:reset": "docker compose down -v && docker compose up -d --wait",
     "seed": "ts-node -r tsconfig-paths/register src/database/seed.ts",
     "migrate:string-refs": "ts-node -r tsconfig-paths/register src/database/migrations/2026-11-29-string-refs-to-objectid.ts",
-    "bench": "node bench/storefront.mjs"
+    "bench": "node bench/storefront.mjs",
+    "bench:explain": "node bench/explain.mjs"
   },
   "dependencies": {
     "@bull-board/api": "^9.14.0",
