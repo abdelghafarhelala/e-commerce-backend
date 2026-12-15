@@ -48,7 +48,22 @@ Money is always **integer cents** (e.g. `19999` = $199.99).
 | `status` | `draft` \| `published` \| `archived` (default `draft`) |
 | `discountType` | `amount` \| `percentage` \| null |
 | `discountValue` | cents if amount; 1–100 if percentage; null when none |
+| `searchText` | **read-only**: the name in one clean form for search (`normalizeSearchText`), set on create and rename |
+| `brandKey` | **read-only**: the brand in the same clean form (`brandKeyOf`), or null; set on create and when `brand` changes. The brand filter matches it |
+| `minPrice`, `maxPrice` | **read-only summary** (Phase 6): cheapest / most expensive **active** variant **after discount**; null when no active variant |
+| `inStock` | **read-only summary**: ≥1 active variant with `stock > 0` |
+| `hasDiscount` | **read-only summary**: product discount, or ≥1 active variant with its own discount |
 | timestamps | yes |
+
+### The variant summary (Phase 6, Step 5)
+
+`minPrice`, `maxPrice`, `inStock` and `hasDiscount` are **copies** of the variants, so list filters read products only (no `$lookup`).
+
+- Computed by **one** function, `computeProductSummary` ([product-summary.ts](../src/products/product-summary.ts)), and saved only by `ProductSummaryService.refresh(productId, session)`.
+- Every write that can change them calls `refresh` **in the same transaction**: product create / update, archive, variant add / edit / delete, inventory adjust, checkout, cancel (also the payment-deadline release), late-payment re-reservation.
+- Stock writes call it only when a variant **crosses 0** (`afterStockChange`), so normal checkouts stay cheap.
+- A nightly job (`check-product-summaries`, 03:30 shop time) recomputes all of them, logs each wrong one (`summary was wrong: stored …, expected …`) and fixes it. A log line means a write path forgot `refresh`.
+- `npm run migrate:product-summary` fills them for existing data (idempotent). The seed fills them with the same function.
 
 ## Variant fields
 
@@ -137,17 +152,15 @@ All optional and combinable:
 | Param | Behavior |
 |-------|----------|
 | `page`, `limit` | pagination (defaults 1, 10) |
-| `search` | case-insensitive name/slug |
+| `search` | **whole words** in the name, **all** of them (text index on `searchText`, Phase 6). Ignores case, Arabic alef forms (أ إ آ → ا), ى/ي, ة/ه and vowel marks. No partial words (`mu` ≠ `mug`), no English plurals (`mugs` ≠ `mug`) |
 | `category` | ObjectId |
-| `brand` | case-insensitive exact brand |
+| `brand` | the **whole** brand, exact (on `brandKey`, Phase 6). Ignores case, spaces around it, Arabic alef forms and vowel marks. No partial brands (`acm` ≠ `ACME`) |
 | `status` | product status |
-| `minPrice` / `maxPrice` | cents; ≥1 **active** variant in range (**same** variant for both) |
-| `hasDiscount=true` | product-level discount **or** ≥1 active variant discount |
-| `inStock=true` | ≥1 active variant with `stock > 0` |
+| `minPrice` / `maxPrice` | cents; the product's **"from" price** (summary `minPrice`: cheapest active variant **after discount**) is in the range |
+| `hasDiscount=true` | summary `hasDiscount` |
+| `inStock=true` | summary `inStock` |
 
-Price filters use list `price`, not `effectivePrice` (index-friendly).
-
-Variant-dependent filters use aggregation `$lookup` on `product_variants`.
+Since Phase 6 these filters read the summary fields on the product, not the variants. **Behavior change** (a business decision): before, a product matched if *any* active variant's *list* price was in the range; now it matches on the price the shopper sees on the product card. `inStock` and the price are now independent (the cheapest variant may be the sold-out one).
 
 Example:
 

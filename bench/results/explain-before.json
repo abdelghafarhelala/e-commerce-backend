@@ -1,0 +1,250 @@
+{
+  "at": "2026-12-15T11:15:19.621Z",
+  "rows": [
+    {
+      "name": "list",
+      "title": "First page, newest first",
+      "path": "/store/products?limit=20",
+      "totalMs": 61,
+      "queries": [
+        {
+          "question": "products.aggregate",
+          "plan": "COUNT_SCAN { status: 1 }",
+          "sortInMemory": false,
+          "keys": 79742,
+          "docs": 0,
+          "out": 1,
+          "ms": 11
+        },
+        {
+          "question": "products.find",
+          "plan": "IXSCAN { status: 1 }",
+          "sortInMemory": true,
+          "keys": 79742,
+          "docs": 79742,
+          "out": 20,
+          "ms": 49
+        },
+        {
+          "question": "categories.find",
+          "plan": "IXSCAN { _id: 1 }",
+          "sortInMemory": false,
+          "keys": 19,
+          "docs": 12,
+          "out": 12,
+          "ms": 0
+        },
+        {
+          "question": "product_variants.find",
+          "plan": "IXSCAN { product: 1 }",
+          "sortInMemory": true,
+          "keys": 60,
+          "docs": 40,
+          "out": 40,
+          "ms": 2
+        }
+      ]
+    },
+    {
+      "name": "category",
+      "title": "One category",
+      "path": "/store/products?limit=20&category=6b211effa78935415b03def2",
+      "totalMs": 14,
+      "queries": [
+        {
+          "question": "products.aggregate",
+          "plan": "IXSCAN { category: 1, brand: 1, status: 1 }",
+          "sortInMemory": false,
+          "keys": 3403,
+          "docs": 0,
+          "out": 1,
+          "ms": 1
+        },
+        {
+          "question": "products.find",
+          "plan": "IXSCAN { category: 1, brand: 1, status: 1 }",
+          "sortInMemory": true,
+          "keys": 3403,
+          "docs": 3377,
+          "out": 20,
+          "ms": 4
+        },
+        {
+          "question": "categories.find",
+          "plan": "EXPRESS_IXSCAN { _id: 1 }",
+          "sortInMemory": false,
+          "keys": 1,
+          "docs": 1,
+          "out": 1,
+          "ms": 0
+        },
+        {
+          "question": "product_variants.find",
+          "plan": "IXSCAN { product: 1 }",
+          "sortInMemory": true,
+          "keys": 66,
+          "docs": 46,
+          "out": 46,
+          "ms": 1
+        }
+      ]
+    },
+    {
+      "name": "price",
+      "title": "Price 100-500 EGP, in stock",
+      "path": "/store/products?limit=20&minPrice=10000&maxPrice=50000&inStock=true",
+      "totalMs": 1065,
+      "queries": [
+        {
+          "question": "products.aggregate",
+          "plan": "IXSCAN { status: 1 }",
+          "sortInMemory": true,
+          "keys": 264428,
+          "docs": 264428,
+          "out": 1,
+          "ms": 1060
+        }
+      ]
+    },
+    {
+      "name": "search",
+      "title": "Search \"mug\"",
+      "path": "/store/products?limit=20&search=mug",
+      "totalMs": 198,
+      "queries": [
+        {
+          "question": "products.aggregate",
+          "plan": "IXSCAN { status: 1 }",
+          "sortInMemory": false,
+          "keys": 79742,
+          "docs": 79742,
+          "out": 1,
+          "ms": 106
+        },
+        {
+          "question": "products.find",
+          "plan": "IXSCAN { slug: 1 }, IXSCAN { name: 1 }",
+          "sortInMemory": true,
+          "keys": 200000,
+          "docs": 3874,
+          "out": 20,
+          "ms": 190
+        },
+        {
+          "question": "categories.find",
+          "plan": "IXSCAN { _id: 1 }",
+          "sortInMemory": false,
+          "keys": 19,
+          "docs": 13,
+          "out": 13,
+          "ms": 0
+        },
+        {
+          "question": "product_variants.find",
+          "plan": "IXSCAN { product: 1 }",
+          "sortInMemory": true,
+          "keys": 70,
+          "docs": 50,
+          "out": 50,
+          "ms": 0
+        }
+      ]
+    },
+    {
+      "name": "farpage",
+      "title": "Far page (page=2000)",
+      "path": "/store/products?limit=20&page=2000",
+      "totalMs": 95,
+      "queries": [
+        {
+          "question": "products.aggregate",
+          "plan": "COUNT_SCAN { status: 1 }",
+          "sortInMemory": false,
+          "keys": 79742,
+          "docs": 0,
+          "out": 1,
+          "ms": 10
+        },
+        {
+          "question": "products.find",
+          "plan": "IXSCAN { status: 1 }",
+          "sortInMemory": true,
+          "keys": 79742,
+          "docs": 79742,
+          "out": 20,
+          "ms": 87
+        },
+        {
+          "question": "categories.find",
+          "plan": "IXSCAN { _id: 1 }",
+          "sortInMemory": false,
+          "keys": 22,
+          "docs": 14,
+          "out": 14,
+          "ms": 0
+        },
+        {
+          "question": "product_variants.find",
+          "plan": "IXSCAN { product: 1 }",
+          "sortInMemory": true,
+          "keys": 68,
+          "docs": 48,
+          "out": 48,
+          "ms": 0
+        }
+      ]
+    },
+    {
+      "name": "product",
+      "title": "One product page",
+      "path": "/store/products/oriental-bamboo-mouse-74632",
+      "totalMs": 4,
+      "queries": [
+        {
+          "question": "products.find",
+          "plan": "IXSCAN { slug: 1 }",
+          "sortInMemory": false,
+          "keys": 1,
+          "docs": 1,
+          "out": 1,
+          "ms": 0
+        },
+        {
+          "question": "categories.find",
+          "plan": "EXPRESS_IXSCAN { _id: 1 }",
+          "sortInMemory": false,
+          "keys": 1,
+          "docs": 1,
+          "out": 1,
+          "ms": 0
+        },
+        {
+          "question": "product_variants.find",
+          "plan": "IXSCAN { product: 1 }",
+          "sortInMemory": true,
+          "keys": 2,
+          "docs": 2,
+          "out": 2,
+          "ms": 0
+        }
+      ]
+    },
+    {
+      "name": "tree",
+      "title": "Category tree",
+      "path": "/store/categories/tree",
+      "totalMs": 3,
+      "queries": [
+        {
+          "question": "categories.find",
+          "plan": "COLLSCAN",
+          "sortInMemory": true,
+          "keys": 0,
+          "docs": 32,
+          "out": 32,
+          "ms": 0
+        }
+      ]
+    }
+  ]
+}

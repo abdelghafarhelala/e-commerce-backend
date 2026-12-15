@@ -4,6 +4,7 @@ import { CategoriesService } from '../categories/categories.service';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { ProductsService } from '../products/products.service';
 import { StorefrontProductQueryDto } from './dto/storefront-product-query.dto';
+import { SuggestQueryDto } from './dto/suggest-query.dto';
 
 /**
  * Public, read-only catalog for shoppers (guests included).
@@ -22,6 +23,13 @@ export class StorefrontController {
   @ResponseMessage('products retrieved successfully')
   findProducts(@Query() query: StorefrontProductQueryDto) {
     return this.productsService.findPublished(query);
+  }
+
+  // Before 'products/:slug', or "suggest" would be read as a slug.
+  @Get('products/suggest')
+  @ResponseMessage('suggestions retrieved successfully')
+  suggest(@Query() query: SuggestQueryDto) {
+    return this.productsService.suggest(query.q);
   }
 
   @Get('products/:slug')

@@ -1,6 +1,7 @@
 import { Processor } from '@nestjs/bullmq';
 import { Job, UnrecoverableError } from 'bullmq';
 import { PaymentJobsService } from '../orders/payment-jobs.service';
+import { ProductSummaryService } from '../products/product-summary.service';
 import { ReportsService } from '../reports/reports.service';
 import { OutboxRelayService } from '../outbox/outbox-relay.service';
 import { JobProcessor } from './job-processor';
@@ -22,12 +23,15 @@ export class MaintenanceProcessor extends JobProcessor {
     // data.date: rebuild a given day (default: yesterday, business time).
     'daily-sales-report': async ({ date }) =>
       (await this.reports.runNightly(new Date(), date)).date,
+    // Recompute every product's variant summary; logs and fixes wrong ones.
+    'check-product-summaries': () => this.summaries.checkAll(),
   };
 
   constructor(
     private readonly relay: OutboxRelayService,
     private readonly payments: PaymentJobsService,
     private readonly reports: ReportsService,
+    private readonly summaries: ProductSummaryService,
   ) {
     super();
   }

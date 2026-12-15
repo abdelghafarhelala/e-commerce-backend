@@ -29,6 +29,25 @@ function isPaginated(value: unknown): value is PaginatedPayload {
   );
 }
 
+interface CursorPayload {
+  data: unknown[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+/** Cursor pages (Phase 6, Step 4): { data, nextCursor, hasMore }. */
+function isCursorPage(value: unknown): value is CursorPayload {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const payload = value as Record<string, unknown>;
+  return (
+    Array.isArray(payload.data) &&
+    'nextCursor' in payload &&
+    typeof payload.hasMore === 'boolean'
+  );
+}
+
 @Injectable()
 export class ResponseInterceptor implements NestInterceptor {
   constructor(private readonly reflector: Reflector) {}
@@ -65,6 +84,15 @@ export class ResponseInterceptor implements NestInterceptor {
             page: payload.page,
             hasData: payload.data.length > 0,
             totalPages: payload.totalPages,
+          };
+        }
+        if (isCursorPage(payload)) {
+          return {
+            statusCode,
+            message,
+            data: payload.data,
+            nextCursor: payload.nextCursor,
+            hasMore: payload.hasMore,
           };
         }
         return {

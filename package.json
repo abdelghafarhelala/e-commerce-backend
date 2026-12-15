@@ -24,7 +24,13 @@
     "db:down": "docker compose down",
     "db:reset": "docker compose down -v && docker compose up -d --wait",
     "seed": "ts-node -r tsconfig-paths/register src/database/seed.ts",
-    "migrate:string-refs": "ts-node -r tsconfig-paths/register src/database/migrations/2026-11-29-string-refs-to-objectid.ts"
+    "migrate:string-refs": "ts-node -r tsconfig-paths/register src/database/migrations/2026-11-29-string-refs-to-objectid.ts",
+    "bench": "node bench/storefront.mjs",
+    "bench:explain": "node bench/explain.mjs",
+    "migrate:product-summary": "ts-node -r tsconfig-paths/register src/database/migrations/2026-12-15-product-summary.ts",
+    "migrate:product-search-text": "ts-node -r tsconfig-paths/register src/database/migrations/2026-12-15-product-search-text.ts",
+    "migrate:drop-unused-indexes": "ts-node -r tsconfig-paths/register src/database/migrations/2026-12-15-drop-unused-indexes.ts",
+    "migrate:product-brand-key": "ts-node -r tsconfig-paths/register src/database/migrations/2026-12-16-product-brand-key.ts"
   },
   "dependencies": {
     "@bull-board/api": "^9.14.0",
@@ -66,6 +72,7 @@
     "@types/nodemailer": "^8.0.2",
     "@types/passport-jwt": "^4.0.1",
     "@types/supertest": "^7.0.0",
+    "autocannon": "^9.0.0",
     "eslint": "^9.18.0",
     "eslint-config-prettier": "^10.0.1",
     "eslint-plugin-prettier": "^5.2.2",

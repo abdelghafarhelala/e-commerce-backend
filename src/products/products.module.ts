@@ -5,6 +5,7 @@ import {
   Category,
   CategorySchema,
 } from '../categories/schemas/category.schema';
+import { ProductSummaryModule } from './product-summary.module';
 import { ProductsController } from './products.controller';
 import { ProductsService } from './products.service';
 import {
@@ -26,6 +27,7 @@ import { Product, ProductSchema } from './schemas/product.schema';
       { name: Category.name, schema: CategorySchema },
     ]),
     forwardRef(() => AuthModule),
+    ProductSummaryModule,
   ],
   controllers: [ProductsController],
   providers: [ProductsService],

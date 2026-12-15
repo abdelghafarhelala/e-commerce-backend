@@ -64,9 +64,7 @@ export class ProductVariant {
 export const ProductVariantSchema =
   SchemaFactory.createForClass(ProductVariant);
 
-ProductVariantSchema.index({
-  product: 1,
-  price: 1,
-  stock: 1,
-  isActive: 1,
-});
+/*
+ * {product, price, stock, isActive} was removed in Phase 6, Step 9: every
+ * variant query asks by product only, which {product} already serves.
+ */

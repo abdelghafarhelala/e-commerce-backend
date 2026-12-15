@@ -1,10 +1,11 @@
 import { INestApplication } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
-import { Test } from '@nestjs/testing';
+import { Test, TestingModuleBuilder } from '@nestjs/testing';
 import { Connection, Model } from 'mongoose';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
+import { CacheService } from '../../src/cache/cache.service';
 import { configureApp } from '../../src/app.setup';
 import { APP_ROLE, type AppRole } from '../../src/jobs/queues';
 import { resetQueues } from './jobs';
@@ -29,15 +30,20 @@ export async function createTestApp(
     role?: AppRole;
     /** Runs before init, like main.ts does before listen (e.g. dashboards). */
     beforeInit?: (app: INestApplication<App>) => void;
+    /** Replace providers, e.g. a Redis that is down (Phase 6 cache tests). */
+    override?: (builder: TestingModuleBuilder) => TestingModuleBuilder;
   } = {},
 ): Promise<TestContext> {
   // Config is read once per test file, so per-app differences are overrides.
-  const moduleRef = await Test.createTestingModule({
+  let builder = Test.createTestingModule({
     imports: [AppModule],
   })
     .overrideProvider(APP_ROLE)
-    .useValue(options.role ?? 'all')
-    .compile();
+    .useValue(options.role ?? 'all');
+  if (options.override) {
+    builder = options.override(builder);
+  }
+  const moduleRef = await builder.compile();
 
   // Same options as main.ts (rawBody for webhook signatures).
   const app = moduleRef.createNestApplication<INestApplication<App>>({
@@ -74,6 +80,8 @@ export async function createTestApp(
         ...Object.values(connection.collections).map((c) => c.deleteMany({})),
         resetQueues(app),
       ]);
+      // Cached answers from the previous test would be stale now.
+      await app.get(CacheService).invalidatePrefix('');
     },
     loginAsAdmin: async () => {
       const users = getModel<Record<string, unknown>>('User');

@@ -5,6 +5,7 @@ import { AuthModule } from '../auth/auth.module';
 import { CartModule } from '../cart/cart.module';
 import { OutboxModule } from '../outbox/outbox.module';
 import { PaymentsModule } from '../payments/payments.module';
+import { ProductSummaryModule } from '../products/product-summary.module';
 import {
   InventoryMovement,
   InventoryMovementSchema,
@@ -42,6 +43,7 @@ import { Order, OrderSchema } from './schemas/order.schema';
     AddressesModule,
     PaymentsModule,
     OutboxModule,
+    ProductSummaryModule,
   ],
   controllers: [
     CheckoutController,

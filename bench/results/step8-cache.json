@@ -1,0 +1,44 @@
+{
+  "at": "2026-12-15T12:49:17.656Z",
+  "base": "http://127.0.0.1:3001",
+  "durationSeconds": 30,
+  "connections": 20,
+  "rows": [
+    {
+      "name": "list",
+      "title": "First page, newest first",
+      "path": "/store/products?limit=20",
+      "requests": 18752,
+      "reqPerSec": 625.1,
+      "p50": 31.3,
+      "p95": 38.7,
+      "p99": 46.6,
+      "max": 109.6,
+      "errors": 0
+    },
+    {
+      "name": "product",
+      "title": "One product page",
+      "path": "/store/products/oriental-bamboo-mouse-74632",
+      "requests": 513474,
+      "reqPerSec": 17115.8,
+      "p50": 1.1,
+      "p95": 1.6,
+      "p99": 2,
+      "max": 14,
+      "errors": 0
+    },
+    {
+      "name": "tree",
+      "title": "Category tree",
+      "path": "/store/categories/tree",
+      "requests": 377960,
+      "reqPerSec": 12598.7,
+      "p50": 1.5,
+      "p95": 1.9,
+      "p99": 2.5,
+      "max": 104,
+      "errors": 0
+    }
+  ]
+}

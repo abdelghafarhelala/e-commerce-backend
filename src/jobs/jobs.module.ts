@@ -4,6 +4,7 @@ import { AuthModule } from '../auth/auth.module';
 import { EmailsModule } from '../emails/emails.module';
 import { Order, OrderSchema } from '../orders/schemas/order.schema';
 import { OrdersModule } from '../orders/orders.module';
+import { ProductSummaryModule } from '../products/product-summary.module';
 import { ReportsModule } from '../reports/reports.module';
 import { OutboxModule } from '../outbox/outbox.module';
 import { User, UserSchema } from '../users/schemas/user.schema';
@@ -24,6 +25,7 @@ import { SchedulesService } from './schedules.service';
     OutboxModule,
     OrdersModule,
     ReportsModule,
+    ProductSummaryModule,
   ],
   controllers: [AdminJobsController],
   providers: [EventsProcessor, MaintenanceProcessor, SchedulesService],

@@ -18,9 +18,24 @@ src/products/pricing.ts            shared price/discount math (products + cart)
 
 | Method | Path | Returns |
 |--------|------|---------|
-| GET | `/store/products` | Published products only (status forced, `?status` stripped), same filters/pagination as the admin list |
+| GET | `/store/products` | Published products only (status forced, `?status` stripped), same filters as the admin list. Paging by cursor (see below) |
+| GET | `/store/products/suggest?q=` | Search as you type: up to 10 published products whose clean name **starts with** `q`, A to Z; only `id`, `name`, `slug`, `coverImage`, `minPrice`. Empty `q` → 400 |
 | GET | `/store/products/:slug` | One published product by slug; draft/archived/unknown → 404 |
 | GET | `/store/categories/tree` | Category tree |
+
+### Product list paging (Phase 6)
+
+Newest first (`createdAt` desc, then `_id` desc), served by the `{status, category?, createdAt, _id}` indexes.
+
+| Request | Answer |
+|---|---|
+| `GET /store/products?limit=20` (first page) | `{ data, nextCursor, hasMore }`: no total count |
+| `GET /store/products?limit=20&after=<nextCursor>` | the next products after the bookmark |
+| `GET /store/products?page=2` (old app versions) | the old `{ data, page, hasData, totalPages }` (counts every match) |
+| `page` and `after` together | `400 INVALID_PAGINATION` |
+| a broken or edited `after` | `400 INVALID_CURSOR` |
+
+The cursor is base64url JSON of the last product's `createdAt` and `_id` ([`cursor.ts`](../src/common/pagination/cursor.ts)), with a version field so we can change it later. A cursor page asks MongoDB for `limit + 1` products: the extra one only tells us `hasMore`.
 
 Variants: only `isActive: true`; `stock`, `lowStockThreshold`, `isActive` removed, `inStock: boolean` added. Admin `/products` routes are unchanged (JWT + roles).
 
@@ -93,3 +108,5 @@ Indexes: partial unique `{ user }` (only real users: a plain unique index would 
 - After login/register: `POST /cart/merge` with the JWT **and** `X-Cart-Token`, then delete the stored token.
 - On 401 with a JWT: refresh the access token and retry; don't fall back to a guest cart.
 - Show notices by `code`; format prices as `value / 100`.
+- Search box: call `/store/products/suggest?q=` while typing (debounce ~300 ms), and `/store/products?search=` for the results page. Search matches whole words; Arabic letter variants and vowel marks don't matter.
+- Product list (endless scroll): first request without `after`; then send the `nextCursor` you got as `after`, until `hasMore` is `false`. The cursor is a black box: never build or change it. On `400 INVALID_CURSOR`, start again from the first page.

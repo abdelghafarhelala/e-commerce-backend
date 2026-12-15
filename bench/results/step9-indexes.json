@@ -1,0 +1,88 @@
+{
+  "at": "2026-12-15",
+  "writeCost": {
+    "current": {
+      "productIndexesMB": 11.5,
+      "variantIndexesMB": 5.7,
+      "productIndexes": 12,
+      "variantIndexes": 4,
+      "insert20kProductsMs": 1126,
+      "insert40kVariantsMs": 1124,
+      "update20kProductsMs": 1466,
+      "raw": {
+        "insertProducts": [
+          1354,
+          1126,
+          1026
+        ],
+        "insertVariants": [
+          1394,
+          1124,
+          1079
+        ],
+        "updateProducts": [
+          1466,
+          1348,
+          1542
+        ]
+      }
+    },
+    "planned": {
+      "productIndexesMB": 8.2,
+      "variantIndexesMB": 4.2,
+      "productIndexes": 8,
+      "variantIndexes": 3,
+      "insert20kProductsMs": 825,
+      "insert40kVariantsMs": 962,
+      "update20kProductsMs": 1278,
+      "raw": {
+        "insertProducts": [
+          867,
+          825,
+          776
+        ],
+        "insertVariants": [
+          994,
+          962,
+          926
+        ],
+        "updateProducts": [
+          1227,
+          1278,
+          1610
+        ]
+      }
+    }
+  },
+  "indexUsesDuringFullBench": {
+    "categories._id_": 39116,
+    "categories.parent_1": 0,
+    "categories.slug_1": 0,
+    "product_variants._id_": 0,
+    "product_variants.product_1": 39116,
+    "product_variants.product_1_price_1_stock_1_isActive_1": 0,
+    "product_variants.sku_1": 0,
+    "products._id_": 0,
+    "products.brand_1": 0,
+    "products.category_1": 0,
+    "products.category_1_brand_1_status_1": 0,
+    "products.createdAt_-1__id_-1": 0,
+    "products.name_1": 0,
+    "products.product_search_text": 112145,
+    "products.slug_1": 1,
+    "products.status_1": 1305,
+    "products.status_1_category_1_createdAt_-1__id_-1": 9788,
+    "products.status_1_createdAt_-1__id_-1": 26626,
+    "products.status_1_searchText_1": 88555
+  },
+  "indexSizeMB": {
+    "before": {
+      "products": 35.9,
+      "product_variants": 43.2
+    },
+    "after": {
+      "products": 23.5,
+      "product_variants": 34.8
+    }
+  }
+}
