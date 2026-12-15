@@ -13,9 +13,11 @@ import type { Request } from 'express';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { AuthService, type ClientInfo } from './auth.service';
 import { LoginDto } from './dto/login.dto';
+import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { PasswordResetService } from './password-reset.service';
 import type { AuthenticatedUser } from './strategies/jwt.strategy';
 
 type AuthRequest = Request & { user: AuthenticatedUser };
@@ -27,7 +29,30 @@ function clientInfo(req: Request): ClientInfo {
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly passwordResets: PasswordResetService,
+  ) {}
+
+  /**
+   * Always the same answer, whether the account exists or not: otherwise
+   * this endpoint tells attackers which emails have accounts.
+   */
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('If an account exists for this email, we sent a reset link')
+  async forgotPassword(@Body() dto: ForgotPasswordDto, @Req() req: Request) {
+    await this.passwordResets.request(dto.email, req.ip ?? 'unknown');
+    return null;
+  }
+
+  @Post('reset-password')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Password changed. Please log in again on every device')
+  async resetPassword(@Body() dto: ResetPasswordDto) {
+    await this.passwordResets.reset(dto.token, dto.newPassword);
+    return null;
+  }
 
   @Post('register')
   @ResponseMessage('register successfully')

@@ -1,0 +1,46 @@
+import { Processor } from '@nestjs/bullmq';
+import { Job, UnrecoverableError } from 'bullmq';
+import { PaymentJobsService } from '../orders/payment-jobs.service';
+import { ReportsService } from '../reports/reports.service';
+import { OutboxRelayService } from '../outbox/outbox-relay.service';
+import { JobProcessor } from './job-processor';
+import { MAINTENANCE_QUEUE } from './queues';
+
+/**
+ * Scheduled housekeeping. concurrency 1: if a run is slow, the next tick
+ * waits for it instead of running at the same time.
+ */
+@Processor(MAINTENANCE_QUEUE, { autorun: false, concurrency: 1 })
+export class MaintenanceProcessor extends JobProcessor {
+  private readonly tasks: Record<
+    string,
+    (data: { date?: string }) => Promise<unknown>
+  > = {
+    'outbox-relay': () => this.relay.relayPending(),
+    'release-expired-payments': () => this.payments.releaseExpired(),
+    'reconcile-payments': () => this.payments.reconcile(),
+    // data.date: rebuild a given day (default: yesterday, business time).
+    'daily-sales-report': async ({ date }) =>
+      (await this.reports.runNightly(new Date(), date)).date,
+  };
+
+  constructor(
+    private readonly relay: OutboxRelayService,
+    private readonly payments: PaymentJobsService,
+    private readonly reports: ReportsService,
+  ) {
+    super();
+  }
+
+  async process(job: Job<{ date?: string }>): Promise<unknown> {
+    const task = this.tasks[job.name];
+    if (!task) {
+      throw new UnrecoverableError(`no maintenance task "${job.name}"`);
+    }
+    const result = await task(job.data ?? {});
+    if (result) {
+      this.logger.log(`${job.name}: ${JSON.stringify(result)}`);
+    }
+    return result; // kept in the job's history (returnvalue)
+  }
+}

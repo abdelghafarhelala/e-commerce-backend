@@ -26,6 +26,7 @@
 | [07-cart.md](./07-cart.md) | Storefront (public catalog), cart, guest token, merge, notices, Flutter contract |
 | [08-orders.md](./08-orders.md) | Addresses, checkout (transaction, idempotency, error codes), order state machine, cancel, admin orders, Flutter contract |
 | [09-payments.md](./09-payments.md) | Card payments: provider port/adapters, payment attempts, webhooks, event processing, deadline + late payments, reconciliation, outbox, refunds, Flutter contract |
+| [10-jobs.md](./10-jobs.md) | Background jobs: queues, worker process, outbox relay, retries and dead letters, schedules, emails (Mailpit), low-stock alerts, password reset, daily report, queue dashboard, Flutter contract |
 
 ## Learning roadmap
 
@@ -37,6 +38,7 @@
 | [phase-2-cart.md](./phase-2-cart.md) | Phase 2: storefront reads, cart (guest token, atomic updates, recompute, merge, TTL) |
 | [phase-3-orders-checkout.md](./phase-3-orders-checkout.md) | Phase 3: addresses, order snapshots, order numbers, checkout transaction, idempotency keys, state machine, cancel, IDOR |
 | [phase-4-payments.md](./phase-4-payments.md) | Phase 4: provider abstraction, card checkout + reservation, signed webhooks, idempotent event processing, deadlines and late payments, reconciliation, outbox, refunds |
+| [phase-5-background-jobs.md](./phase-5-background-jobs.md) | Phase 5: BullMQ queues, worker process, outbox relay, retries/backoff/dead letters, idempotent consumers, schedulers on many servers, low-stock alerts, password reset, nightly report, graceful shutdown |
 
 ## Related frontend
 

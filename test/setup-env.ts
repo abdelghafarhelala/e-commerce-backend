@@ -8,3 +8,12 @@ process.env.MONGO_URI =
 process.env.JOBS_ENABLED = 'false';
 // Tests never call a real payment provider, whatever the developer's .env says.
 process.env.PAYMENT_PROVIDER = 'fake';
+// Queues: Redis database 15 with its own prefix (dev data is never touched),
+// emails kept in memory, API + worker in the test process, fast retries.
+process.env.REDIS_URL = 'redis://localhost:6379/15';
+process.env.QUEUE_PREFIX = 'test';
+process.env.EMAIL_TRANSPORT = 'fake';
+process.env.APP_ROLE = 'all';
+process.env.JOB_BACKOFF_MS = '10';
+process.env.ADMIN_ALERT_EMAILS = 'alerts@shop.test';
+delete process.env.QUEUE_DASHBOARD_PASSWORD;

@@ -1,7 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { Cron, CronExpression } from '@nestjs/schedule';
 import { Connection, Model } from 'mongoose';
 import {
   PAYMENT_PROVIDER,
@@ -19,17 +18,14 @@ import { Order, OrderDocument } from './schemas/order.schema';
  * Background jobs for card payments. The methods take `now` so tests can
  * move the clock instead of waiting 15 minutes.
  *
- * ⚠️ @Cron runs in EVERY copy of the app: with 3 servers, 3 jobs run at
- * once. They're safe (every change has the expected status in its filter),
- * just wasteful. Phase 5 moves this to a queue with one worker.
+ * Who calls them: the maintenance queue (src/jobs/schedules.service.ts).
+ * Each tick is ONE job taken by ONE worker, however many servers run.
+ * (Phase 4 used @Cron, which ran in every copy of the app.)
  */
 @Injectable()
 export class PaymentJobsService {
   private readonly logger = new Logger(PaymentJobsService.name);
-  private readonly enabled: boolean;
   private readonly reconcileAfterMs: number;
-  private releasing = false;
-  private reconciling = false;
 
   constructor(
     @InjectConnection() private readonly connection: Connection,
@@ -41,25 +37,8 @@ export class PaymentJobsService {
     private readonly paymentEvents: PaymentEventsService,
     config: ConfigService,
   ) {
-    this.enabled = String(config.get('JOBS_ENABLED')) !== 'false';
     this.reconcileAfterMs =
       Number(config.getOrThrow('PAYMENT_RECONCILE_AFTER_MINUTES')) * 60_000;
-  }
-
-  @Cron(CronExpression.EVERY_MINUTE)
-  async releaseExpiredCron() {
-    if (!this.enabled || this.releasing) {
-      return; // off, or the previous run is still going
-    }
-    this.releasing = true;
-    try {
-      const n = await this.releaseExpired();
-      if (n) {
-        this.logger.log(`released ${n} unpaid order(s)`);
-      }
-    } finally {
-      this.releasing = false;
-    }
   }
 
   /** Cancels unpaid card orders past their deadline. Returns how many. */
@@ -104,22 +83,6 @@ export class PaymentJobsService {
       }
     }
     return released;
-  }
-
-  @Cron(CronExpression.EVERY_5_MINUTES)
-  async reconcileCron() {
-    if (!this.enabled || this.reconciling) {
-      return;
-    }
-    this.reconciling = true;
-    try {
-      const n = await this.reconcile();
-      if (n) {
-        this.logger.log(`reconciled ${n} payment(s)`);
-      }
-    } finally {
-      this.reconciling = false;
-    }
   }
 
   /**

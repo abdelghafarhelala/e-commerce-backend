@@ -63,7 +63,12 @@ export function paymentHelpers(
       t.getModel<any>('Order').findOne({ orderNumber }).lean(),
     payment: (providerRef: string) =>
       t.getModel<any>('Payment').findOne({ providerRef }).lean(),
-    outbox: () => t.getModel<any>('OutboxMessage').find().lean(),
+    /** Payment events only (checkout also writes order.placed for every order). */
+    outbox: () =>
+      t
+        .getModel<any>('OutboxMessage')
+        .find({ type: { $ne: 'order.placed' } })
+        .lean(),
     event: (eventId: string) =>
       t.getModel<any>('WebhookEvent').findOne({ eventId }).lean(),
   };

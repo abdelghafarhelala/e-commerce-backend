@@ -23,6 +23,7 @@ import {
   ProductVariantDocument,
 } from '../products/schemas/product-variant.schema';
 import { Product, ProductDocument } from '../products/schemas/product.schema';
+import { OutboxService } from '../outbox/outbox.service';
 import { PaymentAttemptsService } from '../payments/payment-attempts.service';
 import { PaymentDocument } from '../payments/schemas/payment.schema';
 import { CheckoutDto } from './dto/checkout.dto';
@@ -66,6 +67,7 @@ export class CheckoutService {
     private readonly addressesService: AddressesService,
     private readonly orderNumbers: OrderNumberService,
     private readonly paymentAttempts: PaymentAttemptsService,
+    private readonly outbox: OutboxService,
     config: ConfigService,
   ) {
     this.shippingFee = Number(config.getOrThrow('SHIPPING_FEE'));
@@ -190,6 +192,27 @@ export class CheckoutService {
               { variantId: line.variant.toString(), sku: line.sku },
             );
           }
+          // Low stock: alert on the CROSSING only (before > threshold >= after).
+          // Each $inc is atomic, so of two concurrent checkouts only one sees
+          // the crossing; selling further below sends nothing; a restock above
+          // the threshold re-arms it.
+          const before = updated.stock + line.quantity;
+          if (
+            before > updated.lowStockThreshold &&
+            updated.stock <= updated.lowStockThreshold
+          ) {
+            await this.outbox.add(
+              'stock.low',
+              {
+                variantId: line.variant.toString(),
+                sku: line.sku,
+                name: line.name,
+                stock: updated.stock,
+                threshold: updated.lowStockThreshold,
+              },
+              session,
+            );
+          }
           movements.push({
             variant: line.variant,
             type: movementType,
@@ -249,6 +272,14 @@ export class CheckoutService {
 
         await this.cartService.emptyInTransaction(cartId, session);
         // No emails or HTTP calls in here: this callback can be retried.
+        // "Tell the customer" is a ROW committed with the order (outbox);
+        // the relay and a worker send the email after the commit.
+        await this.outbox.add(
+          'order.placed',
+          { orderNumber },
+          session,
+          `order.placed:${orderNumber}`,
+        );
         return created;
       });
       // AFTER the commit: the HTTP call to the provider.

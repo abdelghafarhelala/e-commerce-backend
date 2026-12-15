@@ -17,7 +17,7 @@ Built in [Phase 4](./phase-4-payments.md). Cash on delivery (`cod`) is unchanged
 | [`src/outbox/`](../src/outbox) | `outbox` collection + `OutboxService.add(type, payload, session, dedupeKey?)` |
 | [`src/orders/payment-webhooks.controller.ts`](../src/orders/payment-webhooks.controller.ts) | `POST /payments/webhooks/:provider`, `GET /payments/return` |
 | [`src/orders/payment-events.service.ts`](../src/orders/payment-events.service.ts) | **The one place that decides what an event means** (webhooks and reconciliation both use it) |
-| [`src/orders/payment-jobs.service.ts`](../src/orders/payment-jobs.service.ts) | Cron: release unpaid orders (every minute), reconciliation (every 5 minutes) |
+| [`src/orders/payment-jobs.service.ts`](../src/orders/payment-jobs.service.ts) | Release unpaid orders (every minute), reconciliation (every 5 minutes); run by the maintenance queue |
 | [`src/orders/order-refunds.service.ts`](../src/orders/order-refunds.service.ts) | Admin refunds + the provider refund call |
 
 The payments module knows **how to talk to the provider**. The orders module decides **what a payment means for an order**. Dependencies point one way (orders → payments).
@@ -45,7 +45,7 @@ created ──► pending ──► succeeded ──► refunded
 Look here for **flagged** events (wrong amount, unknown payment, paid twice): they need a human.
 
 ### `outbox`
-`type`, `payload`, `status` (`pending | sent | failed`), `attempts`, `availableAt`, optional unique `dedupeKey`. Types written so far: `order.paid`, `order.refunded`, `order.late_payment_refunded`. Nothing sends them yet (Phase 5 adds the worker).
+`type`, `payload`, `status` (`pending | sent | failed`), `attempts`, `availableAt`, optional unique `dedupeKey`. Types written by payments: `order.paid`, `order.refunded`, `order.late_payment_refunded` (checkout also writes `order.placed`, and `stock.low`). Delivered by the outbox relay, see [10-jobs.md](./10-jobs.md).
 
 ### Stock ledger
 Card checkout writes `reservation` movements (not `sale`). **Decision:** when the payment succeeds, the reservation simply stands (no extra movement). Unpaid release or customer cancel before payment writes `release`; cancel/refund after payment writes `return`.
@@ -102,7 +102,7 @@ Money arrives for a cancelled order:
 ## Jobs
 - **Release** (every minute): `awaiting_payment` orders past `paymentDeadline` → cancelled by `system` with reason `payment deadline passed`, stock released, open attempts expired. Uses the same `OrdersService.cancelInTransaction` as customer/admin cancels.
 - **Reconciliation** (every 5 minutes): open attempts older than `PAYMENT_RECONCILE_AFTER_MINUTES` → `provider.fetchStatus` → final answers go through the same processing with `eventId = reconcile:<providerRef>:<status>`.
-- Both run in every app instance (`@Cron`). Safe (atomic filters) but duplicated work; Phase 5 moves them to a queue.
+- Both are BullMQ schedules (since Phase 5): one schedule in Redis, each tick is one job taken by one worker, however many servers run.
 
 ## Flutter contract
 
