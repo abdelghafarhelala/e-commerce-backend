@@ -25,6 +25,7 @@ import {
   toCursorPage,
 } from '../common/pagination/cursor';
 import { ApiException } from '../common/errors/api-exception';
+import { normalizeSearchText, searchWords } from '../common/text/search-text';
 import { AdjustInventoryDto } from './dto/adjust-inventory.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { CreateVariantDto } from './dto/create-variant.dto';
@@ -118,6 +119,7 @@ export class ProductsService {
             [
               {
                 name: dto.name,
+                searchText: normalizeSearchText(dto.name),
                 slug,
                 description: dto.description,
                 coverImage: dto.coverImage,
@@ -260,11 +262,18 @@ export class ProductsService {
     const productMatch: Record<string, unknown> = {};
 
     if (query.search?.trim()) {
-      const escaped = this.escapeRegex(query.search.trim());
-      productMatch.$or = [
-        { name: { $regex: escaped, $options: 'i' } },
-        { slug: { $regex: escaped, $options: 'i' } },
-      ];
+      // Text index on the clean name (Phase 6, Step 6). Each word in quotes:
+      // a product must contain ALL the words (without quotes, $text means
+      // ANY of them). The words only hold letters and digits, so they can't
+      // break out of the quotes.
+      const words = searchWords(query.search);
+      if (words.length) {
+        productMatch.$text = {
+          $search: words.map((word) => `"${word}"`).join(' '),
+        };
+      } else {
+        productMatch._id = { $in: [] }; // only punctuation: nothing to find
+      }
     }
     if (query.category) {
       if (!isValidObjectId(query.category)) {
@@ -298,6 +307,40 @@ export class ProductsService {
       productMatch.hasDiscount = true;
     }
     return productMatch;
+  }
+
+  /**
+   * Search as you type (Phase 6, Step 6): published products whose clean
+   * name STARTS WITH what was typed, A to Z, at most 10. Small answers:
+   * only what a suggestion list shows.
+   *
+   * `^` + no "ignore case" option = a range in the { status, searchText }
+   * index (searchText is already lowercase), so MongoDB jumps to it.
+   */
+  async suggest(q: string): Promise<Record<string, unknown>[]> {
+    const prefix = normalizeSearchText(q);
+    if (!prefix) {
+      return [];
+    }
+    const products = await this.productModel
+      .find(
+        {
+          status: ProductStatus.Published,
+          searchText: { $regex: `^${this.escapeRegex(prefix)}` },
+        },
+        { name: 1, slug: 1, coverImage: 1, minPrice: 1 },
+      )
+      .sort({ searchText: 1 })
+      .limit(10)
+      .lean()
+      .exec();
+    return products.map((p) => ({
+      id: p._id.toString(),
+      name: p.name,
+      slug: p.slug,
+      coverImage: p.coverImage ?? null,
+      minPrice: p.minPrice ?? null,
+    }));
   }
 
   /** Storefront detail by slug; drafts and archived products are a 404. */
@@ -349,6 +392,9 @@ export class ProductsService {
     const payload: Record<string, unknown> = { ...dto };
     if (dto.slug) {
       payload.slug = dto.slug.trim().toLowerCase();
+    }
+    if (dto.name !== undefined) {
+      payload.searchText = normalizeSearchText(dto.name);
     }
     if (dto.discountType === null) {
       payload.discountType = null;

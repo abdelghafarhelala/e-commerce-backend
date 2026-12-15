@@ -82,6 +82,14 @@ export class Product {
   /** The product or an active variant has a discount. */
   @Prop({ type: Boolean, default: false })
   hasDiscount!: boolean;
+
+  /**
+   * The name in one clean form for search (Phase 6, Step 6): lowercase, no
+   * Arabic vowel marks, one alef... See normalizeSearchText. Set from the
+   * name on create / rename: never set it anywhere else.
+   */
+  @Prop({ type: String, default: '' })
+  searchText!: string;
 }
 
 export const ProductSchema = SchemaFactory.createForClass(Product);
@@ -104,6 +112,23 @@ ProductSchema.index({ status: 1, createdAt: -1, _id: -1 });
  * all products (a COLLSCAN + SORT of 100,000 documents).
  */
 ProductSchema.index({ createdAt: -1, _id: -1 });
+
+/**
+ * Search (Phase 6, Step 6). A text index splits searchText into words and
+ * finds products containing them. default_language 'none': no English
+ * word stemming ("mugs" != "mug"), because stemming rules would mangle
+ * Arabic words. MongoDB allows ONE text index per collection.
+ */
+ProductSchema.index(
+  { searchText: 'text' },
+  { name: 'product_search_text', default_language: 'none' },
+);
+/**
+ * Search as you type ("blue mu" -> "Blue Mug"): an anchored, case-sensitive
+ * prefix ^... on the already-lowercase searchText is a RANGE in this sorted
+ * index. Published first (equality), then searchText (sort + range).
+ */
+ProductSchema.index({ status: 1, searchText: 1 });
 
 ProductSchema.index({ category: 1, brand: 1, status: 1 });
 ProductSchema.index({ name: 1 });
