@@ -78,7 +78,8 @@ describe('Query plans (e2e)', () => {
 
     expect(main.plan).not.toContain('COLLSCAN');
     expect(main.sortInMemory).toBe(false);
-    expect(main.returned).toBe(PAGE);
+    // PAGE + 1: one extra product only tells us "there is more".
+    expect(main.returned).toBe(PAGE + 1);
     // Some slack (2x) for drafts the index can't skip in other shapes,
     // but nowhere near "all published products" (480 here).
     expect(main.docsRead).toBeLessThanOrEqual(PAGE * 2);
@@ -97,8 +98,40 @@ describe('Query plans (e2e)', () => {
 
     expect(main.plan).not.toContain('COLLSCAN');
     expect(main.sortInMemory).toBe(false);
-    expect(main.returned).toBe(PAGE);
+    // PAGE + 1: one extra product only tells us "there is more".
+    expect(main.returned).toBe(PAGE + 1);
     expect(main.docsRead).toBeLessThanOrEqual(PAGE * 2);
+  });
+
+  it('the storefront list no longer counts every product (no count question)', async () => {
+    const queries = await captureQueries(connection(), () =>
+      t.http().get(`/store/products?limit=${PAGE}`).expect(200),
+    );
+    const productQueries = queries.filter((q) => q.collection === 'products');
+    expect(productQueries.map((q) => q.kind)).toEqual(['find']);
+  });
+
+  it('a far page with a cursor reads about 20 index entries, not everything before it', async () => {
+    // Walk to the 20th page (400 products in) by following nextCursor.
+    let after = '';
+    for (let page = 0; page < 20; page++) {
+      const res = await t
+        .http()
+        .get(`/store/products?limit=${PAGE}${after ? `&after=${after}` : ''}`)
+        .expect(200);
+      after = encodeURIComponent(res.body.nextCursor as string);
+    }
+
+    const queries = await captureQueries(connection(), () =>
+      t.http().get(`/store/products?limit=${PAGE}&after=${after}`).expect(200),
+    );
+    const main = onlyFind(queries, 'products');
+
+    expect(main.sortInMemory).toBe(false);
+    // With skip, this would be about 420 keys. With the bookmark, MongoDB
+    // jumps straight to it.
+    expect(main.keysRead).toBeLessThanOrEqual((PAGE + 1) * 2);
+    expect(main.docsRead).toBeLessThanOrEqual((PAGE + 1) * 2);
   });
 
   it('the admin product list (all statuses, newest first) uses an index, does not sort in memory, and reads about 20 products', async () => {
