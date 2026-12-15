@@ -488,7 +488,7 @@ With a goal, "is it fast enough?" becomes a yes/no question. Later (Phase 11), t
 - [x] `minPrice` / `maxPrice` / `inStock` / `hasDiscount` on products, updated in the same transaction everywhere; migration; nightly check job
 - [x] Search uses an index; Arabic variants tested
 - [x] Query-count tests: no request asks more questions when the list is longer
-- [ ] Redis cache for the category tree and product pages: deleted after changes, TTL, one rebuild at a time, still works without Redis
+- [x] Redis cache for the category tree and product pages: deleted after changes, TTL, one rebuild at a time, still works without Redis
 - [ ] `$indexStats` checked; unused indexes hidden, then removed; cost of saving measured
 - [ ] "After" load test and speed goals written down
 - [ ] `docs/11-performance.md` written; Flutter changes shared
@@ -791,3 +791,34 @@ The plain version is "`createdAt < c`, OR (`createdAt = c` AND `_id < id`)". Wri
 **The surprise: every test passed on the first run.** Our code already loads lists with `$in`, so there was no N+1 to fix. But a test that has never been red might be a test that can't fail. So we **broke the code on purpose** for a moment: `attachVariants` loaded variants with one query **per product**. The product-list test went red: **7** questions for 5 products, **32** for 30. Then we undid the change. Now we know the test catches N+1, and that the code doesn't have it. **Lesson: when a new test passes right away, make it fail once on purpose before you trust it.**
 
 **Not done: `.lean()` and projections.** The guide lists them as free improvements. The product list still builds full Mongoose documents and sends every field, including the long `description`. With the list now at about 42 ms p95, and both changes touching the response the app reads (the `id` field and which fields are present), we left them out of this phase. They are a good small follow-up, measured with the bench like everything else.
+
+### Step 8: a Redis cache for the tree and product pages
+
+**What we built** (`src/cache/`): `CacheService.getOrBuild(key, ttl, load)`. It works like a note on your desk: the first request looks the answer up in MongoDB and writes the note in Redis; the next requests just read the note.
+
+- **What we cache:** only answers that are **the same for everyone**: the category tree (`categories:tree`) and each product page (`product:<slug>`). Never a cart, an order or anything personal (a test checks that no cart key exists in Redis).
+- **TTL:** 10 minutes, ±10% at random, so notes made together don't all expire in the same second.
+- **After a change: save in MongoDB first, then delete the note** (we never rewrite it). The next reader builds a fresh one.
+  - Product pages: `ProductSummaryService.refresh()` deletes the page. Every write that can change a product page already goes through it (Step 5): product edit, archive, variant add/edit/delete, and stock crossing zero (checkout, cancel, payment re-reserve, inventory adjust). One place, not ten. The page shows only "in stock: yes/no", never the count, so a stock change that stays above zero changes nothing on the page.
+  - A **slug change** also deletes the note under the **old** slug, or the old address would keep working for 10 minutes.
+  - Inside a **transaction**, the delete waits until the transaction has ended. If we deleted first, another request could rebuild the note from the **old** data before our commit, and it would stay wrong for 10 minutes.
+  - Categories: any change deletes the tree **and every product page** (each page shows its category's name). Category changes are rare admin actions, so this is fine.
+  - The nightly summary check (Step 5) deletes the pages it fixes.
+- **One rebuild at a time** (the "stampede" problem): when the note is missing, the first request takes a short lock (`SET ... NX PX 5000`) and rebuilds. The others wait up to 1 s for the note. **Test:** 50 requests at once on an empty cache ask MongoDB **once**.
+- **Redis down must not mean shop down.** The cache has its **own** Redis connection, set to fail fast (`enableOfflineQueue: false`, `commandTimeout: 200`). On any Redis error, we log at most one warning per 10 s and ask MongoDB. **Test:** the app is started with a Redis that doesn't exist, and the tree and a product page still answer 200. Errors from the loader itself (a 404) are **not** treated as Redis errors, and a 404 is never cached.
+
+**Tests:** `test/cache.e2e-spec.ts`, 13 tests. Red first: the "zero questions the second time", "MongoDB asked once", TTL and "no cart key" tests failed; the "change shows at once" tests passed, because without a cache nothing can be stale. So we **broke the code on purpose** again: we removed the delete in `refresh()`. Three tests went red (price change, last unit sold, unpublished). Then we put it back. Full suites: 251 e2e and 64 unit tests pass.
+
+**The numbers** (`bench/results/step8-cache.json`, 20 connections):
+
+| Request | p95 before (Step 6) | p95 after | Requests/s before → after |
+|---|---|---|---|
+| One product page | 10.6 ms | **1.6 ms** | 2,573 → **17,116** |
+| Category tree | 10.5 ms | **1.9 ms** | 2,576 → **12,599** |
+| First page (not cached) | 43.7 ms | 38.7 ms | unchanged |
+
+**What we learned:**
+1. **The hard part of a cache is not reading, it's deleting.** Reading is 10 lines. Knowing **every** place that changes a cached answer is the real work. Step 5 gave us that for free: one `refresh()` that every product write already calls.
+2. **"Delete after commit", not "delete, then commit".** The order matters, and it's invisible in normal tests. You only see it when two requests overlap.
+3. **We did not cache the product list.** It has thousands of combinations (category × price × sort × cursor), each one changes on many writes, and with Steps 3–5 it's already about 40 ms. A cache there would add many delete rules for a small gain.
+4. **A cache hides problems.** The first request after a change is still the slow, uncached one. That's why we fixed the queries first (Steps 3–7) and added the cache last.
