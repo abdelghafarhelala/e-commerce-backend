@@ -20,6 +20,10 @@ import { Category } from '../categories/schemas/category.schema';
 import { DiscountType } from '../products/enums/discount-type.enum';
 import { InventoryMovementType } from '../products/enums/inventory-movement-type.enum';
 import { ProductStatus } from '../products/enums/product-status.enum';
+import {
+  computeProductSummary,
+  SummaryVariant,
+} from '../products/product-summary';
 import { InventoryMovement } from '../products/schemas/inventory-movement.schema';
 import { ProductVariant } from '../products/schemas/product-variant.schema';
 import { Product } from '../products/schemas/product.schema';
@@ -214,7 +218,7 @@ async function bootstrap() {
     // ~8% of products are sold out (every variant at 0).
     const soldOut = faker.datatype.boolean({ probability: 0.08 });
 
-    products.push({
+    const product: Record<string, unknown> = {
       _id: productId,
       name,
       slug,
@@ -232,7 +236,9 @@ async function bootstrap() {
       discountValue: hasDiscount ? faker.number.int({ min: 5, max: 40 }) : null,
       createdAt,
       updatedAt: createdAt,
-    });
+    };
+    products.push(product);
+    const productVariants: SummaryVariant[] = [];
 
     const basePrice = randomPrice(5_000, 500_000); // 50.00 - 5,000.00 EGP
     const colors = faker.helpers.arrayElements(COLORS, { min: 1, max: 2 });
@@ -245,7 +251,7 @@ async function bootstrap() {
         const stock = soldOut ? 0 : faker.number.int({ min: 0, max: 100 });
         // ~5% of variants have their own discount, ~5% are switched off.
         const variantDiscount = faker.datatype.boolean({ probability: 0.05 });
-        variants.push({
+        const variant = {
           _id: variantId,
           product: productId,
           sku: `${slug.replace(/-/g, '_').toUpperCase()}_${v}`,
@@ -264,7 +270,9 @@ async function bootstrap() {
             : null,
           createdAt,
           updatedAt: createdAt,
-        });
+        };
+        variants.push(variant);
+        productVariants.push(variant);
         // The ledger must explain the stock: stock 20 => a +20 movement.
         if (stock > 0) {
           movements.push({
@@ -278,6 +286,15 @@ async function bootstrap() {
         }
       }
     }
+    // The variant summary (Phase 6, Step 5), computed by the same function
+    // the app uses. insertMany skips ProductSummaryService, so we do it here.
+    Object.assign(
+      product,
+      computeProductSummary(
+        product as Parameters<typeof computeProductSummary>[0],
+        productVariants,
+      ),
+    );
   }
 
   await insertInBatches(productModel, products);

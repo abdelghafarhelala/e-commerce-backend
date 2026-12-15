@@ -26,7 +26,8 @@
     "seed": "ts-node -r tsconfig-paths/register src/database/seed.ts",
     "migrate:string-refs": "ts-node -r tsconfig-paths/register src/database/migrations/2026-11-29-string-refs-to-objectid.ts",
     "bench": "node bench/storefront.mjs",
-    "bench:explain": "node bench/explain.mjs"
+    "bench:explain": "node bench/explain.mjs",
+    "migrate:product-summary": "ts-node -r tsconfig-paths/register src/database/migrations/2026-12-15-product-summary.ts"
   },
   "dependencies": {
     "@bull-board/api": "^9.14.0",
