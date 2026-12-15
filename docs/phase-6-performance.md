@@ -586,3 +586,58 @@ IXSCAN  (walk the status index: 79,742 "published" entries)
 | `IXSCAN { slug }, IXSCAN { name }` (search) | 59 | 976 ms | 1,657 ms |
 
 That's exactly what the table above predicted. In a real app you wouldn't know the queries in advance, so this log is how you'd **find** them. (We set the profiler back to off afterwards. It slows every query down a little.)
+
+### Step 3: the ESR indexes
+
+**What we added** (in `src/products/schemas/product.schema.ts`):
+
+```ts
+ProductSchema.index({ status: 1, category: 1, createdAt: -1, _id: -1 });
+ProductSchema.index({ status: 1, createdAt: -1, _id: -1 });
+```
+
+**Tests:** the two red tests from Step 2 turned green with no other change. Full suites: 189 e2e and 40 unit tests pass.
+
+**The plan, before and after** (one request, from `npm run bench:explain`; raw data in `bench/results/explain-step3.json`):
+
+| Request | Plan before | Plan after | Docs read before | Docs read after |
+|---|---|---|---|---|
+| First page | `IXSCAN {status}` + **SORT** | `IXSCAN {status, createdAt, _id}`, no sort | 79,742 | **20** |
+| One category | `IXSCAN {category, brand, status}` + **SORT** | `IXSCAN {status, category, createdAt, _id}`, no sort | 3,377 | **20** |
+| Far page (`page=2000`) | `IXSCAN {status}` + **SORT** | `IXSCAN {status, createdAt, _id}`, no sort | 79,742 | 20 docs, but **40,000 index keys** |
+
+**The load test, before and after** (20 connections, 30 s; raw data in `bench/results/step3-indexes.json`):
+
+| Request | p95 before | p95 after | Requests/second before → after |
+|---|---|---|---|
+| First page, newest first | 731 ms | **85 ms** (8.6x faster) | 31 → 334 |
+| One category | 62 ms | **39 ms** | 429 → 624 |
+| Price 100-500, in stock | over 10 s | over 10 s (unchanged, Step 5) | 0 → 0 |
+| Search "mug" | 7,839 ms | 3,265 ms (Step 6) | 2.4 → 7.4 |
+| Far page (`page=2000`) | 972 ms | **352 ms** | 24 → 65 |
+| One product page | 11 ms | 10 ms (not touched) | |
+| Category tree | 10 ms | 11 ms (not touched) | |
+
+**What we learned:**
+
+1. **Two lines of schema made the main page 8.6 times faster** and able to serve 10 times more requests per second. No code change. That's the power of an index in the right order.
+2. **Now we can see the cost of `skip`.** In Step 1, the far page was slow because of the sort, which hid `skip`. With the sort gone, the plan for `page=2000` reads only 20 documents, but walks **40,000 index entries** to get there. That's `skip` walking over everything before page 2,000. The far page (352 ms) is now 4 times slower than page 1 (85 ms), and it gets worse the further you go. Step 4 (cursors) fixes this.
+3. **What is left on the first page is the count.** The plan shows the 20 products take 0 ms in the database, but the "how many products in total?" question still reads 79,742 index entries (12 ms) on every request. Step 4 removes it for the storefront.
+4. **Search got faster without us touching it.** Search sorts newest first too, so MongoDB can now walk the new index in date order and stop once it has 20 matches, instead of scanning the `name` and `slug` indexes. But its count still reads every product, so it's still very slow. Step 6.
+
+**3.4: the old indexes, checked against the code** (we searched every query in `src/`, then used `explain` in `mongosh`):
+
+| Old index | Who uses it? | Verdict |
+|---|---|---|
+| products `{status}` (from `index: true`) | Nothing that the new `{status, createdAt, _id}` can't do: it starts with `status` | Redundant. Step 9 candidate |
+| products `{category}` (from `index: true`) | The admin list filtered by category without a status (`GET /products?category=...`) | Its job can also be done by `{category, brand, status}`, which starts with `category`. Step 9 candidate |
+| products `{category, brand, status}` | The storefront no longer picks it (the new index wins). Maybe the admin category filter | Step 9 decides, with `$indexStats` |
+| products `{brand}` (from `index: true`) | Nobody. The brand filter is an "ignore case" `$regex` (`^acme$` with `i`), which can't use it | Unused. Step 9 candidate |
+| products `{name}` | Only the "ignore case" search `$regex`, which walks all its keys | Step 6 replaces it |
+| products `{slug}` (unique) | The product page. Also keeps slugs unique | **Keep** (unique = correctness) |
+| product_variants `{product, price, stock, isActive}` | Every variant query asks by `product` only (`find({product})`, `$in`, `$lookup`). None asks by price or stock **together with** product | Redundant: there's also a separate `{product}` index, and both start with `product`. Step 9 candidate |
+
+**Two problems we found that the guide didn't plan for:**
+
+- **The admin product list sorts all 100,000 products.** Without a `status` filter (the admin sees all statuses), `find({}).sort({ createdAt: -1 })` can't use our new indexes (they start with `status`), so the plan is `COLLSCAN` + `SORT`: 100,000 documents read, 64 ms. The guide says admin lists "are small", but the products list isn't. Fix: a `{ createdAt: -1, _id: -1 }` index, if the admin list matters enough to pay for one more index.
+- **The brand filter can't use an index.** `brand` is matched with "ignore case" `$regex`. For a brand that doesn't exist, MongoDB walks all 79,742 published products to find nothing (201 ms). The same fix as search (Step 6) would work: save a lowercase copy of the brand and match it exactly.

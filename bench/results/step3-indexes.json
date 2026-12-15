@@ -1,0 +1,92 @@
+{
+  "at": "2026-12-15T11:30:26.561Z",
+  "base": "http://127.0.0.1:3001",
+  "durationSeconds": 30,
+  "connections": 20,
+  "rows": [
+    {
+      "name": "list",
+      "title": "First page, newest first",
+      "path": "/store/products?limit=20",
+      "requests": 10031,
+      "reqPerSec": 334.4,
+      "p50": 58,
+      "p95": 85.2,
+      "p99": 101.2,
+      "max": 146.3,
+      "errors": 0
+    },
+    {
+      "name": "category",
+      "title": "One category",
+      "path": "/store/products?limit=20&category=6b211effa78935415b03def2",
+      "requests": 18728,
+      "reqPerSec": 624.3,
+      "p50": 31.4,
+      "p95": 38.8,
+      "p99": 45,
+      "max": 135.6,
+      "errors": 0
+    },
+    {
+      "name": "price",
+      "title": "Price 100-500 EGP, in stock",
+      "path": "/store/products?limit=20&minPrice=10000&maxPrice=50000&inStock=true",
+      "requests": 0,
+      "reqPerSec": 0,
+      "p50": null,
+      "p95": null,
+      "p99": null,
+      "max": null,
+      "errors": 120
+    },
+    {
+      "name": "search",
+      "title": "Search \"mug\"",
+      "path": "/store/products?limit=20&search=mug",
+      "requests": 221,
+      "reqPerSec": 7.4,
+      "p50": 2522.6,
+      "p95": 3264.9,
+      "p99": 3328.2,
+      "max": 3593.7,
+      "errors": 0
+    },
+    {
+      "name": "farpage",
+      "title": "Far page (page=2000)",
+      "path": "/store/products?limit=20&page=2000",
+      "requests": 1952,
+      "reqPerSec": 65.1,
+      "p50": 305.8,
+      "p95": 352.3,
+      "p99": 452.8,
+      "max": 525.2,
+      "errors": 0
+    },
+    {
+      "name": "product",
+      "title": "One product page",
+      "path": "/store/products/oriental-bamboo-mouse-74632",
+      "requests": 78776,
+      "reqPerSec": 2625.9,
+      "p50": 7.2,
+      "p95": 10.3,
+      "p99": 12.3,
+      "max": 24.5,
+      "errors": 0
+    },
+    {
+      "name": "tree",
+      "title": "Category tree",
+      "path": "/store/categories/tree",
+      "requests": 77170,
+      "reqPerSec": 2572.3,
+      "p50": 7.4,
+      "p95": 10.5,
+      "p99": 12.6,
+      "max": 24.4,
+      "errors": 0
+    }
+  ]
+}
