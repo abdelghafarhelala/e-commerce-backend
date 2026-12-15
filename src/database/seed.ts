@@ -45,6 +45,44 @@ const COLORS = ['Black', 'White', 'Red', 'Blue', 'Green', 'Grey', 'Beige'];
 const SIZES = ['XS', 'S', 'M', 'L', 'XL'];
 const BRANDS = Array.from({ length: 25 }, () => faker.company.name());
 
+/**
+ * Real shops are uneven: a few big brands own most of the catalog.
+ * The first 5 brands get weight 10, the other 20 get weight 1
+ * => the big 5 own about 70% of the products.
+ */
+const WEIGHTED_BRANDS = BRANDS.map((value, i) => ({
+  value,
+  weight: i < 5 ? 10 : 1,
+}));
+
+/** Products are created over the last 2 years (for "newest first"). */
+const TWO_YEARS_MS = 2 * 365 * 24 * 60 * 60 * 1000;
+
+/**
+ * Faker never names a product "Mug", and never in Arabic. The bench searches
+ * for "mug", and Step 6 needs Arabic names with letter variants, so a few
+ * products get names from these lists.
+ */
+const MUG_NAMES = ['Ceramic Mug', 'Travel Mug', 'Coffee Mug', 'Blue Mug'];
+const ARABIC_NAMES = [
+  'أكواب سيراميك',
+  'اكواب زجاج',
+  'كوب قهوة',
+  'قميص قطن',
+  'حذاء رياضي',
+  'سماعة لاسلكية',
+  'مَكتبة خشب',
+  'إبريق شاي',
+];
+
+/** About 4% mugs, 10% Arabic names, the rest from faker. */
+function productName(): string {
+  const roll = faker.number.float({ min: 0, max: 1 });
+  if (roll < 0.04) return faker.helpers.arrayElement(MUG_NAMES);
+  if (roll < 0.14) return faker.helpers.arrayElement(ARABIC_NAMES);
+  return faker.commerce.productName();
+}
+
 const logger = new Logger('Seed');
 
 function slugify(text: string): string {
@@ -164,10 +202,17 @@ async function bootstrap() {
 
   for (let i = 0; i < productCount; i++) {
     const productId = new Types.ObjectId();
-    const name = faker.commerce.productName();
+    const name = productName();
     // Suffix with the index: faker WILL repeat names => duplicate slug/SKU (E11000).
-    const slug = `${slugify(name)}-${i + 1}`;
+    // Arabic names slugify to "", so they fall back to "product".
+    const slug = `${slugify(name) || 'product'}-${i + 1}`;
     const hasDiscount = faker.datatype.boolean({ probability: 0.2 });
+    // Explicit dates: insertMany only fills createdAt when it is missing.
+    const createdAt = new Date(
+      Date.now() - faker.number.int({ min: 0, max: TWO_YEARS_MS }),
+    );
+    // ~8% of products are sold out (every variant at 0).
+    const soldOut = faker.datatype.boolean({ probability: 0.08 });
 
     products.push({
       _id: productId,
@@ -177,7 +222,7 @@ async function bootstrap() {
       coverImage: faker.image.urlPicsumPhotos({ width: 600, height: 600 }),
       images: [],
       category: faker.helpers.arrayElement(leafCategoryIds),
-      brand: faker.helpers.arrayElement(BRANDS),
+      brand: faker.helpers.weightedArrayElement(WEIGHTED_BRANDS),
       status: faker.helpers.weightedArrayElement([
         { weight: 8, value: ProductStatus.Published },
         { weight: 1, value: ProductStatus.Draft },
@@ -185,6 +230,8 @@ async function bootstrap() {
       ]),
       discountType: hasDiscount ? DiscountType.Percentage : null,
       discountValue: hasDiscount ? faker.number.int({ min: 5, max: 40 }) : null,
+      createdAt,
+      updatedAt: createdAt,
     });
 
     const basePrice = randomPrice(5_000, 500_000); // 50.00 - 5,000.00 EGP
@@ -195,19 +242,28 @@ async function bootstrap() {
       for (const size of sizes) {
         v += 1;
         const variantId = new Types.ObjectId();
-        const stock = faker.number.int({ min: 0, max: 100 });
+        const stock = soldOut ? 0 : faker.number.int({ min: 0, max: 100 });
+        // ~5% of variants have their own discount, ~5% are switched off.
+        const variantDiscount = faker.datatype.boolean({ probability: 0.05 });
         variants.push({
           _id: variantId,
           product: productId,
           sku: `${slug.replace(/-/g, '_').toUpperCase()}_${v}`,
           options: { color: color.toLowerCase(), size },
-          price: basePrice,
+          // Bigger sizes cost a bit more: 0-10% on top of the base price.
+          price:
+            basePrice +
+            faker.number.int({ min: 0, max: Math.floor(basePrice / 10) }),
           stock,
           lowStockThreshold: 5,
-          isActive: true,
+          isActive: faker.datatype.boolean({ probability: 0.95 }),
           images: [],
-          discountType: null,
-          discountValue: null,
+          discountType: variantDiscount ? DiscountType.Percentage : null,
+          discountValue: variantDiscount
+            ? faker.number.int({ min: 5, max: 30 })
+            : null,
+          createdAt,
+          updatedAt: createdAt,
         });
         // The ledger must explain the stock: stock 20 => a +20 movement.
         if (stock > 0) {
