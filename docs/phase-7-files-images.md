@@ -1,0 +1,437 @@
+# Phase 7: Files and images
+
+> Part of the [Backend Learning Roadmap](./ROADMAP.md). Needs [Phase 6](./phase-6-performance.md) merged.
+
+This guide is written for someone **learning** backend. Every new word is explained the first time it appears, and there is a **word list** right below. If a sentence still doesn't make sense, that's a bug in this guide: ask, and we fix the guide.
+
+---
+
+## Words you will meet (read this first)
+
+| Word | What it means, in plain words |
+|---|---|
+| **File storage / object storage** | A service made only for keeping files ("objects"): photos, PDFs, videos. You give it a file and a name, it keeps it safe, and gives it back when asked. It is **not** our server's disk. |
+| **S3** | Amazon's object storage. Its way of talking (its "API") became a standard: many other services speak "S3" too. |
+| **MinIO** | A free object storage that speaks S3 and runs in Docker. We use it on our laptops, so we don't need an Amazon account to learn. |
+| **Cloudflare R2** | Another object storage that speaks S3, often cheaper in production. Our code will work with MinIO, S3 or R2 by changing settings only. |
+| **Bucket** | A big folder in object storage, like `ecommerce`. |
+| **Key** | The full name of a file inside a bucket, like `images/6b21.../600.webp`. It looks like a path, but it's just a name. |
+| **Upload** | Sending a file from the phone (or the admin's browser) to a storage. |
+| **Pre-signed URL** | A link our server creates and **signs** with its secret key. It means: "whoever has this link may upload **one** file, with **this** name, **this** type and **this** size, in the next **5 minutes**". The phone uploads straight to the storage with it. Our server never touches the file's bytes. Explained in Step 2. |
+| **Signature** | A code computed from the request's details and a secret key. If anyone changes a detail (the size, the name...), the signature no longer matches and the storage refuses the request. |
+| **Content-Type (MIME type)** | A label saying what a file is: `image/jpeg`, `image/png`, `application/pdf`. The phone **chooses** this label, so it can lie. |
+| **Magic bytes** | The first few bytes of a file, which show what it really is. Every JPEG starts with `FF D8 FF`, every PNG with `89 50 4E 47`. Checking them catches a "photo" that is really something else. |
+| **Thumbnail** | A small copy of an image (200 px wide, for example), so a list of products doesn't download 20 big photos. |
+| **WebP** | A modern image format: the same photo, about 30% smaller than JPEG. Every current phone and browser can show it. |
+| **EXIF** | Hidden information inside a photo: the camera model, the date, sometimes the **GPS position** where it was taken. We remove it. |
+| **Orphan file** | A file that nobody uses any more: its product was deleted, or the admin uploaded it and then never saved the product. It still costs money to keep. |
+| **Lifecycle rule** | A rule we give the storage, like "delete every file under `incoming/` after 1 day". The storage applies it by itself. |
+| **CDN** | Servers around the world that keep copies of our public files close to users, so photos load fast everywhere. Phase 11. |
+| **Port / adapter** | From Phase 4: our code talks to an **interface** ("the port", here `FileStorage`), and a small class ("the adapter") does the real work for one service (S3/MinIO). Swapping services means swapping the adapter only. |
+
+---
+
+## Why this phase exists
+
+Today our products have images, but **we don't handle any files**. The admin types image **links** (URLs) by hand:
+
+```json
+{ "name": "Blue Mug", "coverImage": "https://somewhere.com/mug.jpg", "images": ["https://..."] }
+```
+
+Where do those links come from? The admin must upload the photos **somewhere else** first, then copy the links. That's the first problem. Here are all of them:
+
+| Problem | What happens today |
+|---|---|
+| No upload at all | The admin needs another website to host the photos |
+| Any link is accepted | A link can point to a 12 MB photo, to a page that is deleted next week (broken image), or to a server that tracks who looks at it |
+| No small copies | A list of 20 products makes the phone download 20 full-size photos. That's slow and costs the shopper mobile data |
+| Hidden data in photos | A photo taken on a phone can contain the GPS position of the admin's home |
+| Nothing is cleaned up | (Once we store files ourselves) deleted products would leave their photos behind forever |
+
+**The goal of this phase:** the admin picks a photo in the admin app, it's uploaded **straight to the storage**, our server checks it, makes small WebP copies in the background, and attaches it to a product. Files nobody uses are removed automatically.
+
+Same rule as every phase: **write the test first, watch it fail, then make it pass.**
+
+---
+
+## The big picture: three ways to upload a file
+
+**Way 1: through our server.** The phone sends the photo to our API, our API saves it.
+
+```
+Phone ──(4 MB photo)──> Our server ──(4 MB again)──> Storage
+```
+
+It looks simple, but:
+- **Our server waits** for the whole file. On a slow phone network, a 4 MB upload can take a minute. During that minute, one of our server's connections is busy doing nothing useful. 50 admins uploading = 50 busy connections.
+- **Memory or disk fills up.** The file passes through our server's memory or its disk. Big files, or many at once, can crash it.
+- **Every byte travels twice**, and we pay for both trips.
+- With several servers (Phase 11), a file saved on server A's disk doesn't exist on server B.
+
+**Way 2: a pre-signed URL (what we'll build).** Our server only **gives permission**. The file goes straight to the storage.
+
+```
+1. Phone ──"I want to upload a 2 MB JPEG"──> Our server
+2. Our server ──"OK, here's a link valid 5 minutes, for exactly that file"──> Phone
+3. Phone ──(2 MB photo)──> Storage           (our server is not involved)
+4. Phone ──"done"──> Our server ──> checks the file, makes the small copies (in the background)
+```
+
+Our server only handles small JSON messages. The storage, which is built for big files, does the heavy work.
+
+**Way 3: a third-party upload service** (Cloudinary, Uploadcare...). They do everything, including thumbnails. It's a valid choice for a real business. But it hides exactly what we want to learn, so we do Way 2.
+
+---
+
+## The steps
+
+```
+Step 0   MinIO in Docker, settings, and a FileStorage port with an S3 adapter
+Step 1   An "uploads" collection: every file we know about, and its state
+Step 2   Ask for permission: the pre-signed upload link
+Step 3   "Upload finished": check the file really arrived
+Step 4   The background job: check what the file really is, make WebP sizes, remove EXIF
+Step 5   Attach images to products, variants and categories
+Step 6   Serving images: public links that can be cached forever
+Step 7   Cleaning up orphan files
+Step 8   Old image links (the ones in the database today)
+```
+
+---
+
+## Step 0: MinIO, settings, and the storage port
+
+### 0.1 MinIO in docker-compose
+
+We add a `minio` service next to Mongo and Redis:
+- port **9000**: the S3 API (what our code talks to);
+- port **9001**: a web console, to look inside the buckets with your eyes (like Mailpit for emails).
+
+A small one-time setup container creates two buckets, `ecommerce` (dev) and `ecommerce-test` (tests), and gives them their rules (Step 6 and Step 7).
+
+> **Disk space:** the MinIO image is about 200 MB, and `sharp` (Step 4) about 30 MB. Check that you have room before `docker compose up`.
+
+### 0.2 New settings
+
+All of them get a **default** that works with the local MinIO, so most people need nothing in `.env`:
+
+| Setting | Default | What it is |
+|---|---|---|
+| `STORAGE_ENDPOINT` | `http://localhost:9000` | Where the S3 API is. For real S3, leave it empty |
+| `STORAGE_REGION` | `us-east-1` | S3 needs a region, even MinIO (any value works there) |
+| `STORAGE_BUCKET` | `ecommerce` | The bucket |
+| `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` | (MinIO's local login) | The storage's username and password. Real values go only in `.env`, never in git |
+| `STORAGE_PUBLIC_URL` | `http://localhost:9000/ecommerce` | The start of every public image link (later, the CDN's address) |
+| `UPLOAD_MAX_BYTES` | `10485760` (10 MB) | The biggest file we accept |
+
+Like every setting, they're checked when the app starts (`src/config/env.validation.ts`). The tests force the `ecommerce-test` bucket, just like they force the `ecommerce_test` database. A helper refuses any bucket whose name doesn't end in `-test`.
+
+### 0.3 The `FileStorage` port
+
+Same idea as payments in Phase 4. The rest of the app never imports the AWS library directly; it uses our own small interface:
+
+```ts
+interface FileStorage {
+  /** A link that allows ONE upload of exactly this key, type and size. */
+  presignUpload(key: string, contentType: string, size: number, expiresInSeconds: number): Promise<string>;
+  /** Size and type of a stored file, or null if it doesn't exist. */
+  head(key: string): Promise<{ size: number; contentType: string } | null>;
+  read(key: string, maxBytes: number): Promise<Buffer>;
+  write(key: string, body: Buffer, contentType: string, cacheControl: string): Promise<void>;
+  delete(keys: string[]): Promise<void>;
+}
+```
+
+One adapter, `S3FileStorage`, uses the official AWS library (`@aws-sdk/client-s3`). It works with MinIO, S3 and R2, because they all speak S3. A fake in-memory adapter is used for unit tests and for the "storage is down" test.
+
+**Tests for this step:** the adapter's real round trip against MinIO (write, head, read, delete). And the guard: a test setup pointing at a bucket without `-test` refuses to start.
+
+---
+
+## Step 1: The `uploads` collection
+
+Every file gets a document **before** it exists in the storage. This is how we know which files are ours, who uploaded them, and whether they are used.
+
+```ts
+{
+  _id,                         // also used in the key: incoming/<_id>
+  purpose: 'product-image',    // or 'category-image'
+  uploadedBy: <admin user id>,
+  declaredType: 'image/jpeg',  // what the app SAID
+  declaredSize: 2_345_678,
+  status: 'pending',           // see below
+  sizes: { small: 'images/<_id>/200.webp', medium: '...600.webp', large: '...1200.webp' },
+  width, height,               // of the original, after checking
+  attachedTo: null,            // { kind: 'product', id } once used
+  rejectedReason: null,
+  orphanedAt: null,            // Step 7
+  createdAt, updatedAt,
+}
+```
+
+Its life, as a **state machine** (like orders in Phase 3: only these moves are allowed):
+
+```
+pending ──(app says "done", file is there)──> processing ──(job OK)──> ready
+   │                                              │
+   └──(never finished, 1 day)──> expired          └──(not a real image / too big)──> rejected
+```
+
+- `pending`: we gave a link, the file may or may not be uploaded yet.
+- `processing`: the file arrived; the background job is checking it.
+- `ready`: checked, small copies made. Only `ready` images can be attached to a product.
+- `rejected`: not an image, too big, too many pixels... The reason is saved and shown to the admin.
+- `expired`: the app never said "done". Nothing to keep.
+
+**Tests for this step:** unit tests of the allowed moves (e.g. `pending → ready` directly is refused).
+
+---
+
+## Step 2: Asking for permission (the pre-signed link)
+
+```
+POST /admin/uploads
+{ "purpose": "product-image", "contentType": "image/jpeg", "size": 2345678 }
+
+201 →
+{
+  "id": "6b21...",
+  "uploadUrl": "http://localhost:9000/ecommerce/incoming/6b21...?X-Amz-Signature=...",
+  "method": "PUT",
+  "headers": { "Content-Type": "image/jpeg", "Content-Length": "2345678" },
+  "expiresAt": "2026-12-16T10:05:00Z"
+}
+```
+
+What the server checks **before** giving the link:
+- the user is an admin (shoppers can't upload in this phase);
+- `contentType` is in our list: `image/jpeg`, `image/png`, `image/webp`. **Not SVG**: an SVG file can contain JavaScript, which would run in the browser of anyone who opens it;
+- `size` is more than 0 and at most `UPLOAD_MAX_BYTES`;
+- a limit on how many links one admin can ask for per minute (we have a rate limiter since Phase 5).
+
+**We choose the file's name (the key), never the app.** The key is `incoming/<upload id>`. If the app could choose, someone could send `../../products/other.jpg` or overwrite another file.
+
+**What the signature locks:** the key, the `Content-Type` and the `Content-Length` (the size). If the app sends a bigger file, or another type, the storage itself answers `403` and stores nothing. The link expires after 5 minutes.
+
+> **Why `PUT` and not `POST`?** Amazon S3 also has "POST uploads" with a size **range** (`content-length-range`). But Cloudflare R2 doesn't support them. A signed `PUT` with the exact size works on S3, R2 and MinIO, so our code stays portable. The cost: the app must say the exact size first, which it always knows.
+
+**Tests for this step (all red first):**
+- a shopper gets `403`; no token gets `401`;
+- `image/svg+xml`, `application/pdf` → `400 UPLOAD_TYPE_NOT_ALLOWED`; 0 bytes or 11 MB → `400 UPLOAD_TOO_LARGE`;
+- the link **really works** against MinIO: the test uploads a small JPEG with `fetch` → `200`;
+- the link **really refuses** a different file: a bigger body, or another `Content-Type` → `403` from MinIO;
+- an `uploads` document exists with `status: pending`.
+
+---
+
+## Step 3: "Upload finished"
+
+```
+POST /admin/uploads/:id/complete   →   202 { "id": "...", "status": "processing" }
+```
+
+Why not trust the app? Because the app might say "done" when the upload actually failed, or never call this at all. So the server checks the storage itself:
+- the upload exists, is `pending`, and belongs to **this** admin (another admin's id → `404`, like the IDOR rule from Phase 3);
+- `head(incoming/<id>)` says the file is there, with the declared size. If not → `409 UPLOAD_NOT_FOUND` ("upload the file first");
+- then `status: processing`, and a job is added to the queue (Phase 5). The answer is `202 Accepted`: "received, still working on it".
+
+Calling `complete` twice is fine: the second call sees `processing` (or `ready`) and answers the same thing. Same idea as idempotency in Phase 3.
+
+**Tests for this step:** complete before uploading → `409`; another admin's upload → `404`; twice → same answer, **one** job; after complete → status `processing`, one job in the queue.
+
+---
+
+## Step 4: The background job: check and make the sizes
+
+Why in the background? Resizing a big photo takes 100–500 ms of CPU. Doing it inside the request would slow the API for everyone (Phase 5's lesson).
+
+The job (`images` queue, run by the worker) does this:
+
+1. **Read the file** from `incoming/<id>` (at most `UPLOAD_MAX_BYTES`).
+2. **Check what it really is.** We open it with **`sharp`** (a fast image library). If sharp can't read it as a JPEG, PNG or WebP, it isn't one, whatever the app said. → `rejected: 'not an image'`. This also checks the magic bytes.
+3. **Check the pixels**, not only the bytes. A 1 MB PNG can be 30,000 × 30,000 pixels: opening it needs gigabytes of memory and can crash the worker. This is called a **decompression bomb**. We set sharp's `limitInputPixels` (for example 40 million pixels) → `rejected: 'too many pixels'`.
+4. **Turn it the right way.** Phone photos are often stored sideways, with an EXIF note saying "rotate 90°". We apply the rotation, then **remove all EXIF** (GPS, camera, dates).
+5. **Make 3 WebP sizes:** `200.webp` (lists, cart), `600.webp` (product page), `1200.webp` (zoom). Never bigger than the original.
+6. **Write them** to `images/<id>/...` with `Cache-Control: public, max-age=31536000, immutable` (Step 6).
+7. **Delete the original** from `incoming/`. We don't keep it: it may contain EXIF, and nobody needs it.
+8. `status: ready`, save `width`, `height`, `sizes`.
+
+**The job must be safe to run twice** (Phase 5: a job can be retried after a crash). Writing the same keys again just replaces them with the same content, and step 8 only moves `processing → ready`. If the original is already gone and the sizes exist, the job just finishes.
+
+**Tests for this step (with real files from `test/fixtures/`):**
+- a JPEG → `ready`, three WebP files exist, the biggest is at most 1200 px wide, and the original is gone;
+- a text file renamed `.jpg` and declared `image/jpeg` → `rejected`, nothing public was written;
+- a tiny-but-huge PNG (the "bomb") → `rejected: too many pixels`, the worker is still alive;
+- a photo with GPS EXIF → the WebP files have no EXIF;
+- a sideways photo (EXIF "rotate") → the small copy is upright (width < height);
+- the job run twice → same result, no error.
+
+---
+
+## Step 5: Attaching images to products, variants and categories
+
+The admin now sends **upload ids**, not links:
+
+```json
+POST /products
+{ "name": "Blue Mug", "category": "...", "imageIds": ["6b21...", "6b22..."] }   // first = cover
+```
+
+The server checks, **in the same transaction** as saving the product:
+- each id is a `ready` upload with the right purpose (`product-image` for products) → otherwise `400 IMAGE_NOT_READY` / `IMAGE_WRONG_PURPOSE`;
+- it isn't already used by **another** product (one image, one owner: that makes cleanup simple) → otherwise `409 IMAGE_IN_USE`;
+- then it marks the uploads `attachedTo: { kind: 'product', id }`, and un-marks the images that were removed (they become orphan candidates, Step 7).
+
+**What the shopper app receives stays compatible.** `coverImage` and `images` are still URL strings (the 600 px version), so old app versions keep working. A new field gives every size:
+
+```json
+"coverImage": "http://localhost:9000/ecommerce/images/6b21.../600.webp",
+"images": ["..."],
+"imageSet": [{ "small": ".../200.webp", "medium": ".../600.webp", "large": ".../1200.webp", "width": 1200, "height": 1600 }]
+```
+
+`width` and `height` let the app reserve the right space before the image loads, so the page doesn't "jump".
+
+The same for variants (`imageIds`) and categories (`imageId`). Cart lines and order snapshots (Phase 3) use the **small** size.
+
+**Tests for this step:** create and update with ids; `pending`, `rejected`, wrong-purpose and already-used ids are refused; removing an image from a product frees it; the storefront answer has the URLs and `imageSet`; the cart and a new order show the small URL.
+
+---
+
+## Step 6: Serving images
+
+Product images are **public**: anyone can see a product photo. So the `images/` part of the bucket is readable by anyone, while `incoming/` stays private (unchecked files are never public).
+
+**Each key is used once, forever.** A new photo gets a new upload id, so a new key. A file under a key **never changes**. That's why we can tell phones and CDNs: "keep this for a year, it will never change" (`immutable`). Changing a product's photo = new key = the app downloads the new one. No cache to delete, unlike Phase 6.
+
+Private files (invoices, for example) would use short **pre-signed download** links instead. We don't have any yet.
+
+**Tests for this step:** an image URL from the storefront answer downloads with no token (`200`, `Content-Type: image/webp`, the long `Cache-Control`); an `incoming/` key without a signature → `403`.
+
+---
+
+## Step 7: Cleaning up orphan files
+
+Files cost money every month, so we remove the ones nobody uses. The hard part is being **sure** nobody uses them. Deleting a photo that's still shown is much worse than keeping an extra one.
+
+**Where can orphans come from?**
+
+| Case | How we clean it |
+|---|---|
+| The app asked for a link but never uploaded, or never said "done" | A **lifecycle rule** on `incoming/`: the storage deletes anything older than 1 day by itself. A nightly job marks those uploads `expired` |
+| Uploaded and `ready`, but never attached (the admin closed the page) | Orphan candidate after 1 day |
+| Removed from a product, or its product/variant/category was deleted | Orphan candidate from that moment |
+| `rejected` | The job already deleted the original; nothing public was written |
+
+**Careful: orders.** Phase 3 copies the image link into each order line, so an old order still shows what was bought. If the product is deleted, its photo is still used **by the order**. So the cleanup must also check orders before deleting anything. We save the upload id in the order line too (`imageId`), with an index, so this check is fast.
+
+**Two steps, like hiding an index before dropping it (Phase 6, Step 9):**
+1. **Mark:** each night, the job finds candidates and checks every place that can use an image: products, variants, categories, **orders**. Still unused → `orphanedAt: now`. Used again → `orphanedAt: null`.
+2. **Sweep:** an upload that has been an orphan for **7 days** (still checked again, right before) → delete its files, then its document.
+
+The 7 days give a safety margin: a bug in the "is it used?" check shows up in the logs as "would delete X" long before anything is really deleted. The job logs how many files it marked and deleted. A `dryRun` option only logs.
+
+**Tests for this step:** a never-completed upload becomes `expired`; an attached image is never marked; an image used only by an **order** is never deleted; a freshly removed image is marked but **not** deleted; after 7 days (we move the clock in the test) it's deleted from MinIO and from the collection; the job run twice → same result.
+
+---
+
+## Step 8: The old image links
+
+The database already has thousands of image links (the seed uses picsum.photos), and old app versions may still send links. What do we do?
+
+- **Reading:** old links keep working. A product with old links has no `imageSet`; the app shows `coverImage` as before.
+- **Writing:** we **stop accepting** new links in `coverImage` / `images` (`400 USE_IMAGE_IDS`). From now on, every image goes through the upload flow, so it's checked and resized. (See "Decisions" below.)
+- **The seed:** uploads a few real sample photos once (through the same `FileStorage` port) and reuses them, so dev data looks like production data.
+
+A migration of the old links (download each one, run it through the job) is possible, but not needed for a learning project: the seed data is fake anyway.
+
+---
+
+## The admin and Flutter flow
+
+```
+1. POST /admin/uploads { purpose, contentType, size }       → { id, uploadUrl, method, headers }
+2. PUT  uploadUrl  (with exactly those headers, the file as the body)   → 200 from the storage
+3. POST /admin/uploads/:id/complete                         → 202 { status: 'processing' }
+4. GET  /admin/uploads/:id  (every second, max ~10 s)        → { status: 'ready', sizes } or { status: 'rejected', reason }
+5. POST /products { ..., imageIds: [id, ...] }
+```
+
+- Steps 1–4 can run for several photos at the same time.
+- If step 2 fails (network), ask for a **new** link (step 1) and try again; an old link may have expired.
+- The shopper app only **reads**: use `imageSet` when it exists (`small` in lists, `medium` on the product page, `large` for zoom), otherwise `coverImage`.
+
+**Error codes:** `UPLOAD_TYPE_NOT_ALLOWED`, `UPLOAD_TOO_LARGE`, `UPLOAD_NOT_FOUND` (complete before the file arrived), `IMAGE_NOT_READY`, `IMAGE_WRONG_PURPOSE`, `IMAGE_IN_USE`, `USE_IMAGE_IDS`.
+
+---
+
+## When something goes wrong
+
+| What you see | Why it happens | What to do |
+|---|---|---|
+| The upload gets `403 SignatureDoesNotMatch` | The app sent different headers (type, size) than the ones we signed, or the clock is wrong | Send exactly the `headers` from step 1 |
+| The upload gets `403 Request has expired` | More than 5 minutes passed | Ask for a new link |
+| A CORS error in the admin's **browser** | The browser uploads to another address (the storage), and the storage must allow our admin site | Add the admin site's address to the bucket's CORS rules |
+| `complete` answers `409 UPLOAD_NOT_FOUND` | The upload didn't finish, or `complete` was called too early | Wait for the `200` of the upload first |
+| Status stays `processing` | The worker isn't running, or the job keeps failing | `npm run start:worker`; check the queue dashboard (Phase 5) |
+| `rejected: not an image` | The file isn't really a JPEG/PNG/WebP (maybe HEIC from an iPhone) | Ask the app to convert to JPEG before uploading |
+| A photo appears sideways | The rotation note (EXIF) wasn't applied before removing it | Rotate first, then remove EXIF (Step 4) |
+| An old order lost its photo | The cleanup didn't check orders | Step 7's order check; the 7-day delay is the safety net |
+| Disk full on our server | Files passing through the server | That's why we don't (pre-signed links) |
+
+---
+
+## Security, briefly (Phase 8 goes deeper)
+
+- Never trust the file **name**, the **type** or the **size** the app says. The signature enforces type and size; sharp checks what the file really is.
+- No SVG, no HTML: they can run scripts in a browser.
+- Unchecked files (`incoming/`) are never public.
+- Pixel limit: one small file must not be able to crash the worker.
+- Remove EXIF: photos can reveal where someone lives.
+- The storage's keys stay in `.env`, and the app only gets pre-signed links that expire in minutes.
+
+---
+
+## Decisions for you (before we start)
+
+1. **Old image links on write:** refuse them (`400 USE_IMAGE_IDS`, recommended: every image is then checked and resized), or keep accepting them next to `imageIds`?
+2. **Maximum file size:** 10 MB (recommended: enough for any phone photo; we resize anyway)?
+3. **Formats:** JPEG, PNG, WebP (recommended). Add HEIC (iPhone)? It needs extra libraries; the app can convert to JPEG instead.
+4. **Who can upload:** admins only in this phase (recommended). Shopper uploads (profile photos, review photos) can reuse the same flow later.
+
+---
+
+## Done checklist
+
+- [ ] MinIO in docker-compose (API + console), dev and test buckets created; settings validated with defaults; tests forced to the `-test` bucket
+- [ ] `FileStorage` port with an S3 adapter (works with MinIO, S3, R2) and an in-memory fake
+- [ ] `uploads` collection and its state machine (`pending → processing → ready | rejected`, `expired`)
+- [ ] `POST /admin/uploads`: allowed types, max size, rate limit, our own key; signed `PUT` that MinIO really enforces (tested)
+- [ ] `POST /admin/uploads/:id/complete`: checks the file is there, owner only, safe to call twice
+- [ ] Background job: real type check with sharp, pixel limit, rotation, EXIF removed, 3 WebP sizes, original deleted, safe to run twice
+- [ ] Products, variants and categories take `imageIds`; checked in the same transaction; responses keep `coverImage`/`images` and add `imageSet`
+- [ ] Public `images/`, private `incoming/`; long `Cache-Control` on images
+- [ ] Cleanup: lifecycle rule on `incoming/`; nightly mark (checks products, variants, categories **and orders**) and sweep after 7 days; dry run
+- [ ] Seed uses real uploaded sample images
+- [ ] `docs/12-files.md` written; Flutter flow shared
+- [ ] PR merged into `master`
+
+---
+
+## After this phase, you should be able to explain (in your own words)
+
+- Why uploading through our own server is a bad idea, and how a pre-signed link fixes it
+- What a signature protects, and why the server (not the app) chooses the file name
+- Why we check the file's **content**, not its name or its declared type
+- What a decompression bomb is, and how a pixel limit stops it
+- Why EXIF is removed, and why the rotation must be applied first
+- Why images are resized in a background job, and why that job must be safe to run twice
+- Why a file that never changes can be cached forever
+- How to clean up orphan files without ever deleting one that is still used (orders!)
+
+---
+
+## What actually happened
+
+(Filled in while we build it: what we did, the numbers, and what surprised us.)
