@@ -180,6 +180,8 @@ The DTOs already require integer prices in the smallest unit (`@IsInt()`, "price
 
 ## Phase 6 — Performance: queries, indexes, caching (≈ 2 weeks)
 
+📄 Step-by-step guide: [phase-6-performance.md](./phase-6-performance.md)
+
 Seed **100k products / 300k variants** first. Performance problems only show up with real amounts of data.
 
 **Problems you will hit**
