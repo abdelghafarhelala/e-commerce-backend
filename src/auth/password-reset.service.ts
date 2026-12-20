@@ -13,6 +13,7 @@ import { assertStrongPassword } from './password-policy';
 import { EVENTS_QUEUE } from '../jobs/queues';
 import { OutboxService } from '../outbox/outbox.service';
 import { User, UserDocument } from '../users/schemas/user.schema';
+import { AccessRevocationService } from './access-revocation.service';
 import { OneTimeTokensService } from './one-time-tokens.service';
 import { TokenPurpose } from './schemas/one-time-token.schema';
 import { Session, SessionDocument } from './schemas/session.schema';
@@ -28,6 +29,7 @@ export class PasswordResetService {
   constructor(
     @InjectConnection() private readonly connection: Connection,
     private readonly tokens: OneTimeTokensService,
+    private readonly revocations: AccessRevocationService,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     @InjectModel(Session.name)
     private readonly sessionModel: Model<SessionDocument>,
@@ -102,6 +104,7 @@ export class PasswordResetService {
 
   /** Uses the link: new password, every session revoked, owner notified. */
   async reset(token: string, newPassword: string): Promise<void> {
+    let revokeUserId: string | null = null;
     await this.connection.transaction(async (session) => {
       // Atomic "use once": check (unused, not expired) and use in one step.
       const link = await this.tokens.consume(
@@ -139,11 +142,17 @@ export class PasswordResetService {
         { session },
       );
       await this.tokens.cancel(user._id, TokenPurpose.PasswordReset, session);
+      // Access tokens already out stop working too (Phase 8, Step 4).
+      revokeUserId = user.id;
       await this.outbox.add(
         'auth.password_changed',
         { userId: user._id.toString() },
         session,
       );
     });
+    // After the commit: if the transaction failed, nothing must change.
+    if (revokeUserId) {
+      await this.revocations.revokeTokensIssuedBefore(revokeUserId);
+    }
   }
 }

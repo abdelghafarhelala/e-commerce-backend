@@ -340,7 +340,7 @@ Then: `docs/13-security.md` (the reference), and the module map / env table in `
 - [x] Login: no timing difference between unknown and known emails
 - [x] Password rules: 8 to 72 bytes, not the email/name, not a common password
 - [x] Email verification with one-time hashed tokens; checkout needs a verified email (per decision 2); migration marks existing users verified
-- [ ] Demote / delete / logout-all / password change take effect within seconds
+- [x] Demote / delete / logout-all / password change take effect within seconds
 - [ ] Injection tests on every input that reaches a query; `sanitizeFilter` on
 - [ ] Mass assignment tests; `PATCH /users/me` with its own small DTO
 - [ ] Route classification test (every route public, logged-in, or admin) and the ownership matrix
@@ -495,4 +495,37 @@ This section is filled in **while** we build the phase: what we did, the real nu
 2. **A refused link must not be used up.** If the address changed, `verify()` throws **inside** the transaction, so the "used" mark is rolled back too (same trick as the weak password in Step 2).
 3. **The old `password_resets` collection is simply left alone.** Its reset links lived 30 minutes, and MongoDB deletes expired ones by itself (TTL index). A reset link requested in the minutes before the deploy stops working: the user asks for a new one.
 4. **The new outbox row broke 13 old tests.** They check things like "paying writes ONE outbox row", and the shopper's sign-up had written a second one (`auth.email_verification_requested`). The tests were right, and so was the code. The helper was describing an impossible shopper: verified, but with their "Confirm your email" message still waiting to be sent. Now a verified test shopper has no such row left, like a real one.
+
+### Step 4: Taking access back
+
+**What we built (decision 4 = A + C):**
+- **A. 15-minute access tokens.** `JWT_ACCESS_EXPIRES` now has a default (`15m`) and a maximum (`1h`). The app **refuses to start** with a longer value, such as the old `90m`. Only `30s`/`15m`/`1h`-style values are accepted, turned into seconds for the JWT library.
+- **C. A "valid after" date per user, in Redis** ([`access-revocation.service.ts`](../src/auth/access-revocation.service.ts)). The JWT strategy checks it on every logged-in request: a token issued **before** that moment gets `401`. It's set when:
+  - an admin changes a user's **role** (both ways: a demoted admin and a promoted user). The app's next refresh gets a token with the new role, because refresh reads the user from the database;
+  - a user is **deleted**;
+  - the **password** changes (reset, or an admin setting a new one). An admin setting a password also ends every **session** (refresh token), like a reset always did; otherwise the old device would simply refresh;
+  - the user presses **logout-all**.
+- The key deletes itself after 1 hour (the longest a token can live). After that, every token issued before the date has expired anyway.
+- New tokens carry `iatMs`: the time they were issued, in **milliseconds**.
+
+**Numbers:**
+
+| | |
+|---|---|
+| Before | A demoted admin's token kept admin powers for up to **90 minutes**; logout-all left other devices logged in until their tokens expired |
+| After | **The next request** after the change gets `401` |
+| Cost | One Redis read per logged-in request: **0.114 ms** on average (5,000 reads measured) |
+| New tests | 10 e2e, 3 unit (the setting) |
+| Red first | 6 of 10 e2e failed. The 4 green were already true: refresh already gives the **current** role, nobody else is affected, and a name change takes nothing away. "Tokens live 15 minutes" was green only because the test setup now forces `15m`; the 2 unit tests for the setting's default and maximum were red |
+| Full suites | 113 unit, 445 e2e (54 files), all passing |
+
+**Broken on purpose, twice:**
+1. **The check skipped** in the JWT strategy: the same 6 tests went red.
+2. **Only `iat` (seconds), no `iatMs`:** 4 tests went red: every test where a **new** token is made in the same second as the revoke (refresh after a demotion, login again after logout-all, after a reset, after a promotion).
+
+**Surprises:**
+1. **Seconds are too coarse.** JWT's standard `iat` ("issued at") is in whole seconds. "Log out everywhere" at 10:00:00.950, then log in again at 10:00:00.990: the new token says `iat = 10:00:00`, which is **before** 10:00:00.950, so it would be refused. That's why tokens now also carry `iatMs`. Tokens made before this change have no `iatMs` and fall back to `iat`; they're gone 15 minutes after the deploy.
+2. **"Valid after" alone wasn't enough for a password change.** The old device's access token dies, but its **refresh** token would just get a new one. So an admin changing a password also ends the sessions (a reset already did). For a role change we keep the sessions on purpose: the user stays logged in, with the new role.
+3. **Redis became a must for every logged-in request.** If Redis is down, the check can't run, and the request fails (`500`) instead of trusting the token. That's the safer choice ("fail closed"), and Step 1's rate limits already made Redis a must for **every** request. Phase 11 (production) should run Redis with a replica.
+4. **Plain logout (one device)** still lets that device's access token live until it expires (at most 15 minutes). Ending one token at once would need a list of ended sessions checked on every request (option B), which we chose not to do.
 

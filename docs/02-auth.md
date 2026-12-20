@@ -65,7 +65,7 @@ Collection `sessions` ([schema](../src/auth/schemas/session.schema.ts)):
 - Secret: `JWT_ACCESS_SECRET`; expiry: `JWT_ACCESS_EXPIRES`
 - Payload: `{ sub: userId, email, role, sid: sessionId }`
 - Sent as `Authorization: Bearer …`, verified by `JwtStrategy`
-- Stateless: after logout the access token still works **until it expires**. Keep `JWT_ACCESS_EXPIRES` short (e.g. `15m`).
+- Mostly stateless: the signature and expiry are checked without the database. Since Phase 8, one tiny Redis read per request also checks the user's "valid after" date (set on role change, delete, password change and logout-all), so those take effect at once. `JWT_ACCESS_EXPIRES`: default `15m`, at most `1h`. Plain `logout` (one device) ends that device's refresh token; its access token lives until it expires. See [13-security.md](./13-security.md).
 
 ## Guards and roles (for other modules)
 

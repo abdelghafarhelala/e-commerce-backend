@@ -5,7 +5,9 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types, UpdateQuery } from 'mongoose';
+import { AccessRevocationService } from '../auth/access-revocation.service';
 import { assertStrongPassword } from '../auth/password-policy';
+import { Session, SessionDocument } from '../auth/schemas/session.schema';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { User, UserDocument } from './schemas/user.schema';
@@ -15,6 +17,9 @@ export class UsersService {
   constructor(
     @InjectModel(User.name)
     private readonly userModel: Model<UserDocument>,
+    @InjectModel(Session.name)
+    private readonly sessionModel: Model<SessionDocument>,
+    private readonly revocations: AccessRevocationService,
   ) {}
 
   /** Register and admin-made users: the password rules apply to both. */
@@ -58,20 +63,19 @@ export class UsersService {
 
   async update(id: string, updateUserDto: UpdateUserDto): Promise<User> {
     const changes: UpdateQuery<UserDocument> = { ...updateUserDto };
-    if (updateUserDto.password !== undefined || updateUserDto.email) {
-      const current = await this.findOne(id);
-      if (updateUserDto.password !== undefined) {
-        // Compared with the name/email the user WILL have after this change.
-        assertStrongPassword(updateUserDto.password, {
-          email: updateUserDto.email ?? current.email,
-          name: updateUserDto.name ?? current.name,
-        });
-      }
-      const newEmail = updateUserDto.email?.trim().toLowerCase();
-      if (newEmail && newEmail !== current.email) {
-        // A new address hasn't been proven yet (Phase 8, Step 3).
-        changes.emailVerifiedAt = null;
-      }
+    // Read first: the rules below compare the old and the new values.
+    const current = await this.findOne(id);
+    if (updateUserDto.password !== undefined) {
+      // Compared with the name/email the user WILL have after this change.
+      assertStrongPassword(updateUserDto.password, {
+        email: updateUserDto.email ?? current.email,
+        name: updateUserDto.name ?? current.name,
+      });
+    }
+    const newEmail = updateUserDto.email?.trim().toLowerCase();
+    if (newEmail && newEmail !== current.email) {
+      // A new address hasn't been proven yet (Phase 8, Step 3).
+      changes.emailVerifiedAt = null;
     }
     try {
       const user = await this.userModel
@@ -83,6 +87,7 @@ export class UsersService {
       if (!user) {
         throw new NotFoundException(`User ${id} not found`);
       }
+      await this.takeAccessBackIfNeeded(current, updateUserDto);
       return user;
     } catch (error) {
       if (error instanceof NotFoundException) {
@@ -90,6 +95,29 @@ export class UsersService {
       }
       this.throwIfDuplicateEmail(error);
       throw error;
+    }
+  }
+
+  /**
+   * Phase 8, Step 4. A new role: tokens already out carry the OLD role, so
+   * they stop working; the app refreshes and gets the new one. A new
+   * password: whoever knew the old one is logged out everywhere (sessions
+   * too, like a reset), else they'd simply refresh.
+   */
+  private async takeAccessBackIfNeeded(
+    before: User,
+    dto: UpdateUserDto,
+  ): Promise<void> {
+    const id = String((before as UserDocument)._id);
+    const roleChanged = dto.role !== undefined && dto.role !== before.role;
+    const passwordChanged = dto.password !== undefined;
+    if (passwordChanged) {
+      await this.sessionModel
+        .updateMany({ user: id, revokedAt: null }, { revokedAt: new Date() })
+        .exec();
+    }
+    if (roleChanged || passwordChanged) {
+      await this.revocations.revokeTokensIssuedBefore(id);
     }
   }
 
@@ -116,6 +144,9 @@ export class UsersService {
     if (!user) {
       throw new NotFoundException(`User ${id} not found`);
     }
+    // Their tokens are signed and not expired: without this, they'd keep
+    // working for up to 15 minutes. (Refresh already fails: no user.)
+    await this.revocations.revokeTokensIssuedBefore(id);
     return user;
   }
 

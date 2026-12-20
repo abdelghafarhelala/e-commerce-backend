@@ -1,5 +1,18 @@
 import Joi from 'joi';
 
+/** Access tokens never live longer than this (see JWT_ACCESS_EXPIRES). */
+export const MAX_ACCESS_TOKEN_SECONDS = 60 * 60;
+
+/** "30s", "15m", "1h" -> seconds. null for anything else. */
+export function durationSeconds(value: string): number | null {
+  const match = /^(\d+)(s|m|h)$/.exec(value);
+  if (!match) {
+    return null;
+  }
+  const unit = { s: 1, m: 60, h: 3600 }[match[2] as 's' | 'm' | 'h'];
+  return Number(match[1]) * unit;
+}
+
 /** Required only when PAYMENT_PROVIDER=xpay. */
 function xpayKeys() {
   const whenXPay = (schema: Joi.Schema) =>
@@ -101,7 +114,22 @@ export const envValidationSchema = Joi.object({
   TRUST_PROXY: Joi.number().integer().min(0).default(0),
 
   JWT_ACCESS_SECRET: Joi.string().min(32).required(),
-  JWT_ACCESS_EXPIRES: Joi.string().required(),
+  // How long an access token lives: 30s, 15m, 1h... at most 1 hour (Phase 8,
+  // decision 4). A token can't be taken back before it ends, except by the
+  // "valid after" check; Redis keeps those dates for MAX_ACCESS_TOKEN_SECONDS.
+  JWT_ACCESS_EXPIRES: Joi.string()
+    .default('15m')
+    .custom((value: string) => {
+      const seconds = durationSeconds(value);
+      if (seconds === null || seconds > MAX_ACCESS_TOKEN_SECONDS) {
+        throw new Error('too long');
+      }
+      return value;
+    })
+    .messages({
+      'any.custom':
+        '{{#label}} must be like 30s, 15m or 1h, and at most 1 hour',
+    }),
   // Refresh tokens are random strings stored as sessions (not JWTs),
   // so they need a lifetime but no signing secret.
   REFRESH_TOKEN_TTL_DAYS: Joi.number().integer().min(1).default(30),

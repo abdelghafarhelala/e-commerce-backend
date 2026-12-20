@@ -9,7 +9,9 @@ import { TooManyRequestsException } from '../common/errors/too-many-requests.exc
 import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
 import { RATE_LIMITS } from '../common/rate-limit/rate-limits';
 import { OutboxService } from '../outbox/outbox.service';
+import { AccessRevocationService } from './access-revocation.service';
 import { EMAIL_VERIFICATION_REQUESTED } from './email-verification.service';
+import type { AccessTokenPayload } from './strategies/jwt.strategy';
 import { Role } from '../users/enums/role.enum';
 import { SALT_ROUNDS, UserDocument } from '../users/schemas/user.schema';
 import { UsersService } from '../users/users.service';
@@ -51,6 +53,7 @@ export class AuthService {
     private readonly sessionModel: Model<SessionDocument>,
     private readonly rateLimiter: RateLimiterService,
     private readonly outbox: OutboxService,
+    private readonly revocations: AccessRevocationService,
   ) {
     this.refreshTtlMs =
       Number(configService.getOrThrow('REFRESH_TOKEN_TTL_DAYS')) * DAY_MS;
@@ -169,10 +172,12 @@ export class AuthService {
       .exec();
   }
 
+  /** Every device: refresh tokens (sessions) AND access tokens already out. */
   async logoutAll(userId: string): Promise<void> {
     await this.sessionModel
       .updateMany({ user: userId, revokedAt: null }, { revokedAt: new Date() })
       .exec();
+    await this.revocations.revokeTokensIssuedBefore(userId);
   }
 
   async listSessions(userId: string, currentSessionId: string) {
@@ -236,7 +241,8 @@ export class AuthService {
       email: user.email,
       role: user.role,
       sid: doc.id,
-    });
+      iatMs: Date.now(),
+    } satisfies AccessTokenPayload);
     return { accessToken, refreshToken };
   }
 

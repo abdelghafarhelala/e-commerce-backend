@@ -3,9 +3,11 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule, JwtSignOptions } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { PassportModule } from '@nestjs/passport';
+import { durationSeconds } from '../config/env.validation';
 import { OutboxModule } from '../outbox/outbox.module';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { UsersModule } from '../users/users.module';
+import { AccessRevocationService } from './access-revocation.service';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
@@ -36,8 +38,9 @@ import { JwtStrategy } from './strategies/jwt.strategy';
       useFactory: (configService: ConfigService) => ({
         secret: configService.getOrThrow<string>('JWT_ACCESS_SECRET'),
         signOptions: {
-          expiresIn: configService.getOrThrow(
-            'JWT_ACCESS_EXPIRES',
+          // Seconds (the setting is checked: "15m" -> 900, at most 1 hour).
+          expiresIn: durationSeconds(
+            configService.getOrThrow<string>('JWT_ACCESS_EXPIRES'),
           ) as JwtSignOptions['expiresIn'],
         },
       }),
@@ -46,6 +49,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
   controllers: [AuthController],
   providers: [
     AuthService,
+    AccessRevocationService,
     PasswordResetService,
     OneTimeTokensService,
     EmailVerificationService,
@@ -58,6 +62,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     RolesGuard,
     PasswordResetService,
     EmailVerificationService,
+    AccessRevocationService,
   ],
 })
 export class AuthModule {}

@@ -14,6 +14,8 @@ process.env.REDIS_URL = 'redis://localhost:6379/15';
 process.env.QUEUE_PREFIX = 'test';
 process.env.EMAIL_TRANSPORT = 'fake';
 process.env.APP_ROLE = 'all';
+// Access tokens as in production (Phase 8, decision 4), whatever .env says.
+process.env.JWT_ACCESS_EXPIRES = '15m';
 process.env.JOB_BACKOFF_MS = '10';
 process.env.ADMIN_ALERT_EMAILS = 'alerts@shop.test';
 delete process.env.QUEUE_DASHBOARD_PASSWORD;

@@ -240,3 +240,41 @@ describe('env validation: TRUST_PROXY', () => {
     }
   });
 });
+
+/** Phase 8, Step 4: short access tokens (decision 4). */
+describe('env validation: JWT_ACCESS_EXPIRES', () => {
+  const base = {
+    MONGO_URI: 'mongodb://localhost:27018/x',
+    REDIS_URL: 'redis://localhost:6379',
+    CORS_ORIGINS: 'http://localhost',
+    JWT_ACCESS_SECRET: 'x'.repeat(32),
+  };
+  const validate = (env: Record<string, unknown>) =>
+    envValidationSchema.validate(env) as {
+      error?: { details: { path: (string | number)[]; message: string }[] };
+      value: Record<string, unknown>;
+    };
+
+  it('is 15 minutes when not set', () => {
+    const { error, value } = validate(base);
+    expect(error).toBeUndefined();
+    expect(value.JWT_ACCESS_EXPIRES).toBe('15m');
+  });
+
+  it('accepts seconds, minutes or hours up to 1 hour', () => {
+    for (const ok of ['30s', '5m', '15m', '60m', '1h']) {
+      expect(
+        validate({ ...base, JWT_ACCESS_EXPIRES: ok }).error,
+      ).toBeUndefined();
+    }
+  });
+
+  it('refuses longer than 1 hour (a token can not be taken back sooner)', () => {
+    for (const bad of ['90m', '2h', '7d', '3600000', 'soon']) {
+      const { error } = validate({ ...base, JWT_ACCESS_EXPIRES: bad });
+      expect(error?.details.map((d) => d.path[0])).toEqual([
+        'JWT_ACCESS_EXPIRES',
+      ]);
+    }
+  });
+});
