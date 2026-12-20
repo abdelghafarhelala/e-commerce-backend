@@ -36,6 +36,45 @@ function paymobKeys() {
 }
 
 /**
+ * File storage (Phase 7). Every default works with the local MinIO from
+ * docker-compose, so development needs nothing in .env. The same settings
+ * point at Amazon S3 or Cloudflare R2 in production.
+ */
+function storageKeys() {
+  // minioadmin is the local MinIO login: fine on a laptop, never in production.
+  const localDefault = (value: string) =>
+    Joi.string().when('NODE_ENV', {
+      is: 'production',
+      then: Joi.required(),
+      otherwise: Joi.optional().default(value),
+    });
+  return {
+    // Where the S3 API is. Empty = real Amazon S3 (the SDK knows its address).
+    STORAGE_ENDPOINT: Joi.string()
+      .uri({ scheme: ['http', 'https'] })
+      .allow('')
+      .default('http://localhost:9000'),
+    // S3 needs a region even with MinIO (any value works there). R2: "auto".
+    STORAGE_REGION: Joi.string().default('us-east-1'),
+    // S3's own naming rules: 3-63 chars, lowercase letters, digits, - and .
+    STORAGE_BUCKET: Joi.string()
+      .pattern(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/)
+      .default('ecommerce'),
+    STORAGE_ACCESS_KEY: localDefault('minioadmin'),
+    STORAGE_SECRET_KEY: localDefault('minioadmin'),
+    // The start of every public file link (later: the CDN's address).
+    STORAGE_PUBLIC_URL: Joi.string()
+      .uri({ scheme: ['http', 'https'] })
+      .default('http://localhost:9000/ecommerce'),
+    // The biggest upload we accept: 10 MB.
+    UPLOAD_MAX_BYTES: Joi.number()
+      .integer()
+      .min(1)
+      .default(10 * 1024 * 1024),
+  };
+}
+
+/**
  * Validated at startup by ConfigModule. If anything is missing or invalid,
  * the app refuses to start and lists every problem (fail fast).
  * Keep in sync with `.env.example`.
@@ -127,6 +166,7 @@ export const envValidationSchema = Joi.object({
   QUEUE_DASHBOARD_PASSWORD: Joi.string().min(16).optional(),
   ...paymobKeys(),
   ...xpayKeys(),
+  ...storageKeys(),
 
   SEED_ADMIN_EMAIL: Joi.string().email().optional(),
   SEED_ADMIN_PASSWORD: Joi.string().min(8).optional(),

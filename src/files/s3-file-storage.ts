@@ -1,0 +1,144 @@
+import {
+  DeleteObjectsCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+  S3Client,
+  S3ServiceException,
+} from '@aws-sdk/client-s3';
+import {
+  FileStorage,
+  StoredFileInfo,
+  StoredFileNotFoundError,
+  StoredFileTooLargeError,
+} from './file-storage';
+
+export interface S3FileStorageOptions {
+  /** Empty = real Amazon S3. Otherwise MinIO, R2, ... */
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKey: string;
+  secretKey: string;
+}
+
+/** S3 can delete at most 1,000 files per request. */
+const DELETE_BATCH = 1000;
+
+/**
+ * The ADAPTER for anything that speaks S3: MinIO (local), Amazon S3, R2.
+ * Only this file knows about the AWS library.
+ */
+export class S3FileStorage implements FileStorage {
+  readonly client: S3Client;
+  readonly bucket: string;
+
+  constructor(options: S3FileStorageOptions) {
+    this.bucket = options.bucket;
+    this.client = new S3Client({
+      region: options.region,
+      endpoint: options.endpoint || undefined,
+      // MinIO and R2 want "http://host/bucket/key" (path style). Amazon S3
+      // prefers "http://bucket.host/key", the SDK's default.
+      forcePathStyle: Boolean(options.endpoint),
+      credentials: {
+        accessKeyId: options.accessKey,
+        secretAccessKey: options.secretKey,
+      },
+    });
+  }
+
+  async head(key: string): Promise<StoredFileInfo | null> {
+    try {
+      const res = await this.client.send(
+        new HeadObjectCommand({ Bucket: this.bucket, Key: key }),
+      );
+      return {
+        size: res.ContentLength ?? 0,
+        contentType: res.ContentType ?? 'application/octet-stream',
+        cacheControl: res.CacheControl,
+      };
+    } catch (error) {
+      if (isNotFound(error)) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async read(key: string, maxBytes: number): Promise<Buffer> {
+    try {
+      // Ask for at most maxBytes + 1 bytes: if we get more than maxBytes,
+      // the file is too big, and we never downloaded the rest of it.
+      const res = await this.client.send(
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Range: `bytes=0-${maxBytes}`,
+        }),
+      );
+      const body = Buffer.from(await res.Body!.transformToByteArray());
+      if (body.length > maxBytes) {
+        throw new StoredFileTooLargeError(key, maxBytes);
+      }
+      return body;
+    } catch (error) {
+      if (isNotFound(error)) {
+        throw new StoredFileNotFoundError(key);
+      }
+      // A range can't start inside an empty file: S3 answers 416.
+      if (
+        error instanceof S3ServiceException &&
+        error.name === 'InvalidRange'
+      ) {
+        return Buffer.alloc(0);
+      }
+      throw error;
+    }
+  }
+
+  async write(
+    key: string,
+    body: Buffer,
+    contentType: string,
+    cacheControl: string,
+  ): Promise<void> {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: body,
+        ContentType: contentType,
+        CacheControl: cacheControl,
+      }),
+    );
+  }
+
+  async delete(keys: string[]): Promise<void> {
+    for (let i = 0; i < keys.length; i += DELETE_BATCH) {
+      const batch = keys.slice(i, i + DELETE_BATCH);
+      const res = await this.client.send(
+        new DeleteObjectsCommand({
+          Bucket: this.bucket,
+          Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
+        }),
+      );
+      // One request, many answers: a file can fail while others succeed.
+      if (res.Errors?.length) {
+        const first = res.Errors[0];
+        throw new Error(
+          `Could not delete ${res.Errors.length} file(s), first: ${first.Key} (${first.Code})`,
+        );
+      }
+    }
+  }
+}
+
+function isNotFound(error: unknown): boolean {
+  return (
+    error instanceof S3ServiceException &&
+    (error.name === 'NoSuchKey' ||
+      error.name === 'NotFound' ||
+      error.$metadata.httpStatusCode === 404)
+  );
+}

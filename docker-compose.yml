@@ -41,6 +41,32 @@ services:
       - '1025:1025' # SMTP
       - '8025:8025' # web inbox
 
+  # File storage that speaks S3 (Phase 7). Our code talks to it exactly like
+  # to Amazon S3 or Cloudflare R2. Console: http://localhost:9001
+  # (local login minioadmin / minioadmin: never use these anywhere real).
+  # MinIO stopped publishing free images (minio/minio) in late 2025. Chainguard
+  # builds the same open-source MinIO; the "-dev" tag adds a shell and the
+  # `mc` client, which docker/minio/start.sh needs to create the buckets.
+  minio:
+    image: chainguard/minio:latest-dev
+    container_name: ecommerce-minio
+    entrypoint: ['/bin/sh', '/start.sh']
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - '9000:9000' # S3 API (what the app uses)
+      - '9001:9001' # web console
+    volumes:
+      - minio_data:/data
+      - ./docker/minio/start.sh:/start.sh:ro
+    # Healthy = running AND the buckets exist (the last thing start.sh does).
+    healthcheck:
+      test: ['CMD', 'mc', 'stat', 'local/ecommerce-test']
+      interval: 2s
+      retries: 30
+
 volumes:
   mongo_data:
   redis_data:
+  minio_data:

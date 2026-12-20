@@ -404,7 +404,7 @@ A migration of the old links (download each one, run it through the job) is poss
 
 ## Done checklist
 
-- [ ] MinIO in docker-compose (API + console), dev and test buckets created; settings validated with defaults; tests forced to the `-test` bucket
+- [x] MinIO in docker-compose (API + console), dev and test buckets created; settings validated with defaults; tests forced to the `-test` bucket
 - [ ] `FileStorage` port with an S3 adapter (works with MinIO, S3, R2) and an in-memory fake
 - [ ] `uploads` collection and its state machine (`pending → processing → ready | rejected`, `expired`)
 - [ ] `POST /admin/uploads`: allowed types, max size, rate limit, our own key; signed `PUT` that MinIO really enforces (tested)
@@ -434,4 +434,32 @@ A migration of the old links (download each one, run it through the job) is poss
 
 ## What actually happened
 
-(Filled in while we build it: what we did, the numbers, and what surprised us.)
+This section is filled in **while** we build the phase: what we did, the real numbers from our own computer, and the surprises.
+
+**The computer:** Apple M1, 8 GB RAM, Node 26, Docker (OrbStack).
+
+### Step 0: MinIO, settings, and the storage port
+
+**What we built:**
+- A `minio` service in `docker-compose.yml`: S3 API on port 9000, web console on http://localhost:9001 (login `minioadmin` / `minioadmin`, local only). A small script, [`docker/minio/start.sh`](../docker/minio/start.sh), starts MinIO and then creates the two buckets, `ecommerce` and `ecommerce-test`. Docker calls MinIO "healthy" only once the test bucket exists, so `npm run db:up` waits for the buckets too.
+- 7 new settings in `src/config/env.validation.ts` (`STORAGE_*`, `UPLOAD_MAX_BYTES`), all with defaults for the local MinIO. **In production the two keys have no default**: the app refuses to start without them, so `minioadmin` can never reach a real server by mistake.
+- The port [`src/files/file-storage.ts`](../src/files/file-storage.ts) (`head`, `read`, `write`, `delete`), the S3 adapter [`s3-file-storage.ts`](../src/files/s3-file-storage.ts), and an in-memory fake [`fake-file-storage.ts`](../src/files/fake-file-storage.ts) that can pretend the storage is down (`failNext`). `presignUpload` comes in Step 2, with its own tests.
+- `read(key, maxBytes)` asks the storage for **at most `maxBytes + 1` bytes** (an HTTP "Range"). If it gets more than `maxBytes`, the file is too big, and we never downloaded the rest. This protects the worker in Step 4.
+- The tests force the `ecommerce-test` bucket (`test/setup-env.ts`), and `createTestApp` refuses any bucket that doesn't end in `-test` (`test/utils/storage.ts`).
+
+**One set of tests for two adapters (a "contract").** The 7 storage tests live in one file, `src/files/file-storage.contract-spec.ts`. The fake runs them in the unit tests, and the S3 adapter runs them against the real MinIO in the e2e tests. Because both pass the **same** tests, we can trust the fake when later tests use it instead of MinIO.
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 12 unit (4 settings, 7 contract on the fake, 1 "storage down"), 10 e2e (7 contract on MinIO, 3 setup and guard) |
+| Full suites | 78 unit, 273 e2e, all passing |
+| Broken on purpose | "Not found" handling removed from the adapter: 3 tests went red (missing file, delete, empty file). Put back: green |
+| Disk | MinIO image 287 MB, AWS library 19 MB (`@aws-sdk` + `@smithy`). Free disk: 9.9 GB → 9.5 GB |
+
+**Surprises:**
+
+1. **MinIO no longer publishes its free Docker images.** `docker pull minio/minio` and `minio/mc` were refused ("access denied"), on Docker Hub and on quay.io. MinIO stopped publishing them in late 2025. We use **`chainguard/minio:latest-dev`**: Chainguard (a company that rebuilds open-source software) builds the same open-source MinIO code. The `-dev` version includes a shell and the `mc` tool, so one image does everything. Our app doesn't care: it only speaks S3.
+2. **A one-time setup container broke `npm run db:up`.** The plan was a second container that creates the buckets and then stops. But `docker compose up --wait` treats a stopped container as a failure (exit code 1), even when it stopped successfully. So the bucket setup moved **into** the MinIO container's start script, and the healthcheck waits for the test bucket.
+3. **Reading an empty file with a "Range" fails.** S3 answers `416 InvalidRange` when you ask for "bytes 0 to N" of a 0-byte file. The adapter turns that into an empty result, and the contract has a test for it.
