@@ -7,6 +7,8 @@ import { App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
 import { CacheService } from '../../src/cache/cache.service';
 import { configureApp } from '../../src/app.setup';
+import { ConfigService } from '@nestjs/config';
+import { assertTestBucket } from './storage';
 import { APP_ROLE, type AppRole } from '../../src/jobs/queues';
 import { resetQueues } from './jobs';
 import { Gender } from '../../src/users/enums/gender.enum';
@@ -67,6 +69,8 @@ export async function createTestApp(
     // Never let a test wipe a real database.
     throw new Error(`Refusing to run tests against "${connection.name}"`);
   }
+  // Same rule for files: never delete files from a real bucket.
+  assertTestBucket(app.get(ConfigService).get<string>('STORAGE_BUCKET'));
 
   const http = () => request(app.getHttpServer());
   const getModel = <T>(name: string) => app.get<Model<T>>(getModelToken(name));

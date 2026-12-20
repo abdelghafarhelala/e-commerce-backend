@@ -286,6 +286,7 @@ describe('Query plans (e2e)', () => {
         { searchText: 'text' }, // search
         { status: 1, searchText: 1 }, // suggestions
         { status: 1, brandKey: 1, createdAt: -1, _id: -1 }, // brand filter
+        { imageIds: 1 }, // "is this upload still used?" (Phase 7 cleanup)
       ]
         .map((k) => JSON.stringify(k))
         .sort(),
@@ -294,6 +295,7 @@ describe('Query plans (e2e)', () => {
       [
         { product: 1 }, // a product's variants ($in, $lookup)
         { sku: 1 }, // unique
+        { imageIds: 1 }, // "is this upload still used?" (Phase 7 cleanup)
       ]
         .map((k) => JSON.stringify(k))
         .sort(),

@@ -17,3 +17,12 @@ process.env.APP_ROLE = 'all';
 process.env.JOB_BACKOFF_MS = '10';
 process.env.ADMIN_ALERT_EMAILS = 'alerts@shop.test';
 delete process.env.QUEUE_DASHBOARD_PASSWORD;
+// Files (Phase 7): the local MinIO, but always the test bucket, whatever .env says.
+// test/utils/test-app.ts refuses any bucket that doesn't end in "-test".
+process.env.STORAGE_ENDPOINT = 'http://localhost:9000';
+process.env.STORAGE_REGION = 'us-east-1';
+process.env.STORAGE_BUCKET = 'ecommerce-test';
+process.env.STORAGE_ACCESS_KEY = 'minioadmin';
+process.env.STORAGE_SECRET_KEY = 'minioadmin';
+process.env.STORAGE_PUBLIC_URL = 'http://localhost:9000/ecommerce-test';
+process.env.UPLOAD_MAX_BYTES = String(10 * 1024 * 1024);

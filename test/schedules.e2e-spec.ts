@@ -44,6 +44,7 @@ describe('Scheduled jobs on many servers (e2e)', () => {
     const schedulers = await maintenance().getJobSchedulers();
     expect(schedulers.map((s) => s.key).sort()).toEqual([
       'check-product-summaries',
+      'clean-uploads',
       'daily-sales-report',
       'outbox-relay',
       'reconcile-payments',

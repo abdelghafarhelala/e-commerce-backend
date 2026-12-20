@@ -4,9 +4,21 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Model } from 'mongoose';
+import {
+  CATEGORY_LINK_FIELDS,
+  refuseImageLinks,
+  throwIfImageLinks,
+} from '../uploads/image-links';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import {
+  ClientSession,
+  Connection,
+  isValidObjectId,
+  Model,
+  Types,
+} from 'mongoose';
 import { CacheService } from '../cache/cache.service';
+import { ImageAttachmentsService } from '../uploads/image-attachments.service';
 import { CreateCategoryDto } from './dto/create-category.dto';
 import { UpdateCategoryDto } from './dto/update-category.dto';
 import { Category, CategoryDocument } from './schemas/category.schema';
@@ -21,7 +33,31 @@ export class CategoriesService {
     @InjectModel(Category.name)
     private readonly categoryModel: Model<CategoryDocument>,
     private readonly cache: CacheService,
+    @InjectConnection() private readonly connection: Connection,
+    private readonly attachments: ImageAttachmentsService,
   ) {}
+
+  /**
+   * Phase 7, Step 5: claims the image (or frees it, with null) and gives the
+   * fields to save. `image` keeps its old meaning: one URL (600 px).
+   */
+  private async categoryImage(
+    categoryId: Types.ObjectId,
+    imageId: string | null,
+    session: ClientSession,
+  ) {
+    const [item] = await this.attachments.replace(
+      'category',
+      categoryId,
+      imageId ? [imageId] : [],
+      session,
+    );
+    return {
+      imageId: imageId ? new Types.ObjectId(imageId) : null,
+      imageSet: item ?? null,
+      image: item?.medium ?? null,
+    };
+  }
 
   /**
    * After any category change: the tree is wrong, and so is every cached
@@ -34,6 +70,9 @@ export class CategoriesService {
   }
 
   async create(createCategoryDto: CreateCategoryDto): Promise<Category> {
+    throwIfImageLinks(
+      refuseImageLinks(createCategoryDto, CATEGORY_LINK_FIELDS),
+    );
     const parent = createCategoryDto.parent ?? null;
     if (parent) {
       await this.ensureParentExists(parent);
@@ -44,12 +83,21 @@ export class CategoriesService {
       this.slugify(createCategoryDto.name);
 
     try {
-      const category = new this.categoryModel({
-        ...createCategoryDto,
-        slug,
-        parent,
+      const saved = await this.connection.transaction(async (session) => {
+        const _id = new Types.ObjectId();
+        const image =
+          createCategoryDto.imageId !== undefined
+            ? await this.categoryImage(_id, createCategoryDto.imageId, session)
+            : {};
+        const category = new this.categoryModel({
+          ...createCategoryDto,
+          ...image,
+          _id,
+          slug,
+          parent,
+        });
+        return category.save({ session });
       });
-      const saved = await category.save();
       // A new category only changes the tree (no product uses it yet).
       await this.cache.invalidate([TREE_CACHE_KEY]);
       return saved;
@@ -136,6 +184,9 @@ export class CategoriesService {
     id: string,
     updateCategoryDto: UpdateCategoryDto,
   ): Promise<Category> {
+    throwIfImageLinks(
+      refuseImageLinks(updateCategoryDto, CATEGORY_LINK_FIELDS),
+    );
     if (!isValidObjectId(id)) {
       throw new NotFoundException(`Category ${id} not found`);
     }
@@ -157,15 +208,35 @@ export class CategoriesService {
     }
 
     try {
-      const category = await this.categoryModel
-        .findByIdAndUpdate(id, payload, {
-          new: true,
-          runValidators: true,
-        })
-        .exec();
-      if (!category) {
-        throw new NotFoundException(`Category ${id} not found`);
-      }
+      const category = await this.connection.transaction(async (session) => {
+        const update: Record<string, unknown> = { ...payload };
+        if (payload.imageId !== undefined) {
+          if (
+            !(await this.categoryModel.exists({ _id: id }).session(session))
+          ) {
+            throw new NotFoundException(`Category ${id} not found`);
+          }
+          Object.assign(
+            update,
+            await this.categoryImage(
+              new Types.ObjectId(id),
+              payload.imageId,
+              session,
+            ),
+          );
+        }
+        const updated = await this.categoryModel
+          .findByIdAndUpdate(id, update, {
+            new: true,
+            runValidators: true,
+            session,
+          })
+          .exec();
+        if (!updated) {
+          throw new NotFoundException(`Category ${id} not found`);
+        }
+        return updated;
+      });
       await this.afterChange(); // saved first, THEN delete the notes
       return category;
     } catch (error) {
@@ -191,10 +262,17 @@ export class CategoriesService {
       );
     }
 
-    const category = await this.categoryModel.findByIdAndDelete(id).exec();
-    if (!category) {
-      throw new NotFoundException(`Category ${id} not found`);
-    }
+    const category = await this.connection.transaction(async (session) => {
+      const deleted = await this.categoryModel
+        .findByIdAndDelete(id, { session })
+        .exec();
+      if (!deleted) {
+        throw new NotFoundException(`Category ${id} not found`);
+      }
+      // Its image is free again: an orphan candidate (Step 7).
+      await this.attachments.freeAll('category', [deleted._id], session);
+      return deleted;
+    });
     await this.afterChange();
     return category;
   }

@@ -1,13 +1,16 @@
 import { Type } from 'class-transformer';
 import {
+  Allow,
+  ArrayMaxSize,
+  ArrayUnique,
   IsArray,
+  IsMongoId,
   IsBoolean,
   IsEnum,
   IsInt,
   IsObject,
   IsOptional,
   IsString,
-  IsUrl,
   Min,
   MinLength,
   ValidateIf,
@@ -55,10 +58,20 @@ export class CreateVariantDto {
   @IsBoolean()
   isActive?: boolean;
 
+  /** Old way (before Phase 7, Step 8): refused with 400 USE_IMAGE_IDS. */
+  @Allow()
+  images?: string[];
+
+  /**
+   * Upload ids (status "ready"), in order. On update it replaces the whole
+   * list; [] removes every image.
+   */
   @IsOptional()
   @IsArray()
-  @IsUrl({ require_tld: false }, { each: true })
-  images?: string[];
+  @ArrayMaxSize(10)
+  @ArrayUnique()
+  @IsMongoId({ each: true })
+  imageIds?: string[];
 
   @IsOptional()
   @ValidateIf((_, value) => value !== null)

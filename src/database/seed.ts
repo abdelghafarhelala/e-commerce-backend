@@ -30,10 +30,14 @@ import { ProductVariant } from '../products/schemas/product-variant.schema';
 import { Product } from '../products/schemas/product.schema';
 import { Gender } from '../users/enums/gender.enum';
 import { Role } from '../users/enums/role.enum';
+import { Upload } from '../uploads/schemas/upload.schema';
 import { User } from '../users/schemas/user.schema';
+import { seedSampleImages } from './seed-images';
 
 const BATCH_SIZE = 500;
 const NORMAL_USERS = 20;
+/** Sample product pictures, shared by all products (Phase 7, Step 8). */
+const PRODUCT_PICTURES = 12;
 
 const CATEGORY_TREE: Record<string, string[]> = {
   Electronics: ['Phones', 'Laptops', 'Headphones'],
@@ -142,6 +146,7 @@ async function bootstrap() {
   const movementModel = app.get<Model<InventoryMovement>>(
     getModelToken(InventoryMovement.name),
   );
+  const uploadModel = app.get<Model<Upload>>(getModelToken(Upload.name));
 
   faker.seed(42);
   const started = Date.now();
@@ -154,6 +159,9 @@ async function bootstrap() {
   await categoryModel.deleteMany({});
   await attributeModel.deleteMany({});
   await userModel.deleteMany({});
+  // The upload DOCUMENTS only. Files of real uploads stay in the bucket;
+  // the sample pictures use fixed keys, so they are replaced, not added.
+  await uploadModel.deleteMany({});
 
   // 2. Users. create() (not insertMany) so the pre('save') hook hashes passwords.
   const admin = await userModel.create({
@@ -181,14 +189,40 @@ async function bootstrap() {
     { name: 'Size', slug: 'size' },
   ]);
 
+  // 3b. Sample pictures (Phase 7, Step 8), through the same path as an
+  //     admin's upload: sharp → 3 WebP sizes → the bucket → `uploads`.
+  console.log('Making sample pictures...');
+  const productPictures = await seedSampleImages(app, {
+    purpose: 'product-image',
+    count: PRODUCT_PICTURES,
+    uploadedBy: admin._id,
+  });
+  const categoryPictures = await seedSampleImages(app, {
+    purpose: 'category-image',
+    count: Object.keys(CATEGORY_TREE).length,
+    uploadedBy: admin._id,
+  });
+  /** One image, one owner: each picture belongs to the first that uses it. */
+  const owners = new Map<string, { kind: string; id: Types.ObjectId }>();
+  const own = (imageId: string, kind: string, id: Types.ObjectId) => {
+    if (!owners.has(imageId)) owners.set(imageId, { kind, id });
+  };
+
   // 4. Categories: parents first, so children can reference parent._id.
   const leafCategoryIds: Types.ObjectId[] = [];
-  for (const [parentName, children] of Object.entries(CATEGORY_TREE)) {
+  for (const [p, [parentName, children]] of Object.entries(
+    CATEGORY_TREE,
+  ).entries()) {
+    const picture = categoryPictures[p];
     const parent = await categoryModel.create({
       name: parentName,
       slug: slugify(parentName),
       description: faker.commerce.productDescription(),
+      image: picture.item.medium,
+      imageId: new Types.ObjectId(picture.id),
+      imageSet: picture.item,
     });
+    own(picture.id, 'category', parent._id);
     const created = await categoryModel.insertMany(
       children.map((name) => ({
         name,
@@ -219,15 +253,26 @@ async function bootstrap() {
     // ~8% of products are sold out (every variant at 0).
     const soldOut = faker.datatype.boolean({ probability: 0.08 });
 
+    // Same order of faker calls as before Phase 7: description, then the
+    // old picsum link. The link is no longer used, but removing the call
+    // would change every random value after it, so every product (and
+    // Phase 6 measured this exact data).
+    const description = faker.commerce.productDescription();
+    faker.image.urlPicsumPhotos({ width: 600, height: 600 });
+    const picture = productPictures[i % productPictures.length];
+    own(picture.id, 'product', productId);
     const product: Record<string, unknown> = {
       _id: productId,
       name,
       // Same function the app uses on create / rename (Phase 6, Step 6).
       searchText: normalizeSearchText(name),
       slug,
-      description: faker.commerce.productDescription(),
-      coverImage: faker.image.urlPicsumPhotos({ width: 600, height: 600 }),
+      description,
+      // Same fields the app writes for imageIds (products.service.ts).
+      coverImage: picture.item.medium,
       images: [],
+      imageIds: [new Types.ObjectId(picture.id)],
+      imageSet: [picture.item],
       category: faker.helpers.arrayElement(leafCategoryIds),
       brand: faker.helpers.weightedArrayElement(WEIGHTED_BRANDS),
       status: faker.helpers.weightedArrayElement([
@@ -306,13 +351,17 @@ async function bootstrap() {
   await insertInBatches(productModel, products);
   await insertInBatches(variantModel, variants);
   await insertInBatches(movementModel, movements);
+  for (const [imageId, attachedTo] of owners) {
+    await uploadModel.updateOne({ _id: imageId }, { attachedTo });
+  }
 
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   console.log(
     `Done in ${seconds}s: 1 admin, ${NORMAL_USERS} users, 2 attributes, ` +
       `${leafCategoryIds.length + Object.keys(CATEGORY_TREE).length} categories, ` +
       `${products.length} products, ${variants.length} variants, ` +
-      `${movements.length} inventory movements`,
+      `${movements.length} inventory movements, ` +
+      `${productPictures.length + categoryPictures.length} sample pictures`,
   );
   console.log(`Admin login: ${adminEmail} (password from SEED_ADMIN_PASSWORD)`);
 

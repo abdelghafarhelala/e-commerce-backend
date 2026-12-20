@@ -2,6 +2,10 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { integerMinorUnits } from '../../common/validators/money';
 import { DiscountType } from '../enums/discount-type.enum';
+import {
+  ImageSetItemSchemaDef,
+  type ImageSetItem,
+} from '../../uploads/image-set';
 import { Product } from './product.schema';
 
 export type ProductVariantDocument = HydratedDocument<ProductVariant>;
@@ -49,6 +53,13 @@ export class ProductVariant {
   @Prop({ type: [String], default: [] })
   images!: string[];
 
+  /** The uploads shown, in order (Phase 7). images and imageSet are copies. */
+  @Prop({ type: [MongooseSchema.Types.ObjectId], ref: 'Upload', default: [] })
+  imageIds!: Types.ObjectId[];
+
+  @Prop({ type: [ImageSetItemSchemaDef], default: [] })
+  imageSet!: ImageSetItem[];
+
   @Prop({
     type: String,
     enum: DiscountType,
@@ -63,6 +74,8 @@ export class ProductVariant {
 
 export const ProductVariantSchema =
   SchemaFactory.createForClass(ProductVariant);
+/** Phase 7 cleanup: "does any variant still show this upload?" */
+ProductVariantSchema.index({ imageIds: 1 });
 
 /*
  * {product, price, stock, isActive} was removed in Phase 6, Step 9: every

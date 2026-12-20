@@ -5,6 +5,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import {
+  PRODUCT_LINK_FIELDS,
+  refuseImageLinks,
+  throwIfImageLinks,
+  VARIANT_LINK_FIELDS,
+} from '../uploads/image-links';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import {
   ClientSession,
@@ -50,6 +56,8 @@ import {
 } from './schemas/product-variant.schema';
 import { Product, ProductDocument } from './schemas/product.schema';
 import { ProductSummaryService } from './product-summary.service';
+import { ImageAttachmentsService } from '../uploads/image-attachments.service';
+import type { ImageSetItem } from '../uploads/image-set';
 import {
   computeEffectivePrice,
   DiscountSource,
@@ -81,12 +89,69 @@ export class ProductsService {
     private readonly categoryModel: Model<CategoryDocument>,
     private readonly summaries: ProductSummaryService,
     private readonly cache: CacheService,
+    private readonly attachments: ImageAttachmentsService,
   ) {}
+
+  /**
+   * Phase 7, Step 5: claims the images for a product, and gives the fields
+   * to save. The first image is the cover; `images` keeps its old meaning
+   * (the OTHER images), so old app versions show the same thing as before.
+   */
+  private async productImages(
+    productId: Types.ObjectId,
+    imageIds: string[],
+    session: ClientSession,
+  ) {
+    const imageSet = await this.attachments.replace(
+      'product',
+      productId,
+      imageIds,
+      session,
+    );
+    return {
+      imageIds: imageIds.map((id) => new Types.ObjectId(id)),
+      imageSet,
+      coverImage: imageSet[0]?.medium ?? null,
+      images: imageSet.slice(1).map((image) => image.medium),
+    };
+  }
+
+  /** Same for a variant: no cover, `images` are all of them (600 px). */
+  private async variantImages(
+    variantId: Types.ObjectId,
+    imageIds: string[],
+    session: ClientSession,
+  ) {
+    const imageSet: ImageSetItem[] = await this.attachments.replace(
+      'variant',
+      variantId,
+      imageIds,
+      session,
+    );
+    return {
+      imageIds: imageIds.map((id) => new Types.ObjectId(id)),
+      imageSet,
+      images: imageSet.map((image) => image.medium),
+    };
+  }
+
+  /** Step 8: links in the product or any of its variants → 400 USE_IMAGE_IDS. */
+  private refuseProductLinks(dto: CreateProductDto | UpdateProductDto) {
+    const variants: object[] =
+      'variants' in dto && Array.isArray(dto.variants) ? dto.variants : [];
+    throwIfImageLinks([
+      ...refuseImageLinks(dto, PRODUCT_LINK_FIELDS),
+      ...variants.flatMap((v, i) =>
+        refuseImageLinks(v, VARIANT_LINK_FIELDS, `variants.${i}.`),
+      ),
+    ]);
+  }
 
   async create(
     dto: CreateProductDto,
     createdBy?: string,
   ): Promise<Record<string, unknown>> {
+    this.refuseProductLinks(dto);
     await this.ensureCategoryExists(dto.category);
     this.assertDiscountPair(dto.discountType, dto.discountValue, 'product');
 
@@ -126,15 +191,20 @@ export class ProductsService {
       // MongoDB rolls back everything written so far. No orphan product.
       const { product, variants } = await this.connection.transaction(
         async (session) => {
+          // The id first: the images are claimed for it before it's saved.
+          const productId = new Types.ObjectId();
+          const images = dto.imageIds
+            ? await this.productImages(productId, dto.imageIds, session)
+            : { coverImage: dto.coverImage, images: dto.images ?? [] };
           const [product] = await this.productModel.create(
             [
               {
+                _id: productId,
                 name: dto.name,
                 searchText: normalizeSearchText(dto.name),
                 slug,
                 description: dto.description,
-                coverImage: dto.coverImage,
-                images: dto.images ?? [],
+                ...images,
                 category: dto.category,
                 brand: dto.brand,
                 brandKey: brandKeyOf(dto.brand),
@@ -405,6 +475,7 @@ export class ProductsService {
     id: string,
     dto: UpdateProductDto,
   ): Promise<Record<string, unknown>> {
+    this.refuseProductLinks(dto);
     if (dto.category) {
       await this.ensureCategoryExists(dto.category);
     }
@@ -420,6 +491,7 @@ export class ProductsService {
     this.assertDiscountPair(nextType, nextValue, 'product');
 
     const payload: Record<string, unknown> = { ...dto };
+    delete payload.imageIds; // replaced by the claimed images below
     if (dto.slug) {
       payload.slug = dto.slug.trim().toLowerCase();
     }
@@ -438,6 +510,12 @@ export class ProductsService {
       // A discount change changes the shown prices: product + summary in
       // one transaction.
       await this.connection.transaction(async (session) => {
+        if (dto.imageIds) {
+          Object.assign(
+            payload,
+            await this.productImages(product._id, dto.imageIds, session),
+          );
+        }
         const updated = await this.productModel
           .findByIdAndUpdate(id, payload, {
             new: true,
@@ -495,6 +573,9 @@ export class ProductsService {
           .deleteMany({ product: product._id }, { session })
           .exec();
         await this.productModel.findByIdAndDelete(id, { session }).exec();
+        // Their images are free again: orphan candidates (Step 7).
+        await this.attachments.freeAll('product', [product._id], session);
+        await this.attachments.freeAll('variant', variantIds, session);
       });
       return {
         deleted: true,
@@ -522,6 +603,7 @@ export class ProductsService {
     dto: CreateVariantDto,
     createdBy?: string,
   ): Promise<Record<string, unknown>> {
+    throwIfImageLinks(refuseImageLinks(dto, VARIANT_LINK_FIELDS));
     const product = await this.findProductOrThrow(productId);
     this.assertDiscountPair(dto.discountType, dto.discountValue, 'variant');
     this.assertVariantDiscountVsPrice(dto);
@@ -552,6 +634,7 @@ export class ProductsService {
     variantId: string,
     dto: UpdateVariantDto,
   ): Promise<Record<string, unknown>> {
+    throwIfImageLinks(refuseImageLinks(dto, VARIANT_LINK_FIELDS));
     const product = await this.findProductOrThrow(productId);
     const variant = await this.findVariantForProduct(productId, variantId);
 
@@ -578,6 +661,7 @@ export class ProductsService {
 
     const payload: Record<string, unknown> = { ...dto };
     delete payload.stock;
+    delete payload.imageIds; // replaced by the claimed images below
     if (dto.sku) {
       payload.sku = dto.sku.trim().toUpperCase();
     }
@@ -589,6 +673,12 @@ export class ProductsService {
     try {
       // Price, discount or isActive may change the summary: same transaction.
       const updated = await this.connection.transaction(async (session) => {
+        if (dto.imageIds) {
+          Object.assign(
+            payload,
+            await this.variantImages(variant._id, dto.imageIds, session),
+          );
+        }
         const changed = await this.variantModel
           .findByIdAndUpdate(variantId, payload, {
             new: true,
@@ -628,6 +718,7 @@ export class ProductsService {
 
     await this.connection.transaction(async (session) => {
       await this.variantModel.findByIdAndDelete(variantId, { session }).exec();
+      await this.attachments.freeAll('variant', [variant._id], session);
       await this.summaries.refresh(variant.product, session);
     });
     return {
@@ -765,9 +856,14 @@ export class ProductsService {
     const stock = dto.stock ?? 0;
     const options = dto.options ?? {};
     const sku = await this.resolveSku(productSlug, options, dto.sku, session);
+    const variantId = new Types.ObjectId();
+    const images = dto.imageIds
+      ? await this.variantImages(variantId, dto.imageIds, session)
+      : { images: dto.images ?? [] };
     const [variant] = await this.variantModel.create(
       [
         {
+          _id: variantId,
           product: productId,
           sku,
           barcode: dto.barcode,
@@ -777,7 +873,7 @@ export class ProductsService {
           stock,
           lowStockThreshold: dto.lowStockThreshold ?? 5,
           isActive: dto.isActive ?? true,
-          images: dto.images ?? [],
+          ...images,
           discountType: dto.discountType ?? null,
           discountValue: dto.discountValue ?? null,
         },
@@ -873,10 +969,7 @@ export class ProductsService {
     product: DiscountSource,
   ): Record<string, unknown> {
     const price = Number(variantJson.price ?? 0);
-    const effectiveDiscount = effectiveDiscountFor(
-      variantJson as DiscountSource,
-      product,
-    );
+    const effectiveDiscount = effectiveDiscountFor(variantJson, product);
     const effectivePrice = computeEffectivePrice(price, effectiveDiscount);
 
     return {

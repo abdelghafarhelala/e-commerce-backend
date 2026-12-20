@@ -37,19 +37,23 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 | `PASSWORD_RESET_URL` | Page or deep link that receives `?token=…` (default `http://localhost:3000/reset-password`) |
 | `REPORT_TIMEZONE` | Business time zone of the daily report (default `Africa/Cairo`; must be a valid IANA zone) |
 | `QUEUE_DASHBOARD_PASSWORD` | 16+ characters: enables Bull Board at `/admin/queues` (user `admin`). Unset: no dashboard |
+| `STORAGE_ENDPOINT` / `STORAGE_REGION` / `STORAGE_BUCKET` | Object storage (S3 API). Defaults = local MinIO: `http://localhost:9000`, `us-east-1`, bucket `ecommerce`. Tests force `ecommerce-test`. See [12-files.md](./12-files.md) |
+| `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` | Storage keys (default `minioadmin`; **required** in production) |
+| `STORAGE_PUBLIC_URL` | Base of public image URLs (default `http://localhost:9000/ecommerce`; a CDN later) |
+| `UPLOAD_MAX_BYTES` | Largest upload (default 10 MB) |
 | `CORS_ORIGINS` | Comma-separated browser origins allowed with credentials. Outside production any `http://localhost:<port>` is also allowed |
 
 ## Local infrastructure and tooling
 
-- **Tests:** `npm run test:e2e` runs e2e tests ([`test/`](../test)) against the Docker Mongo, database `ecommerce_test` (set in `test/setup-env.ts`; the helper refuses any db not ending in `_test`). Jest runs with `--experimental-vm-modules` because `@nestjs/*` v12 packages are ESM-only.
+- **Tests:** `npm run test:e2e` runs e2e tests ([`test/`](../test)) against the Docker Mongo, database `ecommerce_test` (set in `test/setup-env.ts`; the helper refuses any db not ending in `_test`), and the Docker MinIO, bucket `ecommerce-test` (same rule: it must end in `-test`). Jest runs with `--experimental-vm-modules` because `@nestjs/*` v12 packages are ESM-only.
 - **Schemas:** reference fields must use `MongooseSchema.Types.ObjectId` (`import { Schema as MongooseSchema } from 'mongoose'`). `Types.ObjectId` silently becomes `Mixed` with `@nestjs/mongoose` v12. Money fields use the `integerMinorUnits` validator ([`src/common/validators/money.ts`](../src/common/validators/money.ts)).
 - **Raw body:** the app is created with `{ rawBody: true }` in `main.ts` **and** in `test/utils/test-app.ts` (webhook signatures are checked over the exact bytes).
 - **Migrations:** [`src/database/migrations/`](../src/database/migrations), run via npm scripts (e.g. `npm run migrate:string-refs`).
 - **Performance:** `SEED_PRODUCTS=100000 npm run seed` for a big catalog (dev database only), then `npm run bench` (load test on the **built** app) and `npm run bench:explain` (query plans). Plan, query-count and index-list tests guard the main queries. See [11-performance.md](./11-performance.md).
 
-- [`docker-compose.yml`](../docker-compose.yml): `mongo` (8.0, single-member replica set `rs0`, port **27018**), `redis` (7, port 6379), and `mailpit` (fake SMTP on 1025, inbox at http://localhost:8025).
+- [`docker-compose.yml`](../docker-compose.yml): `mongo` (8.0, single-member replica set `rs0`, port **27018**), `redis` (7, port 6379), `mailpit` (fake SMTP on 1025, inbox at http://localhost:8025), and `minio` (object storage: S3 API on 9000, console on http://localhost:9001, `minioadmin`/`minioadmin`; buckets `ecommerce` and `ecommerce-test` and their rules are set by [`docker/minio/start.sh`](../docker/minio/start.sh)).
 - Swagger UI at `/docs` (set up in `main.ts`; the `@nestjs/swagger` CLI plugin in `nest-cli.json` reads DTOs + class-validator decorators automatically). Controllers carry `@ApiTags`, and guarded ones carry `@ApiBearerAuth`.
-- [`src/database/seed.ts`](../src/database/seed.ts): deterministic (`faker.seed(42)`), idempotent dev seed. Uses `create()` for users (so the password hook runs) and batched `insertMany` for products, variants, and movements.
+- [`src/database/seed.ts`](../src/database/seed.ts): deterministic (`faker.seed(42)`), idempotent dev seed. Uses `create()` for users (so the password hook runs) and batched `insertMany` for products, variants, and movements. Since Phase 7 it also makes 20 sample pictures through the real image pipeline and writes them to the bucket ([`seed-images.ts`](../src/database/seed-images.ts)).
 
 ## Module map
 
@@ -57,7 +61,8 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 AppModule
 ├── ConfigModule (global)
 ├── MongooseModule.forRootAsync
-├── QueuesModule (global: Redis, queues emails/events/maintenance, rate limiter)
+├── QueuesModule (global: Redis, queues emails/events/maintenance/images, rate limiter)
+├── FilesModule  (global: FileStorage port → S3 adapter for MinIO / S3 / R2; see 12-files.md)
 ├── CacheModule  (global: cache-aside in Redis, own fail-fast connection; see 11-performance.md)
 ├── EmailsModule      (EmailSender port, templates, email queue + log)
 ├── JobsModule        (events + maintenance processors, schedules, admin jobs)
@@ -72,6 +77,8 @@ AppModule
 ├── AddressesModule   (address book; exports AddressesService)
 ├── PaymentsModule    (provider port + fake/Paymob/XPay adapters, payments + webhook_events; exports PaymentAttemptsService)
 ├── OutboxModule      (transactional outbox rows + relay to the events queue)
+├── UploadsModule     (admin uploads, image job, attaching images, nightly cleanup;
+│                      used by Products, Categories and Jobs)
 └── OrdersModule      (checkout, orders, admin orders, webhooks, payment jobs, refunds;
                        uses CartService, AddressesService, PaymentsModule, OutboxModule)
 ```

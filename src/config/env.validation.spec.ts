@@ -153,3 +153,57 @@ describe('env validation: background jobs', () => {
     );
   });
 });
+
+/** Phase 7, Step 0: file storage settings work with the local MinIO by default. */
+describe('env validation: file storage', () => {
+  const base = {
+    MONGO_URI: 'mongodb://localhost:27018/x',
+    REDIS_URL: 'redis://localhost:6379',
+    CORS_ORIGINS: 'http://localhost',
+    JWT_ACCESS_SECRET: 'x'.repeat(32),
+    JWT_ACCESS_EXPIRES: '15m',
+  };
+  const validate = (env: Record<string, unknown>) =>
+    envValidationSchema.validate(env) as {
+      error?: { details: { path: (string | number)[] }[] };
+      value: Record<string, unknown>;
+    };
+
+  it('has defaults that work with the local MinIO', () => {
+    const { error, value } = validate(base);
+    expect(error).toBeUndefined();
+    expect(value).toMatchObject({
+      STORAGE_ENDPOINT: 'http://localhost:9000',
+      STORAGE_REGION: 'us-east-1',
+      STORAGE_BUCKET: 'ecommerce',
+      STORAGE_ACCESS_KEY: 'minioadmin',
+      STORAGE_SECRET_KEY: 'minioadmin',
+      STORAGE_PUBLIC_URL: 'http://localhost:9000/ecommerce',
+      UPLOAD_MAX_BYTES: 10 * 1024 * 1024,
+    });
+  });
+
+  it('an empty endpoint means real Amazon S3', () => {
+    const { error, value } = validate({ ...base, STORAGE_ENDPOINT: '' });
+    expect(error).toBeUndefined();
+    expect(value.STORAGE_ENDPOINT).toBe('');
+  });
+
+  it('production has no default storage keys: they must be set', () => {
+    const { error } = validate({ ...base, NODE_ENV: 'production' });
+    expect(error?.details.map((d) => d.path[0])).toEqual(
+      expect.arrayContaining(['STORAGE_ACCESS_KEY', 'STORAGE_SECRET_KEY']),
+    );
+  });
+
+  it('refuses a bucket name S3 would refuse, and a zero max size', () => {
+    const { error } = validate({
+      ...base,
+      STORAGE_BUCKET: 'My_Bucket',
+      UPLOAD_MAX_BYTES: 0,
+    });
+    expect(error?.details.map((d) => d.path[0])).toEqual(
+      expect.arrayContaining(['STORAGE_BUCKET', 'UPLOAD_MAX_BYTES']),
+    );
+  });
+});

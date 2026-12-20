@@ -1,3 +1,4 @@
+import { lineImage } from '../uploads/image-set';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
@@ -367,7 +368,9 @@ export class CheckoutService {
         name: product.name,
         sku: variant.sku,
         options,
-        image: variant.images?.[0] ?? product.coverImage ?? null,
+        // The small picture, and which upload it is: the cleanup (Step 7)
+        // must never delete a picture an order still shows.
+        ...lineImage(variant, product),
         unitPrice: variant.price,
         discountType: discount.discountType,
         discountValue: discount.discountValue,

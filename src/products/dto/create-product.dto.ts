@@ -1,12 +1,14 @@
 import {
+  Allow,
+  ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsEnum,
   IsInt,
   IsMongoId,
   IsOptional,
   IsString,
-  IsUrl,
   Min,
   MinLength,
   ValidateIf,
@@ -30,14 +32,24 @@ export class CreateProductDto {
   @IsString()
   description?: string;
 
-  @IsOptional()
-  @IsUrl({ require_tld: false })
+  /** Old way (before Phase 7, Step 8): refused with 400 USE_IMAGE_IDS. */
+  @Allow()
   coverImage?: string;
 
+  /** Old way (before Phase 7, Step 8): refused with 400 USE_IMAGE_IDS. */
+  @Allow()
+  images?: string[];
+
+  /**
+   * Upload ids (status "ready"), in order; the first is the cover.
+   * On update it replaces the whole list; [] removes every image.
+   */
   @IsOptional()
   @IsArray()
-  @IsUrl({ require_tld: false }, { each: true })
-  images?: string[];
+  @ArrayMaxSize(10)
+  @ArrayUnique()
+  @IsMongoId({ each: true })
+  imageIds?: string[];
 
   @IsMongoId()
   category!: string;

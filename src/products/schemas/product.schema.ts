@@ -4,6 +4,10 @@ import { Category } from '../../categories/schemas/category.schema';
 import { integerMinorUnits } from '../../common/validators/money';
 import { DiscountType } from '../enums/discount-type.enum';
 import { ProductStatus } from '../enums/product-status.enum';
+import {
+  ImageSetItemSchemaDef,
+  type ImageSetItem,
+} from '../../uploads/image-set';
 
 export type ProductDocument = HydratedDocument<Product>;
 
@@ -33,6 +37,19 @@ export class Product {
 
   @Prop({ type: [String], default: [] })
   images!: string[];
+
+  /**
+   * The uploads shown, in order; the first is the cover (Phase 7, Step 5).
+   * The source of truth. coverImage, images and imageSet are COPIES made
+   * from it on every save: an image key never changes, so a copy can't go
+   * stale (only the public address can, in Phase 11, with a migration).
+   */
+  @Prop({ type: [MongooseSchema.Types.ObjectId], ref: 'Upload', default: [] })
+  imageIds!: Types.ObjectId[];
+
+  /** Every size of every image, same order as imageIds. */
+  @Prop({ type: [ImageSetItemSchemaDef], default: [] })
+  imageSet!: ImageSetItem[];
 
   @Prop({
     type: MongooseSchema.Types.ObjectId,
@@ -144,6 +161,12 @@ ProductSchema.index({ status: 1, searchText: 1 });
  * status $in [all three], and MongoDB merges three sorted runs.
  */
 ProductSchema.index({ status: 1, brandKey: 1, createdAt: -1, _id: -1 });
+/**
+ * Phase 7 cleanup: "does any product still show this upload?" A multikey
+ * index (one entry per image id). Used by the nightly job only, but it
+ * must never read 100,000 products to answer.
+ */
+ProductSchema.index({ imageIds: 1 });
 
 /*
  * Removed in Phase 6, Step 9 (unused in the load test, no query needs them;

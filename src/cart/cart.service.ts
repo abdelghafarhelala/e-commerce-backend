@@ -1,3 +1,4 @@
+import { lineImage } from '../uploads/image-set';
 import {
   BadRequestException,
   ConflictException,
@@ -622,7 +623,7 @@ export class CartService {
         slug: product?.slug ?? null,
         sku: variant?.sku ?? null,
         options: (variant?.options as Record<string, string>) ?? {},
-        image: variant?.images?.[0] ?? product?.coverImage ?? null,
+        image: lineImage(variant, product).image,
         quantity: item.quantity,
         unitPrice,
         priceAtAdd: item.priceAtAdd,

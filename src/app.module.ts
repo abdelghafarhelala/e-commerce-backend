@@ -8,6 +8,7 @@ import { AuthModule } from './auth/auth.module';
 import { CartModule } from './cart/cart.module';
 import { CategoriesModule } from './categories/categories.module';
 import { EmailsModule } from './emails/emails.module';
+import { FilesModule } from './files/files.module';
 import { envValidationSchema } from './config/env.validation';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
@@ -18,6 +19,7 @@ import { OrdersModule } from './orders/orders.module';
 import { PaymentsModule } from './payments/payments.module';
 import { ProductsModule } from './products/products.module';
 import { StorefrontModule } from './storefront/storefront.module';
+import { UploadsModule } from './uploads/uploads.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -36,6 +38,7 @@ import { UsersModule } from './users/users.module';
     // Redis queues (Phase 5). Every process can add jobs; see JobProcessor.
     QueuesModule,
     CacheModule,
+    FilesModule,
     EmailsModule,
     JobsModule,
     UsersModule,
@@ -48,6 +51,7 @@ import { UsersModule } from './users/users.module';
     AddressesModule,
     OrdersModule,
     PaymentsModule,
+    UploadsModule,
   ],
   controllers: [],
   providers: [

@@ -404,17 +404,17 @@ A migration of the old links (download each one, run it through the job) is poss
 
 ## Done checklist
 
-- [ ] MinIO in docker-compose (API + console), dev and test buckets created; settings validated with defaults; tests forced to the `-test` bucket
-- [ ] `FileStorage` port with an S3 adapter (works with MinIO, S3, R2) and an in-memory fake
-- [ ] `uploads` collection and its state machine (`pending → processing → ready | rejected`, `expired`)
-- [ ] `POST /admin/uploads`: allowed types, max size, rate limit, our own key; signed `PUT` that MinIO really enforces (tested)
-- [ ] `POST /admin/uploads/:id/complete`: checks the file is there, owner only, safe to call twice
-- [ ] Background job: real type check with sharp, pixel limit, rotation, EXIF removed, 3 WebP sizes, original deleted, safe to run twice
-- [ ] Products, variants and categories take `imageIds`; checked in the same transaction; responses keep `coverImage`/`images` and add `imageSet`
-- [ ] Public `images/`, private `incoming/`; long `Cache-Control` on images
-- [ ] Cleanup: lifecycle rule on `incoming/`; nightly mark (checks products, variants, categories **and orders**) and sweep after 7 days; dry run
-- [ ] Seed uses real uploaded sample images
-- [ ] `docs/12-files.md` written; Flutter flow shared
+- [x] MinIO in docker-compose (API + console), dev and test buckets created; settings validated with defaults; tests forced to the `-test` bucket
+- [x] `FileStorage` port with an S3 adapter (works with MinIO, S3, R2) and an in-memory fake
+- [x] `uploads` collection and its state machine (`pending → processing → ready | rejected`, `expired`)
+- [x] `POST /admin/uploads`: allowed types, max size, rate limit, our own key; signed `PUT` that MinIO really enforces (tested)
+- [x] `POST /admin/uploads/:id/complete`: checks the file is there, owner only, safe to call twice
+- [x] Background job: real type check with sharp, pixel limit, rotation, EXIF removed, 3 WebP sizes, original deleted, safe to run twice
+- [x] Products, variants and categories take `imageIds`; checked in the same transaction; responses keep `coverImage`/`images` and add `imageSet`
+- [x] Public `images/`, private `incoming/`; long `Cache-Control` on images
+- [x] Cleanup: lifecycle rule on `incoming/`; nightly mark (checks products, variants, categories **and orders**) and sweep after 7 days; dry run
+- [x] Seed uses real uploaded sample images (drawn locally, through the real upload pipeline)
+- [x] `docs/12-files.md` written; Flutter flow shared (its "Flutter contract" section)
 - [ ] PR merged into `master`
 
 ---
@@ -434,4 +434,269 @@ A migration of the old links (download each one, run it through the job) is poss
 
 ## What actually happened
 
-(Filled in while we build it: what we did, the numbers, and what surprised us.)
+This section is filled in **while** we build the phase: what we did, the real numbers from our own computer, and the surprises.
+
+**The computer:** Apple M1, 8 GB RAM, Node 26, Docker (OrbStack).
+
+### Step 0: MinIO, settings, and the storage port
+
+**What we built:**
+- A `minio` service in `docker-compose.yml`: S3 API on port 9000, web console on http://localhost:9001 (login `minioadmin` / `minioadmin`, local only). A small script, [`docker/minio/start.sh`](../docker/minio/start.sh), starts MinIO and then creates the two buckets, `ecommerce` and `ecommerce-test`. Docker calls MinIO "healthy" only once the test bucket exists, so `npm run db:up` waits for the buckets too.
+- 7 new settings in `src/config/env.validation.ts` (`STORAGE_*`, `UPLOAD_MAX_BYTES`), all with defaults for the local MinIO. **In production the two keys have no default**: the app refuses to start without them, so `minioadmin` can never reach a real server by mistake.
+- The port [`src/files/file-storage.ts`](../src/files/file-storage.ts) (`head`, `read`, `write`, `delete`), the S3 adapter [`s3-file-storage.ts`](../src/files/s3-file-storage.ts), and an in-memory fake [`fake-file-storage.ts`](../src/files/fake-file-storage.ts) that can pretend the storage is down (`failNext`). `presignUpload` comes in Step 2, with its own tests.
+- `read(key, maxBytes)` asks the storage for **at most `maxBytes + 1` bytes** (an HTTP "Range"). If it gets more than `maxBytes`, the file is too big, and we never downloaded the rest. This protects the worker in Step 4.
+- The tests force the `ecommerce-test` bucket (`test/setup-env.ts`), and `createTestApp` refuses any bucket that doesn't end in `-test` (`test/utils/storage.ts`).
+
+**One set of tests for two adapters (a "contract").** The 7 storage tests live in one file, `src/files/file-storage.contract-spec.ts`. The fake runs them in the unit tests, and the S3 adapter runs them against the real MinIO in the e2e tests. Because both pass the **same** tests, we can trust the fake when later tests use it instead of MinIO.
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 12 unit (4 settings, 7 contract on the fake, 1 "storage down"), 10 e2e (7 contract on MinIO, 3 setup and guard) |
+| Full suites | 78 unit, 273 e2e, all passing |
+| Broken on purpose | "Not found" handling removed from the adapter: 3 tests went red (missing file, delete, empty file). Put back: green |
+| Disk | MinIO image 287 MB, AWS library 19 MB (`@aws-sdk` + `@smithy`). Free disk: 9.9 GB → 9.5 GB |
+
+**Surprises:**
+
+1. **MinIO no longer publishes its free Docker images.** `docker pull minio/minio` and `minio/mc` were refused ("access denied"), on Docker Hub and on quay.io. MinIO stopped publishing them in late 2025. We use **`chainguard/minio:latest-dev`**: Chainguard (a company that rebuilds open-source software) builds the same open-source MinIO code. The `-dev` version includes a shell and the `mc` tool, so one image does everything. Our app doesn't care: it only speaks S3.
+2. **A one-time setup container broke `npm run db:up`.** The plan was a second container that creates the buckets and then stops. But `docker compose up --wait` treats a stopped container as a failure (exit code 1), even when it stopped successfully. So the bucket setup moved **into** the MinIO container's start script, and the healthcheck waits for the test bucket.
+3. **Reading an empty file with a "Range" fails.** S3 answers `416 InvalidRange` when you ask for "bytes 0 to N" of a 0-byte file. The adapter turns that into an empty result, and the contract has a test for it.
+
+### Step 1: the `uploads` collection
+
+**What we built:**
+- The schema [`src/uploads/schemas/upload.schema.ts`](../src/uploads/schemas/upload.schema.ts), with the fields from this guide. A new upload starts `pending`, with every "later" field empty (`sizes`, `width`, `height`, `attachedTo`, `rejectedReason`, `orphanedAt` are `null`). An unknown `purpose` or `status` is refused by the database layer.
+- The state machine [`src/uploads/upload-state.ts`](../src/uploads/upload-state.ts), as a table, like payments in Phase 4. `ready`, `rejected` and `expired` are final: nothing moves out of them.
+- [`src/uploads/upload-keys.ts`](../src/uploads/upload-keys.ts): the only place that chooses file names (`incoming/<id>`, `images/<id>/200|600|1200.webp`).
+- `UploadsService.move(id, to, fields)`: **one** database update whose filter holds the allowed "from" statuses. So the database itself refuses a wrong move, and if 5 processes try the same move at the same moment, exactly 1 wins. It returns `null` when the move isn't allowed.
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 11 unit (8 state machine, 3 keys), 7 e2e (the collection on the real MongoDB) |
+| Full suites | 89 unit, 280 e2e, all passing |
+| Broken on purpose | The status filter removed from `move()`: 3 tests went red ("pending → ready is refused", "only one wins", "a final status never moves"). Put back: green |
+
+**Surprises:**
+
+1. **A TypeScript number `enum` has twice as many values as you think.** We first wrote the widths as `enum ImageSize { Small = 200, ... }`. Our test `Object.values(ImageSize)` expected `[200, 600, 1200]`, but got 6 values: `['Small', 'Medium', 'Large', 200, 600, 1200]`. A number enum also stores the way back, from the value to the name. Text enums (like `UploadStatus`) don't do this. We use a plain object (`IMAGE_WIDTHS`) instead.
+2. **The state machine test alone isn't enough.** `canMoveUpload()` says which moves are allowed, but code could still write `status: 'ready'` directly. That's why every move goes through `move()`, and the e2e tests check that the **database** refuses wrong moves, not only the table.
+
+### Step 2: asking for permission (the pre-signed link)
+
+**What we built:**
+- `POST /admin/uploads` ([`admin-uploads.controller.ts`](../src/uploads/admin-uploads.controller.ts)), admins only. It checks the type and the size, counts the request (**30 links per admin per minute**, then `429 TOO_MANY_REQUESTS`), saves a `pending` upload, and answers with `{ id, uploadUrl, method: 'PUT', headers, expiresAt }`.
+- `presignUpload()` on the port, in the S3 adapter (with `@aws-sdk/s3-request-presigner`) and in the fake. The link is valid 5 minutes and is signed for the key, the `Content-Type` and the `Content-Length`.
+- The rules live in one file, [`upload-rules.ts`](../src/uploads/upload-rules.ts): allowed types, link lifetime, rate limit.
+- Two small differences from the plan above: a size of **0** gets a plain `400` validation error (calling an empty file `UPLOAD_TOO_LARGE` would confuse the app), and a `key` sent by the app is **ignored** (our validation removes unknown fields), not refused. The test checks that the link still uses `incoming/<id>`.
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 23 e2e on the real MinIO (who may ask, the checks, the answer, the link itself, rate limit), 1 more contract test |
+| What MinIO really refused | a bigger file, a smaller file, another `Content-Type`, another file name, an expired link: all `403`, and nothing was stored |
+| Full suites | 90 unit, 304 e2e, all passing |
+
+**Broken on purpose, twice:**
+
+1. **Without `signableHeaders`**, only one test went red: "another `Content-Type` → 403". We printed the signed links to see why. The AWS library signs `content-length` **by default**, but not `content-type`. So without that option, the size is still locked, but anyone could upload an SVG with a link made for a JPEG.
+2. **Without `requestChecksumCalculation: 'WHEN_REQUIRED'`**, the link gets an extra `x-amz-checksum-crc32` parameter: the checksum of an **empty** body, because we sign before the file exists. Amazon S3 checks it and would refuse every real upload. **MinIO ignores it, so all 23 tests stayed green.** Lesson: our local copy of S3 is not exactly S3. This setting is kept on purpose, with a comment saying why, because no test can protect it here.
+
+**Surprises:**
+
+1. **MinIO is not S3.** See point 2 above. A test that passes on MinIO proves our logic, not every detail of Amazon's service. Phase 11 (deployment) should try one real upload on the real storage.
+2. **Node's `fetch` doesn't accept a `Buffer` as a body in TypeScript**, though it works when the code runs. We pass `new Uint8Array(buffer)`. The test ran green before `tsc` complained: ts-jest doesn't stop on type errors here, so we always run `tsc --noEmit` too.
+
+### Step 3: "upload finished"
+
+**What we built:**
+- `POST /admin/uploads/:id/complete` → `202 { id, status: 'processing' }`. It finds the upload **of this admin only** (anyone else gets `404 Upload not found`), asks the storage `head(incoming/<id>)`, and checks the size is the declared one. If the file isn't there: `409 UPLOAD_NOT_FOUND`, and the upload stays `pending`.
+- A new queue, `images`. `complete` adds one job `{ uploadId }` to it. Nothing runs the job yet: that's Step 4.
+- Safe to call again: an upload that is already `processing`, `ready` or `rejected` just answers its status (with `rejectedReason` when rejected). An `expired` one answers `409 UPLOAD_EXPIRED`: ask for a new link.
+- If the storage doesn't answer: `503 STORAGE_UNAVAILABLE`, the upload stays `pending`, and the app can simply try again. (The fake storage from Step 0 made this test easy: `failNext(1)`.)
+- `GET /admin/uploads/:id`: the app polls it. It shows `status`, `width`, `height`, `rejectedReason`, and `images` (the three public links, once ready). Not in the plan for this step, but the Flutter flow needs it, and Step 4's tests use it.
+
+**The order matters: the job first, then the status.** Each upload's job has a fixed id, `upload_<id>`, and BullMQ never keeps two jobs with the same id. So:
+- 5 calls at the same moment → 5 tries to add the job → still **1** job. Then 5 tries to move `pending → processing` → only 1 wins (Step 1's `move()`), and the 4 others read the new status and give the same answer.
+- If the server crashes **between** the two, the upload is still `pending`, so the app's retry works. The job will wait for `processing` (Step 4).
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 12 e2e (11 with the real MinIO, 1 with the fake storage "down") |
+| Full suites | 90 unit, 316 e2e, all passing |
+| Broken on purpose | The fixed job id removed: "5 calls at the same moment" made **5 jobs** instead of 1. Put back: green |
+
+**Surprises:**
+
+1. **Checking the status first is not enough.** Without the fixed job id, the code still says "if not pending, stop". Called one after the other, that works. Called 5 times **at the same moment**, all 5 read `pending` before any of them changes it, and all 5 add a job. Same lesson as the stock race in Phase 3: a check and a write must be **one** atomic step (here, BullMQ's job id).
+2. **An old test knew the list of queues.** The queue dashboard test (Phase 5) expected exactly `emails, events, maintenance`. With `images`, it failed once. That's a good failure: the test exists so that a new queue is a conscious change.
+
+### Step 4: the background job
+
+**What we built:**
+- [`src/uploads/image-processing.ts`](../src/uploads/image-processing.ts): `processImage(bytes)`, pure (bytes in, bytes out, no storage, no database), so it has fast unit tests. It:
+  1. reads the file's header with **sharp** (`sharp` 0.35, 19 MB). Can't read it → `not an image`;
+  2. checks the **real** format is `jpeg`, `png` or `webp` → otherwise `image type not allowed: <format>`;
+  3. checks width × height from the header against **40 million pixels** → `too many pixels`, before decoding anything. sharp's own `limitInputPixels` stays as a second guard;
+  4. turns the photo upright (`rotate()` reads the EXIF orientation), then writes three WebP files (quality 80) **without** metadata, so EXIF and GPS are gone. `withoutEnlargement`: never bigger than the original.
+- [`src/uploads/image.processor.ts`](../src/uploads/image.processor.ts): the job on the `images` queue (2 at a time). It reads `incoming/<id>` (at most 10 MB), calls `processImage`, writes `images/<id>/200|600|1200.webp` with `Cache-Control: public, max-age=31536000, immutable`, moves the upload to `ready`, then deletes the original. A rejected file: the original is deleted, nothing public is written, and the reason is saved.
+- Test images in [`test/fixtures/`](../test/fixtures) (about 250 KB), made by `make-fixtures.mjs`: a photo, a small PNG, a WebP, a photo with GPS, a sideways photo, the "bomb", a text file named `.jpg`, an SVG with a `<script>`.
+
+**One change from the plan: the original is deleted LAST.** The plan said "delete the original, then mark ready". We do it the other way: **write the sizes → mark `ready` → delete the original.** Why: if the worker crashes after deleting but before `ready`, the retry finds no original and can't know the width and height any more. In our order, every crash point is safe:
+- crash before `ready` → the retry writes the same 3 files again (same content) and marks `ready`;
+- crash after `ready` → the retry sees `ready` and stops. The forgotten original in `incoming/` is deleted by the lifecycle rule (Step 7).
+
+**Numbers (Apple M1):**
+
+| | |
+|---|---|
+| 1600 × 1200 JPEG → 3 WebP sizes | 45 ms (WebP files: 1, 3 and 6 KB; the JPEG was 20 KB) |
+| 4000 × 3000 phone-size JPEG (6.6 MB) → 3 sizes | 178 ms |
+| The bomb (8,000 × 8,000 PNG, 202 KB file), refused from its header | under 500 ms in the test, nothing decoded |
+| The same bomb decoded **without** a limit | 49 ms and **+192 MB** of memory. A 30,000 × 30,000 one would need about 2.7 GB |
+| New tests | 8 unit (`processImage`), 10 e2e (the whole flow with the real worker and MinIO, and "safe to run twice") |
+| Full suites | 98 unit, 326 e2e, all passing (e2e: 131 s) |
+
+**Broken on purpose, three times (each time exactly one test went red):**
+1. Without `rotate()`: the sideways photo stayed sideways.
+2. Without the format check: **the SVG was accepted and turned into a WebP.** See surprise 1.
+3. Without our pixel check: sharp's own limit still refused the bomb, but with the reason `broken image: Input image exceeds pixel limit`. So the second guard works, and the admin would see a confusing reason.
+
+**Surprises:**
+
+1. **sharp can read much more than JPEG, PNG and WebP.** Its build includes readers for SVG (`rsvg`), HEIC (`heif`), GIF, TIFF and more. "sharp opened it" does **not** mean "it's one of our 3 formats". We check `metadata().format` ourselves. Every extra reader is extra code that could have a security bug, so we don't want untrusted files to reach them.
+2. **A one-color 64-megapixel PNG is only 202 KB.** PNG compression is very good at "the same pixel again". That's exactly why we count pixels, not bytes.
+3. **The `0 KB` small images.** In our first measurement, a 4000 × 3000 image of random noise gave a 200 px WebP of almost 0 KB: shrinking random noise averages it to flat grey. Real photos have real detail. Test images are not real photos: numbers from them are only rough.
+
+### Step 5: attaching images to products, variants and categories
+
+**What we built:**
+- Products and variants take `imageIds` (up to 10, no duplicates), categories take `imageId` (`null` removes it). Sent on update, the list **replaces** the old one; `[]` removes every image; not sent, nothing changes.
+- [`src/uploads/image-attachments.service.ts`](../src/uploads/image-attachments.service.ts): `replace(kind, ownerId, ids, session)` and `freeAll(kind, ownerIds, session)`. Always called **inside** the transaction that saves the product, variant or category. So if the save fails, the claim is undone, and if the claim fails (`400 IMAGE_NOT_READY`, `400 IMAGE_WRONG_PURPOSE`, `409 IMAGE_IN_USE`, each with the guilty `imageIds` in `data`), nothing is saved.
+- New fields: `imageIds` (the source of truth) and `imageSet` (every size + width/height) on products and variants; `imageId` and `imageSet` on categories. The old fields keep their meaning, so **old app versions see the same thing as before**:
+  - product `coverImage` = the first image (600 px), `images` = the **other** images (600 px). `imageSet[0]` is the cover;
+  - variant `images` = all its images (600 px);
+  - category `image` = its image (600 px).
+- Removed images, deleted drafts, deleted variants and deleted categories **free** their images (`attachedTo: null`): orphan candidates for Step 7. An archived product keeps them (it still exists, and old orders link to it).
+- Cart lines and new order lines use the **small** picture: the variant's first image, else the product's cover, else the old URL ([`lineImage()`](../src/uploads/image-set.ts)). Order lines also save `imageId`, so Step 7 can check orders.
+
+**A choice: we store the links, not only the ids.** `coverImage`, `images` and `imageSet` are **copies** made at save time. Every read (lists, the cached product page, search suggestions, the cart) already reads these fields, so none of them needs an extra query. Copies usually go stale, but these can't: an image's key never changes (Step 6). Only the start of the link can change, when we put a CDN in front (Phase 11). Then one migration rewrites the start of every link.
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 20 e2e: products (11), variants (1, the whole life), categories (2), storefront, cart and orders, and an old product with typed URLs (3) |
+| Full suites | 98 unit, 346 e2e, all passing. No old test needed a change |
+
+**Broken on purpose (the "one image, one owner" rule), three ways:**
+
+| What we removed | Result |
+|---|---|
+| The read check ("is it attached elsewhere?") | all 20 green: the claim's filter still refuses |
+| The claim count check (`matchedCount`) | all 20 green: the read check still refuses |
+| Both | 4 red: "another product's image", "two at the same moment", "a failed update changes nothing", variants |
+
+**Surprises:**
+
+1. **Two guards, each one enough.** We expected "two products at the same moment" to need the claim count check. It didn't: both requests read "free" and both try to write the same upload. MongoDB sees two transactions writing the same document (a **write conflict**), stops one, and Mongoose's `connection.transaction()` runs it **again from the start**. The second time, the read check sees the new owner and answers `409`. We keep both guards: the read check gives clear errors, and the claim filter is the real lock even without a transaction.
+2. **Nothing else broke.** The cart, checkout and storefront tests from earlier phases all passed unchanged, including the "how many database questions does checkout ask" test. That's the reward for keeping the old fields and computing `lineImage()` from data already loaded.
+
+### Step 6: serving images
+
+**What we built:** no new app code. The rules live **in the bucket**, because the phone downloads images straight from the storage, never through our API. [`docker/minio/start.sh`](../docker/minio/start.sh) gives each bucket one rule (a "bucket policy"): **anyone may read a file under `images/` if they know its name.** Everything else stays private:
+
+| What a stranger (no token, no signature) tries | Answer |
+|---|---|
+| Download `images/<id>/600.webp` | `200`, `image/webp`, `Cache-Control: public, max-age=31536000, immutable` |
+| Download `incoming/<id>` (unchecked file) | `403` |
+| Download any other key | `403` |
+| List the files in the bucket (even only `images/`) | `403` |
+| Upload to `images/` | `403` |
+
+The long cache header was already set by the job in Step 4; this step proves it reaches the phone.
+
+**Numbers:** 5 new e2e tests (the first one runs the whole real flow: upload → job → attach → storefront → download with plain `fetch`). Full suites: 98 unit, 351 e2e, all passing.
+
+**Broken on purpose:** we replaced our rule with MinIO's ready-made `mc anonymous set download`. The listing test went red: a stranger could list **63 image names** in the test bucket. Our own rule put back (one `docker restart`): green.
+
+**Surprises:**
+
+1. **"download" also means "list".** MinIO's ready-made `download` rule allows `GetObject` **and** `ListBucket` on the folder. Listing lets anyone collect every image name, including the images of **draft** products that aren't for sale yet. Our rule (written as JSON in `start.sh`) allows `GetObject` only. Each image name contains a random upload id, so nobody can guess one.
+2. **"Healthy" too early.** In Step 0, the healthcheck said "healthy" as soon as the test bucket existed. The rule is set **after** that, so a test could start in the moment between. Now the script's last line writes a marker file (`/tmp/minio-ready`), and the healthcheck waits for that file.
+3. **Changing `start.sh` needs a restart.** MinIO only runs the script when the container starts. After pulling this step: `docker restart ecommerce-minio` (or `npm run db:up`, which recreates it because its healthcheck changed).
+4. **The test bucket grows.** Tests write real images to `ecommerce-test` and nothing deletes them (63 files after a few runs, a few KB each). Harmless, and Step 7's cleanup is the real answer for the dev bucket. If it ever matters: `docker exec ecommerce-minio mc rm --recursive --force local/ecommerce-test/images/`.
+
+**In production (Phase 11):** Amazon S3 takes the same JSON policy (and "Block Public Access" must allow it). Cloudflare R2 has no bucket policies: you connect a custom domain to the bucket (public), so there `images/` and `incoming/` would need two buckets. Our code only needs `STORAGE_PUBLIC_URL` to point at the right place.
+
+### Step 7: cleaning up orphan files
+
+**What we built:**
+- **A lifecycle rule** on both buckets ([`docker/minio/start.sh`](../docker/minio/start.sh)): MinIO itself deletes anything under `incoming/` older than 1 day. `mc ilm rule import` **replaces** the rules, so a restart doesn't add a second copy.
+- [`src/uploads/upload-cleanup.service.ts`](../src/uploads/upload-cleanup.service.ts), run every night at 04:00 shop time (schedule `clean-uploads`). In order:
+  1. **expire:** `pending` for more than 1 day → `expired`;
+  2. **mark:** `ready`, free (`attachedTo: null`), more than 1 day old → check every place → still unused → `orphanedAt: now`;
+  3. **sweep:** marked 7+ days ago → check **again** → delete the **document** first (one atomic "delete if still free"), then its files;
+  4. **forget:** `rejected` / `expired` documents older than 7 days (they have no public files).
+- "Every place" = products (`imageIds`), variants (`imageIds`), categories (`imageId`) and **orders** (`items.imageId`), each asked with an index, 500 uploads at a time.
+- An image only an **old order** still shows is kept forever (`keptByOrder`). An image the catalog shows while its upload says "free" is kept **and logged as a warning** (`keptInUse`): it means some write path forgot to claim it.
+- `POST /admin/uploads/cleanup` (admins): runs it now, as a **dry run** unless `{ "dryRun": false }` is sent. It answers the counts: `expired, marked, unmarked, deleted, keptInUse, keptByOrder, forgotten`.
+- New indexes: `{ imageIds: 1 }` on products and variants (added to the pinned list in `test/query-plans.e2e-spec.ts`), `{ imageId: 1 }` on categories, `{ 'items.imageId': 1 }` on orders; on uploads `{ status, createdAt }`, `{ orphanedAt }` and `{ attachedTo.kind, attachedTo.id }` (every product save frees its old images by owner).
+
+**Why the document is deleted before the files:** once the document is gone, nobody can attach that id any more (`400 IMAGE_NOT_READY`). If the server crashes between the two, 3 small files stay in the bucket with no document: wasted bytes. The other order could, in a rare race, delete the files of an image someone just attached: a broken picture. Wasted bytes are the safe mistake.
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 15 e2e (expire, lifecycle rule, mark, sweep with real MinIO files, re-attached, **order only**, "free but still listed", forget, run twice, dry run, the nightly job, the admin endpoint) |
+| Full suites | 98 unit, 366 e2e, all passing |
+| `{ imageIds: 1 }` on the 100,000-product dev database | built in 0.5 s, **356 KB** (the `slug` index is 6.9 MB) |
+| "Does any product use these images?" | with the index: 0 products read, 0 ms. Without it: 100,000 products read, 59 ms, for **every** batch of 500 uploads |
+| Broken on purpose | the orders check removed: "an image only an ORDER still shows" went red. Put back: green |
+
+**Surprises:**
+
+1. **A bug only the real storage could catch.** The first sweep sent the files' keys from `gone.sizes`. `gone` is a full Mongoose document, so `Object.values(gone.sizes)` gave Mongoose's internal objects, not the 3 key strings. The AWS library refused to build the request. The in-memory fake would have happily "deleted" nothing. Now the keys are always built from the id (`imageKeys(id)`), never read from stored data.
+2. **`createdAt` can't be changed with Mongoose.** To make an upload "2 days old" in a test, `updateOne({ createdAt })` did nothing, silently: with `timestamps: true`, Mongoose protects `createdAt`. The test writes it on the collection directly (`Model.collection.updateOne`).
+3. **An old order is a user too.** Without the orders check, all other tests still pass: the product doesn't show the image any more, so it looks unused. Only the "order only" test proves we don't delete what an old order still shows.
+
+### Step 8: the old image links
+
+**What we built:**
+- **Writing a link is refused.** `coverImage` / `images` on products, `images` on variants (also inside `POST /products { variants: [...] }`) and `image` on categories now answer `400 USE_IMAGE_IDS`, with the fields that were sent: `{ "fields": ["variants.0.images"] }`. Any value counts, even `[]`: the field itself is the old way. Nothing is saved. ([`src/uploads/image-links.ts`](../src/uploads/image-links.ts))
+- **Reading is unchanged.** Old links already in the database still show (the Step 5 test "an old product with typed URLs still works" keeps passing).
+- **The seed makes its pictures through the upload path.** [`src/database/seed-images.ts`](../src/database/seed-images.ts) draws 12 product pictures and 8 category pictures (a gradient, a circle and a number), then runs them through **the image job's own code** (`processImage`: 3 WebP sizes, EXIF removed) and writes them with the `FileStorage` port. Products get `imageIds`, `imageSet` and `coverImage` exactly as `POST /products` would write them; each parent category gets its own picture.
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 10 e2e for the refusal, 4 e2e for the seed pictures (they download, they differ, same ids on a second run) |
+| Full suites | 98 unit, 380 e2e, all passing |
+| Seed with 300 products (into a scratch database and the test bucket) | 4.7 s in all, 20 pictures, one cover = **2.5 KB** WebP |
+| Same data as before? | all 633 variants equal to the dev database seeded before this step; products equal too (except `brand`, see below) |
+| Broken on purpose | `@Allow()` removed from `coverImage`: the 2 `coverImage` tests went red (`201`, not `400`). Put back: green |
+
+**Surprises:**
+
+1. **A field you delete is silently ignored.** Our `ValidationPipe` uses `whitelist`: fields that aren't in the DTO are removed **without an error**. If we had just deleted `coverImage` from the DTO, an old app would send a link, get `201`, and think its picture was saved. So the fields stay in the DTOs with `@Allow()` (keep, don't check), and the services refuse them. The on-purpose break proves this.
+2. **The order of random calls is part of the data.** The seed used `faker.image.urlPicsumPhotos()` for each cover. Removing that call shifts every random value after it, so every product would change (and Phase 6 measured this exact data). The call stays, its result unused, at the same place.
+3. **Brand names are NOT the same on two runs** (older issue, not from this step). The brand list is made when the file loads, before `faker.seed(42)`. Prices, names, stock and statuses are identical; only the brand names change.
+4. **Drawn, not photographed.** The sample pictures are drawn locally instead of downloaded: the seed works offline, everyone gets the same files, and nothing from the internet goes through sharp. They are real JPEG files going through the real pipeline, just not photos.
+5. **One image, one owner, but 1,000 products share 12 pictures.** Each picture's `attachedTo` is the **first** product that uses it. The others list it in `imageIds`, so the cleanup (Step 7) never deletes it. On dev data, an admin who re-uses a seed picture on another product gets `409 IMAGE_IN_USE`: upload a new one instead.
+
+**To try it:** `npm run seed` (it wipes and refills the dev database, as before; the pictures go to the `ecommerce` bucket).
+
+### Docs
+
+- [`docs/12-files.md`](./12-files.md): the reference (where the code is, settings, flow, states, bucket rules, endpoints, error codes, cleanup, Flutter contract).
+- Updated: [`README.md`](./README.md) (index), [`00-overview.md`](./00-overview.md) (MinIO in docker-compose, `STORAGE_*` settings, `FilesModule` / `UploadsModule` in the module map), [`03-categories.md`](./03-categories.md) and [`05-products.md`](./05-products.md) (they still said "send a URL"; now `imageId` / `imageIds`), [`10-jobs.md`](./10-jobs.md) (the `images` queue and the `clean-uploads` schedule).
+- No migration: the new indexes are created by the app on start, and old image links stay as they are.
+

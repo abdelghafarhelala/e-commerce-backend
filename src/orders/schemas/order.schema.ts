@@ -44,6 +44,10 @@ export class OrderItem {
   @Prop({ type: String, default: null })
   image!: string | null;
 
+  /** The upload behind `image` (Phase 7). null for old products' URLs. */
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Upload', default: null })
+  imageId!: Types.ObjectId | null;
+
   /** Price before discount, minor units. */
   @Prop({ required: true, min: 0, validate: integerMinorUnits })
   unitPrice!: number;
@@ -193,6 +197,9 @@ OrderSchema.index(
 );
 OrderSchema.index({ user: 1, createdAt: -1 }); // "my orders"
 OrderSchema.index({ status: 1, createdAt: -1 }); // admin lists
+// Phase 7 cleanup: "does any order still show this upload?" Old orders keep
+// showing their picture, even after the product changed or was deleted.
+OrderSchema.index({ 'items.imageId': 1 });
 // The deadline job: unpaid card orders past their deadline.
 OrderSchema.index(
   { paymentDeadline: 1 },
