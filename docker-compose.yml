@@ -60,9 +60,9 @@ services:
     volumes:
       - minio_data:/data
       - ./docker/minio/start.sh:/start.sh:ro
-    # Healthy = running AND the buckets exist (the last thing start.sh does).
+    # Healthy = running AND every bucket rule is set (start.sh's last step).
     healthcheck:
-      test: ['CMD', 'mc', 'stat', 'local/ecommerce-test']
+      test: ['CMD', 'test', '-f', '/tmp/minio-ready']
       interval: 2s
       retries: 30
 

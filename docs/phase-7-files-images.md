@@ -411,7 +411,7 @@ A migration of the old links (download each one, run it through the job) is poss
 - [x] `POST /admin/uploads/:id/complete`: checks the file is there, owner only, safe to call twice
 - [x] Background job: real type check with sharp, pixel limit, rotation, EXIF removed, 3 WebP sizes, original deleted, safe to run twice
 - [x] Products, variants and categories take `imageIds`; checked in the same transaction; responses keep `coverImage`/`images` and add `imageSet`
-- [ ] Public `images/`, private `incoming/`; long `Cache-Control` on images
+- [x] Public `images/`, private `incoming/`; long `Cache-Control` on images
 - [ ] Cleanup: lifecycle rule on `incoming/`; nightly mark (checks products, variants, categories **and orders**) and sweep after 7 days; dry run
 - [ ] Seed uses real uploaded sample images
 - [ ] `docs/12-files.md` written; Flutter flow shared
@@ -607,4 +607,31 @@ This section is filled in **while** we build the phase: what we did, the real nu
 
 1. **Two guards, each one enough.** We expected "two products at the same moment" to need the claim count check. It didn't: both requests read "free" and both try to write the same upload. MongoDB sees two transactions writing the same document (a **write conflict**), stops one, and Mongoose's `connection.transaction()` runs it **again from the start**. The second time, the read check sees the new owner and answers `409`. We keep both guards: the read check gives clear errors, and the claim filter is the real lock even without a transaction.
 2. **Nothing else broke.** The cart, checkout and storefront tests from earlier phases all passed unchanged, including the "how many database questions does checkout ask" test. That's the reward for keeping the old fields and computing `lineImage()` from data already loaded.
+
+### Step 6: serving images
+
+**What we built:** no new app code. The rules live **in the bucket**, because the phone downloads images straight from the storage, never through our API. [`docker/minio/start.sh`](../docker/minio/start.sh) gives each bucket one rule (a "bucket policy"): **anyone may read a file under `images/` if they know its name.** Everything else stays private:
+
+| What a stranger (no token, no signature) tries | Answer |
+|---|---|
+| Download `images/<id>/600.webp` | `200`, `image/webp`, `Cache-Control: public, max-age=31536000, immutable` |
+| Download `incoming/<id>` (unchecked file) | `403` |
+| Download any other key | `403` |
+| List the files in the bucket (even only `images/`) | `403` |
+| Upload to `images/` | `403` |
+
+The long cache header was already set by the job in Step 4; this step proves it reaches the phone.
+
+**Numbers:** 5 new e2e tests (the first one runs the whole real flow: upload → job → attach → storefront → download with plain `fetch`). Full suites: 98 unit, 351 e2e, all passing.
+
+**Broken on purpose:** we replaced our rule with MinIO's ready-made `mc anonymous set download`. The listing test went red: a stranger could list **63 image names** in the test bucket. Our own rule put back (one `docker restart`): green.
+
+**Surprises:**
+
+1. **"download" also means "list".** MinIO's ready-made `download` rule allows `GetObject` **and** `ListBucket` on the folder. Listing lets anyone collect every image name, including the images of **draft** products that aren't for sale yet. Our rule (written as JSON in `start.sh`) allows `GetObject` only. Each image name contains a random upload id, so nobody can guess one.
+2. **"Healthy" too early.** In Step 0, the healthcheck said "healthy" as soon as the test bucket existed. The rule is set **after** that, so a test could start in the moment between. Now the script's last line writes a marker file (`/tmp/minio-ready`), and the healthcheck waits for that file.
+3. **Changing `start.sh` needs a restart.** MinIO only runs the script when the container starts. After pulling this step: `docker restart ecommerce-minio` (or `npm run db:up`, which recreates it because its healthcheck changed).
+4. **The test bucket grows.** Tests write real images to `ecommerce-test` and nothing deletes them (63 files after a few runs, a few KB each). Harmless, and Step 7's cleanup is the real answer for the dev bucket. If it ever matters: `docker exec ecommerce-minio mc rm --recursive --force local/ecommerce-test/images/`.
+
+**In production (Phase 11):** Amazon S3 takes the same JSON policy (and "Block Public Access" must allow it). Cloudflare R2 has no bucket policies: you connect a custom domain to the bucket (public), so there `images/` and `incoming/` would need two buckets. Our code only needs `STORAGE_PUBLIC_URL` to point at the right place.
 
