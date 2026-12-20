@@ -9,11 +9,18 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
+import { RATE_LIMITS, throttle } from '../common/rate-limit/rate-limits';
 import { AuthService, type ClientInfo } from './auth.service';
 import { LoginDto } from './dto/login.dto';
-import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
+import {
+  ForgotPasswordDto,
+  ResetPasswordDto,
+  VerifyEmailDto,
+} from './dto/password-reset.dto';
+import { EmailVerificationService } from './email-verification.service';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
@@ -32,7 +39,27 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly passwordResets: PasswordResetService,
+    private readonly emailVerification: EmailVerificationService,
   ) {}
+
+  /** The link from the "Confirm your email" email. Public: no login needed. */
+  @Post('verify-email')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Email verified')
+  verifyEmail(@Body() dto: VerifyEmailDto) {
+    return this.emailVerification.verify(dto.token);
+  }
+
+  /** A new link (the old one stops working). 3 per hour. */
+  @Post('verify-email/resend')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ResponseMessage('We sent you a new link')
+  async resendVerification(@Req() req: AuthRequest) {
+    await this.emailVerification.resend(req.user.userId);
+    return null;
+  }
 
   /**
    * Always the same answer, whether the account exists or not: otherwise
@@ -55,6 +82,7 @@ export class AuthController {
   }
 
   @Post('register')
+  @Throttle(throttle(RATE_LIMITS.register))
   @ResponseMessage('register successfully')
   register(@Body() registerDto: RegisterDto, @Req() req: Request) {
     return this.authService.register(registerDto, clientInfo(req));
@@ -62,6 +90,8 @@ export class AuthController {
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
+  // Per IP, right or wrong. Wrong passwords have their own limits (AuthService).
+  @Throttle(throttle(RATE_LIMITS.login))
   @ResponseMessage('login successfully')
   login(@Body() loginDto: LoginDto, @Req() req: Request) {
     return this.authService.login(loginDto, clientInfo(req));
@@ -69,6 +99,7 @@ export class AuthController {
 
   /** Rotates: returns a NEW refresh token; the one sent is now revoked. */
   @Post('refresh')
+  @Throttle(throttle(RATE_LIMITS.refresh))
   @ResponseMessage('token refreshed successfully')
   refresh(@Body() refreshTokenDto: RefreshTokenDto, @Req() req: Request) {
     return this.authService.refresh(

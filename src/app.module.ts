@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { MongooseModule } from '@nestjs/mongoose';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { AddressesModule } from './addresses/addresses.module';
 import { AttributesModule } from './attributes/attributes.module';
+import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { CartModule } from './cart/cart.module';
 import { CategoriesModule } from './categories/categories.module';
@@ -11,6 +13,10 @@ import { EmailsModule } from './emails/emails.module';
 import { FilesModule } from './files/files.module';
 import { envValidationSchema } from './config/env.validation';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { AppThrottlerGuard } from './common/rate-limit/app-throttler.guard';
+import { RateLimiterService } from './common/rate-limit/rate-limiter.service';
+import { RATE_LIMITS, throttle } from './common/rate-limit/rate-limits';
+import { RedisThrottlerStorage } from './common/rate-limit/redis-throttler.storage';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
 import { JobsModule } from './jobs/jobs.module';
 import { QueuesModule } from './jobs/queues.module';
@@ -37,7 +43,19 @@ import { UsersModule } from './users/users.module';
     }),
     // Redis queues (Phase 5). Every process can add jobs; see JobProcessor.
     QueuesModule,
+    // Rate limits (Phase 8): counters in Redis, shared by every API server.
+    // One "default" limit for every route; @Throttle() changes it per route.
+    ThrottlerModule.forRootAsync({
+      inject: [RateLimiterService],
+      useFactory: (rateLimiter: RateLimiterService) => ({
+        throttlers: [
+          { name: 'default', ...throttle(RATE_LIMITS.default).default },
+        ],
+        storage: new RedisThrottlerStorage(rateLimiter),
+      }),
+    }),
     CacheModule,
+    AuditModule,
     FilesModule,
     EmailsModule,
     JobsModule,
@@ -55,6 +73,10 @@ import { UsersModule } from './users/users.module';
   ],
   controllers: [],
   providers: [
+    {
+      provide: APP_GUARD,
+      useClass: AppThrottlerGuard,
+    },
     {
       provide: APP_INTERCEPTOR,
       useClass: ResponseInterceptor,

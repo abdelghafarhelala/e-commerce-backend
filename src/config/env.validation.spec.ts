@@ -207,3 +207,158 @@ describe('env validation: file storage', () => {
     );
   });
 });
+
+/** Phase 8, Step 0: X-Forwarded-For is trusted only when we say so. */
+describe('env validation: TRUST_PROXY', () => {
+  const base = {
+    MONGO_URI: 'mongodb://localhost:27018/x',
+    REDIS_URL: 'redis://localhost:6379',
+    CORS_ORIGINS: 'http://localhost',
+    JWT_ACCESS_SECRET: 'x'.repeat(32),
+    JWT_ACCESS_EXPIRES: '15m',
+  };
+  const validate = (env: Record<string, unknown>) =>
+    envValidationSchema.validate(env) as {
+      error?: { details: { path: (string | number)[] }[] };
+      value: Record<string, unknown>;
+    };
+
+  it('is off (0 proxies) by default', () => {
+    const { error, value } = validate(base);
+    expect(error).toBeUndefined();
+    expect(value.TRUST_PROXY).toBe(0);
+  });
+
+  it('takes the number of proxies in front of the app', () => {
+    expect(validate({ ...base, TRUST_PROXY: '2' }).value.TRUST_PROXY).toBe(2);
+  });
+
+  it('refuses "true" (trust everybody) and negative numbers', () => {
+    for (const bad of ['true', '-1', 'abc']) {
+      const { error } = validate({ ...base, TRUST_PROXY: bad });
+      expect(error?.details.map((d) => d.path[0])).toEqual(['TRUST_PROXY']);
+    }
+  });
+});
+
+/** Phase 8, Step 4: short access tokens (decision 4). */
+describe('env validation: JWT_ACCESS_EXPIRES', () => {
+  const base = {
+    MONGO_URI: 'mongodb://localhost:27018/x',
+    REDIS_URL: 'redis://localhost:6379',
+    CORS_ORIGINS: 'http://localhost',
+    JWT_ACCESS_SECRET: 'x'.repeat(32),
+  };
+  const validate = (env: Record<string, unknown>) =>
+    envValidationSchema.validate(env) as {
+      error?: { details: { path: (string | number)[]; message: string }[] };
+      value: Record<string, unknown>;
+    };
+
+  it('is 15 minutes when not set', () => {
+    const { error, value } = validate(base);
+    expect(error).toBeUndefined();
+    expect(value.JWT_ACCESS_EXPIRES).toBe('15m');
+  });
+
+  it('accepts seconds, minutes or hours up to 1 hour', () => {
+    for (const ok of ['30s', '5m', '15m', '60m', '1h']) {
+      expect(
+        validate({ ...base, JWT_ACCESS_EXPIRES: ok }).error,
+      ).toBeUndefined();
+    }
+  });
+
+  it('refuses longer than 1 hour (a token can not be taken back sooner)', () => {
+    for (const bad of ['90m', '2h', '7d', '3600000', 'soon']) {
+      const { error } = validate({ ...base, JWT_ACCESS_EXPIRES: bad });
+      expect(error?.details.map((d) => d.path[0])).toEqual([
+        'JWT_ACCESS_EXPIRES',
+      ]);
+    }
+  });
+});
+
+/** Phase 8, Step 8: production never runs on the example secrets. */
+describe('env validation: secrets in production', () => {
+  const EXAMPLE_JWT = 'change-me-to-a-long-random-string-at-least-32-chars';
+  const strong = 'k3Jq9vZ2-real-looking-secret-0123456789abcdef';
+  const production = {
+    NODE_ENV: 'production',
+    MONGO_URI: 'mongodb://db:27017/shop',
+    REDIS_URL: 'redis://redis:6379',
+    CORS_ORIGINS: 'https://shop.example',
+    JWT_ACCESS_SECRET: strong,
+    PAYMENT_PROVIDER: 'paymob',
+    PAYMOB_SECRET_KEY: 'sk',
+    PAYMOB_PUBLIC_KEY: 'pk',
+    PAYMOB_HMAC_SECRET: 'hmac',
+    PAYMOB_CARD_INTEGRATION_ID: 1,
+    STORAGE_ACCESS_KEY: 'AKIAREALKEY',
+    STORAGE_SECRET_KEY: 'real-storage-secret',
+  };
+  const problems = (env: Record<string, unknown>) =>
+    (envValidationSchema.validate(env).error?.details ?? []).map(
+      (d) => d.path[0],
+    );
+
+  it('a production setup with real secrets starts', () => {
+    expect(problems(production)).toEqual([]);
+  });
+
+  it('refuses the JWT secret from .env.example, or anything with "change-me"', () => {
+    expect(problems({ ...production, JWT_ACCESS_SECRET: EXAMPLE_JWT })).toEqual(
+      ['JWT_ACCESS_SECRET'],
+    );
+    expect(
+      problems({
+        ...production,
+        JWT_ACCESS_SECRET: 'please-change-me-' + 'x'.repeat(32),
+      }),
+    ).toEqual(['JWT_ACCESS_SECRET']);
+  });
+
+  it('refuses the local MinIO login (minioadmin)', () => {
+    expect(
+      problems({
+        ...production,
+        STORAGE_ACCESS_KEY: 'minioadmin',
+        STORAGE_SECRET_KEY: 'minioadmin',
+      }),
+    ).toEqual(['STORAGE_ACCESS_KEY', 'STORAGE_SECRET_KEY']);
+  });
+
+  it('refuses the fake payment provider: its webhook secret is public (in this repo)', () => {
+    expect(problems({ ...production, PAYMENT_PROVIDER: 'fake' })).toEqual([
+      'PAYMENT_PROVIDER',
+    ]);
+  });
+
+  it('development keeps working with the examples', () => {
+    expect(
+      problems({
+        MONGO_URI: 'mongodb://localhost:27018/x',
+        REDIS_URL: 'redis://localhost:6379',
+        CORS_ORIGINS: 'http://localhost',
+        JWT_ACCESS_SECRET: EXAMPLE_JWT,
+      }),
+    ).toEqual([]);
+  });
+
+  describe('JWT_ACCESS_SECRET_PREVIOUS (key rotation)', () => {
+    it('is optional', () => {
+      expect(problems(production)).toEqual([]);
+    });
+    it('must be as long as a real secret, and not the same as the current one', () => {
+      expect(
+        problems({ ...production, JWT_ACCESS_SECRET_PREVIOUS: 'short' }),
+      ).toEqual(['JWT_ACCESS_SECRET_PREVIOUS']);
+      expect(
+        problems({ ...production, JWT_ACCESS_SECRET_PREVIOUS: strong }),
+      ).toEqual(['JWT_ACCESS_SECRET_PREVIOUS']);
+      expect(
+        problems({ ...production, JWT_ACCESS_SECRET_PREVIOUS: 'z'.repeat(40) }),
+      ).toEqual([]);
+    });
+  });
+});

@@ -11,6 +11,10 @@ import {
 import { AdminAlertsService } from '../emails/admin-alerts.service';
 import { EmailsService } from '../emails/emails.service';
 import { renderEmail, type EmailTemplate } from '../emails/templates';
+import {
+  EMAIL_VERIFICATION_REQUESTED,
+  EmailVerificationService,
+} from '../auth/email-verification.service';
 import { PasswordResetService } from '../auth/password-reset.service';
 import { PaymentMethod } from '../orders/order-state';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
@@ -42,6 +46,7 @@ export class EventsProcessor extends JobProcessor {
     'stock.low': (p, job) => this.lowStock(p, job),
     'auth.password_reset_requested': (p) => this.passwordReset(p),
     'auth.password_changed': (p, job) => this.passwordChanged(p, job),
+    [EMAIL_VERIFICATION_REQUESTED]: (p) => this.verificationEmail(p),
   };
 
   constructor(
@@ -50,6 +55,7 @@ export class EventsProcessor extends JobProcessor {
     private readonly emails: EmailsService,
     private readonly adminAlerts: AdminAlertsService,
     private readonly passwordResets: PasswordResetService,
+    private readonly emailVerification: EmailVerificationService,
     @Inject(EMAIL_SENDER) private readonly sender: EmailSender,
   ) {
     super();
@@ -124,12 +130,33 @@ export class EventsProcessor extends JobProcessor {
     if (!link) {
       return; // unknown email: nothing to send (the API answered the same)
     }
-    const message = renderEmail('password-reset', {
-      name: link.name,
-      resetUrl: link.resetUrl,
-    });
+    await this.sendNow(
+      link.to,
+      renderEmail('password-reset', {
+        name: link.name,
+        resetUrl: link.resetUrl,
+      }),
+    );
+  }
+
+  /** Same reasons as the reset link: the token never goes into a queue job. */
+  private async verificationEmail(payload: Payload) {
+    const link = await this.emailVerification.issue(String(payload.userId));
+    if (!link) {
+      return; // user gone, or already verified
+    }
+    await this.sendNow(
+      link.to,
+      renderEmail('verify-email', {
+        name: link.name,
+        verifyUrl: link.verifyUrl,
+      }),
+    );
+  }
+
+  private async sendNow(to: string, message: ReturnType<typeof renderEmail>) {
     try {
-      await this.sender.send({ to: link.to, ...message });
+      await this.sender.send({ to, ...message });
     } catch (error) {
       if (error instanceof PermanentEmailError) {
         throw new UnrecoverableError(error.message);

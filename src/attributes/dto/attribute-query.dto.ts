@@ -1,5 +1,12 @@
 import { Type } from 'class-transformer';
-import { IsInt, IsOptional, IsString, Min, MinLength } from 'class-validator';
+import {
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  MinLength,
+} from 'class-validator';
 
 export class AttributeQueryDto {
   @IsOptional()
@@ -12,6 +19,8 @@ export class AttributeQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  // Phase 8 (OWASP API4): one request never loads more than 100 rows.
+  @Max(100)
   limit?: number = 50;
 
   @IsOptional()

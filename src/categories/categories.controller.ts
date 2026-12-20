@@ -24,11 +24,13 @@ import { UpdateCategoryDto } from './dto/update-category.dto';
 @ApiBearerAuth()
 @Controller('categories')
 @UseGuards(JwtAuthGuard, RolesGuard)
+// Admins only, reads included (Phase 8, Step 6): shoppers use /store,
+// which hides drafts and admin fields.
+@Roles(Role.Admin)
 export class CategoriesController {
   constructor(private readonly categoriesService: CategoriesService) {}
 
   @Post()
-  @Roles(Role.Admin)
   @ResponseMessage('category created successfully')
   create(@Body() createCategoryDto: CreateCategoryDto) {
     return this.categoriesService.create(createCategoryDto);
@@ -58,7 +60,6 @@ export class CategoriesController {
   }
 
   @Patch(':id')
-  @Roles(Role.Admin)
   @ResponseMessage('category updated successfully')
   update(
     @Param('id') id: string,
@@ -68,7 +69,6 @@ export class CategoriesController {
   }
 
   @Delete(':id')
-  @Roles(Role.Admin)
   @ResponseMessage('category deleted successfully')
   remove(@Param('id') id: string) {
     return this.categoriesService.remove(id);

@@ -1,3 +1,4 @@
+import { AuditService } from '../audit/audit.service';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -58,6 +59,7 @@ export class UploadCleanupService {
     @InjectModel(Category.name) private readonly categories: Model<Category>,
     @InjectModel(Order.name) private readonly orders: Model<Order>,
     @Inject(FILE_STORAGE) private readonly storage: FileStorage,
+    private readonly audit: AuditService,
   ) {}
 
   async run({
@@ -80,6 +82,16 @@ export class UploadCleanupService {
     await this.sweep(now, result);
     await this.forget(now, result);
     this.logger.log(`clean-uploads ${JSON.stringify(result)}`);
+    // After the run (files on storage aren't in a transaction): what it did.
+    // From an admin's POST, the admin; from the nightly job, "system".
+    await this.audit.record(
+      {
+        action: 'upload.cleanup',
+        target: { kind: 'uploads', id: 'cleanup' },
+        changes: { ...result },
+      },
+      null,
+    );
     return result;
   }
 

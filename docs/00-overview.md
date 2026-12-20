@@ -19,12 +19,15 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 | `MONGO_URI` | Mongo connection string. Docker: `mongodb://localhost:27018/ecommerce?replicaSet=rs0` (replica set, so transactions work) |
 | `REDIS_URL` | Redis (Docker: `redis://localhost:6379`): queues, schedules, rate limits. Tests use database `/15` |
 | `PORT` | HTTP port (default `3001`) |
+| `TRUST_PROXY` | Proxies in front of the app (default `0`: `X-Forwarded-For` ignored). Behind one load balancer: `1`. See [13-security.md](./13-security.md) |
+| `EMAIL_VERIFY_URL` | Page that receives `?token=` from the "Confirm your email" email (default `http://localhost:3000/verify-email`) |
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_PRODUCTS` | Used by `npm run seed` only |
-| `JWT_ACCESS_SECRET` | Signs/verifies access tokens |
-| `JWT_ACCESS_EXPIRES` | Access token TTL (e.g. `90m`) |
+| `JWT_ACCESS_SECRET` | Signs/verifies access tokens (HS256 only, `kid` in each token). Production refuses the `.env.example` value (anything with `change-me`) |
+| `JWT_ACCESS_SECRET_PREVIOUS` | Optional. During a key rotation: the OLD secret, still accepted for 15 minutes. See [13-security.md](./13-security.md) |
+| `JWT_ACCESS_EXPIRES` | Access token lifetime: `30s`, `15m`, `1h`... Default `15m`, at most `1h` (Phase 8): the app refuses to start with more |
 | `REFRESH_TOKEN_TTL_DAYS` | Session / refresh token lifetime in days (default `30`). Refresh tokens are opaque strings in the `sessions` collection, not JWTs |
 | `SHIPPING_FEE` / `FREE_SHIPPING_THRESHOLD` | Checkout shipping in piasters (defaults `5000` = 50 EGP, free from `100000` = 1,000 EGP) |
-| `PAYMENT_PROVIDER` | `fake` (default: in-memory, no account; tests/CI) \| `paymob` \| `xpay` |
+| `PAYMENT_PROVIDER` | `fake` (default: in-memory, no account; tests/CI) \| `paymob` \| `xpay`. Production must be `paymob` or `xpay` (the fake webhook secret is public) |
 | `PAYMENT_DEADLINE_MINUTES` / `PAYMENT_RECONCILE_AFTER_MINUTES` | Unpaid card orders release stock after this (default `15`; with `xpay` default `31` and minimum `31`, because XPay pages live at least 30 minutes and must close first); open payments older than this are checked with the provider (default `10`) |
 | `APP_PUBLIC_URL` | Public URL of this API (the tunnel in dev); builds webhook and return URLs |
 | `PAYMOB_SECRET_KEY` / `PAYMOB_PUBLIC_KEY` / `PAYMOB_HMAC_SECRET` / `PAYMOB_CARD_INTEGRATION_ID` | Required **only** when `PAYMENT_PROVIDER=paymob`. Test-mode keys only on a laptop. `PAYMOB_BASE_URL` defaults to `https://accept.paymob.com` |
@@ -38,14 +41,14 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 | `REPORT_TIMEZONE` | Business time zone of the daily report (default `Africa/Cairo`; must be a valid IANA zone) |
 | `QUEUE_DASHBOARD_PASSWORD` | 16+ characters: enables Bull Board at `/admin/queues` (user `admin`). Unset: no dashboard |
 | `STORAGE_ENDPOINT` / `STORAGE_REGION` / `STORAGE_BUCKET` | Object storage (S3 API). Defaults = local MinIO: `http://localhost:9000`, `us-east-1`, bucket `ecommerce`. Tests force `ecommerce-test`. See [12-files.md](./12-files.md) |
-| `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` | Storage keys (default `minioadmin`; **required** in production) |
+| `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` | Storage keys (default `minioadmin`; **required** in production, and never `minioadmin` there) |
 | `STORAGE_PUBLIC_URL` | Base of public image URLs (default `http://localhost:9000/ecommerce`; a CDN later) |
 | `UPLOAD_MAX_BYTES` | Largest upload (default 10 MB) |
 | `CORS_ORIGINS` | Comma-separated browser origins allowed with credentials. Outside production any `http://localhost:<port>` is also allowed |
 
 ## Local infrastructure and tooling
 
-- **Tests:** `npm run test:e2e` runs e2e tests ([`test/`](../test)) against the Docker Mongo, database `ecommerce_test` (set in `test/setup-env.ts`; the helper refuses any db not ending in `_test`), and the Docker MinIO, bucket `ecommerce-test` (same rule: it must end in `-test`). Jest runs with `--experimental-vm-modules` because `@nestjs/*` v12 packages are ESM-only.
+- **Tests:** `npm run test:e2e` runs e2e tests ([`test/`](../test)) against the Docker Mongo, database `ecommerce_test` (set in `test/setup-env.ts`; the helper refuses any db not ending in `_test`), and the Docker MinIO, bucket `ecommerce-test` (same rule: it must end in `-test`). Jest runs with `--experimental-vm-modules` because `@nestjs/*` v12 packages are ESM-only, and with a 4 GB heap (`--max-old-space-size=4096`): each test file loads the app again in one process, and past ~50 files Node's default 2 GB isn't enough.
 - **Schemas:** reference fields must use `MongooseSchema.Types.ObjectId` (`import { Schema as MongooseSchema } from 'mongoose'`). `Types.ObjectId` silently becomes `Mixed` with `@nestjs/mongoose` v12. Money fields use the `integerMinorUnits` validator ([`src/common/validators/money.ts`](../src/common/validators/money.ts)).
 - **Raw body:** the app is created with `{ rawBody: true }` in `main.ts` **and** in `test/utils/test-app.ts` (webhook signatures are checked over the exact bytes).
 - **Migrations:** [`src/database/migrations/`](../src/database/migrations), run via npm scripts (e.g. `npm run migrate:string-refs`).
@@ -61,9 +64,11 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 AppModule
 ├── ConfigModule (global)
 ├── MongooseModule.forRootAsync
-├── QueuesModule (global: Redis, queues emails/events/maintenance/images, rate limiter)
+├── QueuesModule (global: Redis, queues emails/events/maintenance/images, rate limiter; see 13-security.md)
+├── ThrottlerModule (every route rate limited, counters in Redis; APP_GUARD AppThrottlerGuard)
 ├── FilesModule  (global: FileStorage port → S3 adapter for MinIO / S3 / R2; see 12-files.md)
 ├── CacheModule  (global: cache-aside in Redis, own fail-fast connection; see 11-performance.md)
+├── AuditModule  (global: append-only audit log of admin changes, GET /admin/audit; see 13-security.md)
 ├── EmailsModule      (EmailSender port, templates, email queue + log)
 ├── JobsModule        (events + maintenance processors, schedules, admin jobs)
 ├── ReportsModule     (daily sales report)

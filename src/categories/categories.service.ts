@@ -10,6 +10,8 @@ import {
   throwIfImageLinks,
 } from '../uploads/image-links';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { changesBetween } from '../audit/audit-changes';
+import { AuditService } from '../audit/audit.service';
 import {
   ClientSession,
   Connection,
@@ -35,6 +37,7 @@ export class CategoriesService {
     private readonly cache: CacheService,
     @InjectConnection() private readonly connection: Connection,
     private readonly attachments: ImageAttachmentsService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -96,7 +99,20 @@ export class CategoriesService {
           slug,
           parent,
         });
-        return category.save({ session });
+        const created = await category.save({ session });
+        await this.audit.record(
+          {
+            action: 'category.create',
+            target: { kind: 'category', id: created._id },
+            changes: {
+              name: created.name,
+              slug,
+              parent: parent ? String(parent) : null,
+            },
+          },
+          session,
+        );
+        return created;
       });
       // A new category only changes the tree (no product uses it yet).
       await this.cache.invalidate([TREE_CACHE_KEY]);
@@ -225,17 +241,22 @@ export class CategoriesService {
             ),
           );
         }
-        const updated = await this.categoryModel
-          .findByIdAndUpdate(id, update, {
-            new: true,
-            runValidators: true,
-            session,
-          })
+        // new: false gives the category BEFORE the change, for the log.
+        const before = await this.categoryModel
+          .findByIdAndUpdate(id, update, { runValidators: true, session })
           .exec();
-        if (!updated) {
+        if (!before) {
           throw new NotFoundException(`Category ${id} not found`);
         }
-        return updated;
+        await this.audit.record(
+          {
+            action: 'category.update',
+            target: { kind: 'category', id: before._id },
+            changes: changesBetween(before, update),
+          },
+          session,
+        );
+        return this.categoryModel.findById(id).session(session).orFail().exec();
       });
       await this.afterChange(); // saved first, THEN delete the notes
       return category;
@@ -271,6 +292,14 @@ export class CategoriesService {
       }
       // Its image is free again: an orphan candidate (Step 7).
       await this.attachments.freeAll('category', [deleted._id], session);
+      await this.audit.record(
+        {
+          action: 'category.delete',
+          target: { kind: 'category', id: deleted._id },
+          changes: { name: deleted.name, slug: deleted.slug },
+        },
+        session,
+      );
       return deleted;
     });
     await this.afterChange();

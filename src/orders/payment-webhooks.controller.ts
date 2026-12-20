@@ -12,6 +12,7 @@ import {
   Req,
   UnauthorizedException,
 } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import { ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
@@ -30,6 +31,9 @@ import { PaymentEventsService } from './payment-events.service';
  */
 @ApiTags('payments')
 @Controller('payments')
+// The provider sends bursts from a few IPs (a sale = many webhooks): a limit
+// would drop real payments. Fake ones are refused by the signature check.
+@SkipThrottle()
 export class PaymentWebhooksController {
   constructor(
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,

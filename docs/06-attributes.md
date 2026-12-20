@@ -29,7 +29,7 @@ Site-wide attribute definitions reused on product variants as option keys
 | Operation | Roles |
 |-----------|--------|
 | POST, PATCH, DELETE | admin |
-| GET list, GET by id | any valid JWT |
+| GET list, GET by id | admin (since Phase 8) |
 
 ## Routes
 

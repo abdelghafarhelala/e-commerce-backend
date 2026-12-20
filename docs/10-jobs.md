@@ -63,7 +63,7 @@ Registered only when `JOBS_ENABLED` isn't `false` and the role isn't `api`. Test
 
 - `outbox`: new fields `status: processing`, `lockedUntil`, `sentAt`, `lastError`.
 - `email_log`: `{ key (unique), to, template, sentAt }`.
-- `password_resets`: `{ user, tokenHash (unique, SHA-256), expiresAt (TTL index), usedAt }`.
+- `one_time_tokens` (Phase 8; was `password_resets`): `{ user, purpose: password_reset | email_verification, tokenHash (unique, SHA-256), email, expiresAt (TTL index), usedAt }`. Shared with email verification, see [13-security.md](./13-security.md).
 - `daily_reports`: `{ date (unique, YYYY-MM-DD), timezone, from, to, orders, revenue, averageOrderValue, topProducts[], byGovernorate[] }`.
 
 ## Emails

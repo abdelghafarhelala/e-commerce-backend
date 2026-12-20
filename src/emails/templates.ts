@@ -79,6 +79,12 @@ export const templates = {
       `Someone (hopefully you) asked to reset your password. Open this link within 30 minutes: ${p.resetUrl}`,
       "If it wasn't you, ignore this email: your password stays the same.",
     ]),
+  'verify-email': (p: { name: string; verifyUrl: string }) =>
+    email('Confirm your email', [
+      `Hi ${p.name},`,
+      `Please confirm this is your email address by opening this link within 24 hours: ${p.verifyUrl}`,
+      "If you didn't create an account, ignore this email.",
+    ]),
   'password-changed': (p: { name: string }) =>
     email('Your password was changed', [
       `Hi ${p.name},`,

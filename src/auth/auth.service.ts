@@ -5,8 +5,15 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import bcrypt from 'bcrypt';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { ClientSession, Connection, Model } from 'mongoose';
+import { TooManyRequestsException } from '../common/errors/too-many-requests.exception';
+import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
+import { RATE_LIMITS } from '../common/rate-limit/rate-limits';
+import { OutboxService } from '../outbox/outbox.service';
+import { AccessRevocationService } from './access-revocation.service';
+import { EMAIL_VERIFICATION_REQUESTED } from './email-verification.service';
+import type { AccessTokenPayload } from './strategies/jwt.strategy';
 import { Role } from '../users/enums/role.enum';
-import { UserDocument } from '../users/schemas/user.schema';
+import { SALT_ROUNDS, UserDocument } from '../users/schemas/user.schema';
 import { UsersService } from '../users/users.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -28,6 +35,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 @Injectable()
 export class AuthService {
   private readonly refreshTtlMs: number;
+  /**
+   * A hash of a random password nobody knows, made once at startup. Unknown
+   * emails are compared with it, so they take as long as real ones.
+   */
+  private readonly dummyHash = bcrypt.hash(
+    randomBytes(16).toString('hex'),
+    SALT_ROUNDS,
+  );
 
   constructor(
     private readonly usersService: UsersService,
@@ -36,29 +51,70 @@ export class AuthService {
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(Session.name)
     private readonly sessionModel: Model<SessionDocument>,
+    private readonly rateLimiter: RateLimiterService,
+    private readonly outbox: OutboxService,
+    private readonly revocations: AccessRevocationService,
   ) {
     this.refreshTtlMs =
       Number(configService.getOrThrow('REFRESH_TOKEN_TTL_DAYS')) * DAY_MS;
   }
 
   async register(registerDto: RegisterDto, client: ClientInfo) {
-    // Defense in depth: even if RegisterDto changes one day, public sign-up
-    // can only ever create a normal user.
-    const user = (await this.usersService.create({
-      ...registerDto,
-      role: Role.User,
-    })) as UserDocument;
+    // The user and "send the verification email" in ONE transaction (the
+    // outbox): never a user without its email, never an email without a user.
+    const user = await this.connection.transaction(async (session) => {
+      // Defense in depth: even if RegisterDto changes one day, public sign-up
+      // can only ever create a normal user, never an already-verified one.
+      const created = await this.usersService.create(
+        { ...registerDto, role: Role.User },
+        session,
+      );
+      await this.outbox.add(
+        EMAIL_VERIFICATION_REQUESTED,
+        { userId: created.id },
+        session,
+      );
+      return created;
+    });
     return this.startSession(user, client);
   }
 
+  /**
+   * Wrong passwords are counted twice (decision 1): per IP + email (5 in
+   * 15 min) and per email from anywhere (20 in an hour). Only failures count,
+   * and nothing locks the account: the limit ends with its window.
+   * Unknown emails are counted exactly like real ones.
+   */
   async login(loginDto: LoginDto, client: ClientInfo) {
+    const failures = this.loginFailureCounters(loginDto.email, client);
+    const waits = await Promise.all(
+      failures.map((f) => this.rateLimiter.blockedFor(f.name, f.id, f.limit)),
+    );
+    const wait = Math.max(...waits);
+    if (wait > 0) {
+      throw new TooManyRequestsException(wait);
+    }
+
     const user = await this.usersService.findByEmail(loginDto.email);
-    const passwordMatches =
-      user?.password != null &&
-      (await bcrypt.compare(loginDto.password, user.password));
-    if (!user || !passwordMatches) {
+    // ALWAYS run bcrypt (about 70 ms), even for an unknown email. Skipping it
+    // made unknown emails answer in 3 ms instead of 74 ms: the clock told
+    // attackers which emails have accounts, even with the same message.
+    const passwordMatches = await bcrypt.compare(
+      loginDto.password,
+      user?.password ?? (await this.dummyHash),
+    );
+    if (!user?.password || !passwordMatches) {
+      await Promise.all(
+        failures.map((f) =>
+          this.rateLimiter.consume(f.name, f.id, f.limit, f.seconds),
+        ),
+      );
       throw new UnauthorizedException('Invalid email or password');
     }
+    // The right password: earlier typos from this device are forgiven. The
+    // per-email counter stays (it may be an attack from other IPs).
+    const [ipEmail] = failures;
+    await this.rateLimiter.reset(ipEmail.name, ipEmail.id);
     return this.startSession(user, client);
   }
 
@@ -116,10 +172,12 @@ export class AuthService {
       .exec();
   }
 
+  /** Every device: refresh tokens (sessions) AND access tokens already out. */
   async logoutAll(userId: string): Promise<void> {
     await this.sessionModel
       .updateMany({ user: userId, revokedAt: null }, { revokedAt: new Date() })
       .exec();
+    await this.revocations.revokeTokensIssuedBefore(userId);
   }
 
   async listSessions(userId: string, currentSessionId: string) {
@@ -134,6 +192,23 @@ export class AuthService {
   }
 
   // ---------------------------------------------------------------------------
+
+  /** Hashed ids: no email addresses in Redis keys. */
+  private loginFailureCounters(email: string, client: ClientInfo) {
+    const normalized = email.trim().toLowerCase();
+    return [
+      {
+        name: 'login-fail-ip-email',
+        id: this.hash(`${client.ip ?? 'unknown'}|${normalized}`),
+        ...RATE_LIMITS.loginFailuresIpEmail,
+      },
+      {
+        name: 'login-fail-email',
+        id: this.hash(normalized),
+        ...RATE_LIMITS.loginFailuresEmail,
+      },
+    ];
+  }
 
   private async startSession(user: UserDocument, client: ClientInfo) {
     const tokens = await this.createSession(user, randomUUID(), client);
@@ -166,7 +241,8 @@ export class AuthService {
       email: user.email,
       role: user.role,
       sid: doc.id,
-    });
+      iatMs: Date.now(),
+    } satisfies AccessTokenPayload);
     return { accessToken, refreshToken };
   }
 

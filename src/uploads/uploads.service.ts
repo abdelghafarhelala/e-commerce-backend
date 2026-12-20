@@ -16,7 +16,8 @@ import {
   UpdateQuery,
 } from 'mongoose';
 import { ApiException } from '../common/errors/api-exception';
-import { RateLimiterService } from '../common/rate-limiter.service';
+import { TooManyRequestsException } from '../common/errors/too-many-requests.exception';
+import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
 import { FILE_STORAGE, type FileStorage } from '../files/file-storage';
 import { IMAGES_QUEUE } from '../jobs/queues';
 import { CreateUploadDto } from './dto/create-upload.dto';
@@ -92,19 +93,14 @@ export class UploadsService {
         { maxBytes: this.maxBytes },
       );
     }
-    if (
-      !(await this.rateLimiter.hit(
-        'upload-link',
-        userId,
-        UPLOAD_LINKS_PER_MINUTE,
-        60,
-      ))
-    ) {
-      throw new ApiException(
-        HttpStatus.TOO_MANY_REQUESTS,
-        'TOO_MANY_REQUESTS',
-        'Too many upload links, try again in a minute',
-      );
+    const links = await this.rateLimiter.consume(
+      'upload-link',
+      userId,
+      UPLOAD_LINKS_PER_MINUTE,
+      60,
+    );
+    if (!links.allowed) {
+      throw new TooManyRequestsException(links.retryAfter);
     }
 
     // The document first: then every file in the bucket is one we know about.

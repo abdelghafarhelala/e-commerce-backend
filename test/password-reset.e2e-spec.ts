@@ -16,7 +16,7 @@ describe('Password reset (e2e)', () => {
   afterAll(() => t.close());
   beforeEach(async () => {
     await t.resetDb();
-    await t.getModel('PasswordReset').syncIndexes();
+    await t.getModel('OneTimeToken').syncIndexes();
     fakeEmails(t.app).reset();
     const redis = t.app.get<Redis>(REDIS_CLIENT);
     const keys = await redis.keys('test:rate:*');
@@ -50,7 +50,10 @@ describe('Password reset (e2e)', () => {
     expect(mail?.subject).toBe('Reset your password');
     expect(mail?.text).toContain('http://localhost:3000/reset-password?token=');
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/); // 32 random bytes
-    const [row] = await t.getModel<any>('PasswordReset').find().lean();
+    const [row] = await t
+      .getModel<any>('OneTimeToken')
+      .find({ purpose: 'password_reset' })
+      .lean();
     expect(row.tokenHash).toBe(
       createHash('sha256').update(token).digest('hex'),
     );
@@ -101,7 +104,7 @@ describe('Password reset (e2e)', () => {
     const s = await registerShopper(t);
     const { token } = await requestLink(s.email);
     await t
-      .getModel('PasswordReset')
+      .getModel('OneTimeToken')
       .updateMany({}, { expiresAt: new Date(Date.now() - 1000) });
     expect((await reset(token).expect(400)).body.code).toBe(
       'RESET_TOKEN_INVALID',

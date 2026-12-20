@@ -13,6 +13,7 @@ Run them **in this order** on any database that existed before the change (dev, 
 | 3 | `npm run migrate:product-search-text` | Fills `searchText` (the cleaned name, for search) | Phase 6, Step 6 |
 | 4 | `npm run migrate:drop-unused-indexes` | Creates `{category, createdAt, _id}`, then drops 6 unused product/variant indexes by name | Phase 6, Step 9 |
 | 5 | `npm run migrate:product-brand-key` | Fills `brandKey` (the cleaned brand, for the brand filter) | Phase 6 follow-up |
+| 6 | `npm run migrate:mark-users-verified` | Marks users made before email verification as verified (`emailVerifiedAt` = their sign-up date) | Phase 8, Step 3 |
 
 ```bash
 npm run migrate:string-refs
@@ -20,6 +21,7 @@ npm run migrate:product-summary
 npm run migrate:product-search-text
 npm run migrate:drop-unused-indexes
 npm run migrate:product-brand-key
+npm run migrate:mark-users-verified
 ```
 
 Notes:

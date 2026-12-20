@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, Type } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModuleBuilder } from '@nestjs/testing';
 import { Connection, Model } from 'mongoose';
@@ -9,7 +9,8 @@ import { CacheService } from '../../src/cache/cache.service';
 import { configureApp } from '../../src/app.setup';
 import { ConfigService } from '@nestjs/config';
 import { assertTestBucket } from './storage';
-import { APP_ROLE, type AppRole } from '../../src/jobs/queues';
+import Redis from 'ioredis';
+import { APP_ROLE, REDIS_CLIENT, type AppRole } from '../../src/jobs/queues';
 import { resetQueues } from './jobs';
 import { Gender } from '../../src/users/enums/gender.enum';
 import { Role } from '../../src/users/enums/role.enum';
@@ -26,6 +27,17 @@ export interface TestContext {
   close: () => Promise<void>;
 }
 
+/**
+ * Every test starts with fresh rate limit counters (Phase 8): all tests come
+ * from 127.0.0.1, so without this they would use up each other's limits.
+ */
+async function clearRateLimits(redis: Redis): Promise<void> {
+  const keys = await redis.keys('test:rate:*');
+  if (keys.length) {
+    await redis.del(...keys);
+  }
+}
+
 /** Builds the real app (same configureApp as main.ts) against ecommerce_test. */
 export async function createTestApp(
   options: {
@@ -34,11 +46,14 @@ export async function createTestApp(
     beforeInit?: (app: INestApplication<App>) => void;
     /** Replace providers, e.g. a Redis that is down (Phase 6 cache tests). */
     override?: (builder: TestingModuleBuilder) => TestingModuleBuilder;
+    /** Test-only routes (e.g. one that crashes on purpose), behind the real global filter. */
+    controllers?: Type<unknown>[];
   } = {},
 ): Promise<TestContext> {
   // Config is read once per test file, so per-app differences are overrides.
   let builder = Test.createTestingModule({
     imports: [AppModule],
+    controllers: options.controllers ?? [],
   })
     .overrideProvider(APP_ROLE)
     .useValue(options.role ?? 'all');
@@ -83,6 +98,7 @@ export async function createTestApp(
       await Promise.all([
         ...Object.values(connection.collections).map((c) => c.deleteMany({})),
         resetQueues(app),
+        clearRateLimits(app.get<Redis>(REDIS_CLIENT)),
       ]);
       // Cached answers from the previous test would be stale now.
       await app.get(CacheService).invalidatePrefix('');

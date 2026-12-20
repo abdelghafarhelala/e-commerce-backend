@@ -38,7 +38,7 @@ Controller: `@UseGuards(JwtAuthGuard, RolesGuard)`
 | Operation | Roles |
 |-----------|--------|
 | POST, PATCH, DELETE | `@Roles(Role.Admin)` |
-| GET list, GET tree, GET by id | any valid JWT (admin or user) |
+| GET list, GET tree, GET by id | admin (since Phase 8; shoppers use `/store/categories/tree`) |
 
 ## Routes
 

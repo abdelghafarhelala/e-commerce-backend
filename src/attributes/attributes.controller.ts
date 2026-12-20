@@ -24,11 +24,13 @@ import { UpdateAttributeDto } from './dto/update-attribute.dto';
 @ApiBearerAuth()
 @Controller('attributes')
 @UseGuards(JwtAuthGuard, RolesGuard)
+// Admins only, reads included (Phase 8, Step 6): shoppers use /store,
+// which hides drafts and admin fields.
+@Roles(Role.Admin)
 export class AttributesController {
   constructor(private readonly attributesService: AttributesService) {}
 
   @Post()
-  @Roles(Role.Admin)
   @ResponseMessage('attribute created successfully')
   create(@Body() dto: CreateAttributeDto) {
     return this.attributesService.create(dto);
@@ -51,14 +53,12 @@ export class AttributesController {
   }
 
   @Patch(':id')
-  @Roles(Role.Admin)
   @ResponseMessage('attribute updated successfully')
   update(@Param('id') id: string, @Body() dto: UpdateAttributeDto) {
     return this.attributesService.update(id, dto);
   }
 
   @Delete(':id')
-  @Roles(Role.Admin)
   @ResponseMessage('attribute deleted successfully')
   remove(@Param('id') id: string) {
     return this.attributesService.remove(id);

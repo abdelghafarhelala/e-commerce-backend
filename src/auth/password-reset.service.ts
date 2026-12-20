@@ -3,17 +3,19 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Queue } from 'bullmq';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { Connection, Model } from 'mongoose';
 import { ApiException } from '../common/errors/api-exception';
-import { RateLimiterService } from '../common/rate-limiter.service';
+import { TooManyRequestsException } from '../common/errors/too-many-requests.exception';
+import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
+import { RATE_LIMITS } from '../common/rate-limit/rate-limits';
+import { assertStrongPassword } from './password-policy';
 import { EVENTS_QUEUE } from '../jobs/queues';
 import { OutboxService } from '../outbox/outbox.service';
 import { User, UserDocument } from '../users/schemas/user.schema';
-import {
-  PasswordReset,
-  PasswordResetDocument,
-} from './schemas/password-reset.schema';
+import { AccessRevocationService } from './access-revocation.service';
+import { OneTimeTokensService } from './one-time-tokens.service';
+import { TokenPurpose } from './schemas/one-time-token.schema';
 import { Session, SessionDocument } from './schemas/session.schema';
 
 const LINK_MINUTES = 30;
@@ -26,8 +28,8 @@ export class PasswordResetService {
 
   constructor(
     @InjectConnection() private readonly connection: Connection,
-    @InjectModel(PasswordReset.name)
-    private readonly resetModel: Model<PasswordResetDocument>,
+    private readonly tokens: OneTimeTokensService,
+    private readonly revocations: AccessRevocationService,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     @InjectModel(Session.name)
     private readonly sessionModel: Model<SessionDocument>,
@@ -45,18 +47,26 @@ export class PasswordResetService {
    * have accounts. The worker looks the user up.
    */
   async request(email: string, ip: string): Promise<void> {
-    if (!(await this.rateLimiter.hit('reset-ip', ip, 10, 3600))) {
-      throw new ApiException(
-        HttpStatus.TOO_MANY_REQUESTS,
-        'TOO_MANY_REQUESTS',
-        'Too many requests, try again later',
-      );
+    const { limit, seconds } = RATE_LIMITS.forgotPasswordIp;
+    const perIp = await this.rateLimiter.consume(
+      'reset-ip',
+      ip,
+      limit,
+      seconds,
+    );
+    if (!perIp.allowed) {
+      throw new TooManyRequestsException(perIp.retryAfter);
     }
     const normalized = email.trim().toLowerCase();
     // Over the per-address limit: answer as usual, just don't send.
     // (Hashed: no email addresses in Redis keys.)
     if (
-      !(await this.rateLimiter.hit('reset-email', sha256(normalized), 3, 3600))
+      !(await this.rateLimiter.hit(
+        'reset-email',
+        sha256(normalized),
+        RATE_LIMITS.forgotPasswordEmail.limit,
+        RATE_LIMITS.forgotPasswordEmail.seconds,
+      ))
     ) {
       return;
     }
@@ -82,13 +92,11 @@ export class PasswordResetService {
       return null;
     }
     // One valid link at a time: asking again cancels the older ones.
-    await this.resetModel.deleteMany({ user: user._id, usedAt: null });
-    const token = randomBytes(32).toString('base64url');
-    await this.resetModel.create({
-      user: user._id,
-      tokenHash: sha256(token),
-      expiresAt: new Date(Date.now() + LINK_MINUTES * 60_000),
-    });
+    const token = await this.tokens.issue(
+      user._id,
+      TokenPurpose.PasswordReset,
+      LINK_MINUTES,
+    );
     const url = new URL(this.resetUrl);
     url.searchParams.set('token', token);
     return { to: user.email, name: user.name, resetUrl: url.toString() };
@@ -96,19 +104,14 @@ export class PasswordResetService {
 
   /** Uses the link: new password, every session revoked, owner notified. */
   async reset(token: string, newPassword: string): Promise<void> {
+    let revokeUserId: string | null = null;
     await this.connection.transaction(async (session) => {
       // Atomic "use once": check (unused, not expired) and use in one step.
-      const link = await this.resetModel
-        .findOneAndUpdate(
-          {
-            tokenHash: sha256(token),
-            usedAt: null,
-            expiresAt: { $gt: new Date() },
-          },
-          { usedAt: new Date() },
-          { session },
-        )
-        .exec();
+      const link = await this.tokens.consume(
+        token,
+        TokenPurpose.PasswordReset,
+        session,
+      );
       if (!link) {
         throw new ApiException(
           HttpStatus.BAD_REQUEST,
@@ -127,6 +130,9 @@ export class PasswordResetService {
           'This link is invalid or has expired. Request a new one.',
         );
       }
+      // Throwing here rolls the transaction back: the link is NOT used up,
+      // and the user can try again with a better password.
+      assertStrongPassword(newPassword, user);
       user.password = newPassword; // hashed by the pre-save hook
       await user.save({ session });
       // Whoever knew the old password is logged out everywhere.
@@ -135,15 +141,18 @@ export class PasswordResetService {
         { revokedAt: new Date() },
         { session },
       );
-      await this.resetModel.deleteMany(
-        { user: user._id, usedAt: null },
-        { session },
-      );
+      await this.tokens.cancel(user._id, TokenPurpose.PasswordReset, session);
+      // Access tokens already out stop working too (Phase 8, Step 4).
+      revokeUserId = user.id;
       await this.outbox.add(
         'auth.password_changed',
         { userId: user._id.toString() },
         session,
       );
     });
+    // After the commit: if the transaction failed, nothing must change.
+    if (revokeUserId) {
+      await this.revocations.revokeTokensIssuedBefore(revokeUserId);
+    }
   }
 }

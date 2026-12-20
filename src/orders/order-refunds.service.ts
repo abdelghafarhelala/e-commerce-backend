@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Connection, Model } from 'mongoose';
 import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
@@ -36,6 +37,7 @@ export class OrderRefundsService {
     @InjectModel(Payment.name)
     private readonly paymentModel: Model<PaymentDocument>,
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -88,6 +90,24 @@ export class OrderRefundsService {
         { _id: order._id, paymentStatus: OrderPaymentStatus.Paid },
         { $set: { paymentStatus: OrderPaymentStatus.RefundPending } },
         { session },
+      );
+      await this.audit.record(
+        {
+          action: 'order.refund',
+          target: { kind: 'order', id: order.orderNumber },
+          changes: {
+            ...(order.status !== OrderStatus.Cancelled
+              ? { status: { from: order.status, to: OrderStatus.Cancelled } }
+              : {}),
+            paymentStatus: {
+              from: OrderPaymentStatus.Paid,
+              to: OrderPaymentStatus.RefundPending,
+            },
+            amount: order.total,
+            reason,
+          },
+        },
+        session,
       );
     });
 

@@ -1,7 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
 import Redis from 'ioredis';
-import { RateLimiterService } from '../common/rate-limiter.service';
+import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
 import { ConfigService } from '@nestjs/config';
 import { ALL_QUEUES, APP_ROLE, REDIS_CLIENT, type AppRole } from './queues';
 

@@ -4,11 +4,14 @@ import {
   ExceptionFilter,
   HttpException,
   HttpStatus,
+  Logger,
 } from '@nestjs/common';
-import { Response } from 'express';
+import { Request, Response } from 'express';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
+  private readonly logger = new Logger(AllExceptionsFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const response = host.switchToHttp().getResponse<Response>();
     const statusCode =
@@ -16,13 +19,38 @@ export class AllExceptionsFilter implements ExceptionFilter {
         ? exception.getStatus()
         : HttpStatus.INTERNAL_SERVER_ERROR;
 
+    if (statusCode >= 500) {
+      this.logCrash(exception, host.switchToHttp().getRequest<Request>());
+    }
+
     const extra = this.resolveCodeAndDetails(exception);
+    const retryAfter = (extra.details as { retryAfter?: unknown } | null)
+      ?.retryAfter;
+    if (statusCode === 429 && typeof retryAfter === 'number') {
+      // The standard header: seconds to wait before trying again.
+      response.setHeader('Retry-After', String(retryAfter));
+    }
     response.status(statusCode).json({
       statusCode,
       message: this.resolveMessage(exception),
       ...(extra.code ? { code: extra.code } : {}),
       data: extra.details,
     });
+  }
+
+  /**
+   * A 500 is a bug or an outage: the client gets a short message (details
+   * help attackers), and the server log gets everything. The query string is
+   * left out: it can hold secrets (?token=... in reset and verify links).
+   */
+  private logCrash(exception: unknown, request: Request): void {
+    const path = (request.originalUrl ?? request.url ?? '').split('?')[0];
+    const reason =
+      exception instanceof Error ? exception.message : String(exception);
+    this.logger.error(
+      `${request.method} ${path}: ${reason}`,
+      exception instanceof Error ? exception.stack : undefined,
+    );
   }
 
   /** ApiException adds a machine-readable code and optional details. */
