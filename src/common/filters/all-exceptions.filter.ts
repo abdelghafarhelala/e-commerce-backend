@@ -24,6 +24,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
     }
 
     const extra = this.resolveCodeAndDetails(exception);
+    const retryAfter = (extra.details as { retryAfter?: unknown } | null)
+      ?.retryAfter;
+    if (statusCode === 429 && typeof retryAfter === 'number') {
+      // The standard header: seconds to wait before trying again.
+      response.setHeader('Retry-After', String(retryAfter));
+    }
     response.status(statusCode).json({
       statusCode,
       message: this.resolveMessage(exception),

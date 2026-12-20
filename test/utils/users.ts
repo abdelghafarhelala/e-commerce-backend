@@ -1,28 +1,44 @@
+import { AuthService } from '../../src/auth/auth.service';
+import { Gender } from '../../src/users/enums/gender.enum';
 import { TestContext } from './test-app';
 
 let counter = 0;
 
-/** Registers a fresh shopper and returns their access token + id. */
+/** A new, unused sign-up body (password "User12345"). */
+export function shopperSignUp(): {
+  email: string;
+  password: string;
+  name: string;
+  phone: string;
+  gender: Gender;
+} {
+  counter += 1;
+  return {
+    email: `shopper${Date.now()}_${counter}@test.com`,
+    password: 'User12345',
+    name: 'Test Shopper',
+    phone: '+201000000001',
+    gender: Gender.Male,
+  };
+}
+
+/**
+ * Registers a fresh shopper and returns their access token + id.
+ * Test SETUP: it calls the same AuthService.register() as POST /auth/register,
+ * but not through HTTP, so it never uses up the sign-up rate limit (10 per IP
+ * per hour; some tests need 50 shoppers). Tests OF sign-up call the route.
+ */
 export async function registerShopper(
   t: TestContext,
 ): Promise<{ token: string; userId: string; email: string }> {
-  counter += 1;
-  const email = `shopper${Date.now()}_${counter}@test.com`;
-  const res = await t
-    .http()
-    .post('/auth/register')
-    .send({
-      email,
-      password: 'User12345',
-      name: 'Test Shopper',
-      phone: '+201000000001',
-      gender: 'male',
-    })
-    .expect(201);
+  const body = shopperSignUp();
+  const res = await t.app
+    .get(AuthService)
+    .register(body, { ip: '127.0.0.1', userAgent: 'test-setup' });
   return {
-    token: res.body.data.accessToken as string,
-    userId: res.body.data.user.id as string,
-    email,
+    token: res.accessToken,
+    userId: String(res.user._id),
+    email: body.email,
   };
 }
 

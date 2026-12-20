@@ -9,8 +9,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
+import { RATE_LIMITS, throttle } from '../common/rate-limit/rate-limits';
 import { AuthService, type ClientInfo } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
@@ -55,6 +57,7 @@ export class AuthController {
   }
 
   @Post('register')
+  @Throttle(throttle(RATE_LIMITS.register))
   @ResponseMessage('register successfully')
   register(@Body() registerDto: RegisterDto, @Req() req: Request) {
     return this.authService.register(registerDto, clientInfo(req));
@@ -62,6 +65,8 @@ export class AuthController {
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
+  // Per IP, right or wrong. Wrong passwords have their own limits (AuthService).
+  @Throttle(throttle(RATE_LIMITS.login))
   @ResponseMessage('login successfully')
   login(@Body() loginDto: LoginDto, @Req() req: Request) {
     return this.authService.login(loginDto, clientInfo(req));
@@ -69,6 +74,7 @@ export class AuthController {
 
   /** Rotates: returns a NEW refresh token; the one sent is now revoked. */
   @Post('refresh')
+  @Throttle(throttle(RATE_LIMITS.refresh))
   @ResponseMessage('token refreshed successfully')
   refresh(@Body() refreshTokenDto: RefreshTokenDto, @Req() req: Request) {
     return this.authService.refresh(

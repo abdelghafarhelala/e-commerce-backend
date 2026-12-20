@@ -5,6 +5,9 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import bcrypt from 'bcrypt';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { ClientSession, Connection, Model } from 'mongoose';
+import { TooManyRequestsException } from '../common/errors/too-many-requests.exception';
+import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
+import { RATE_LIMITS } from '../common/rate-limit/rate-limits';
 import { Role } from '../users/enums/role.enum';
 import { UserDocument } from '../users/schemas/user.schema';
 import { UsersService } from '../users/users.service';
@@ -36,6 +39,7 @@ export class AuthService {
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(Session.name)
     private readonly sessionModel: Model<SessionDocument>,
+    private readonly rateLimiter: RateLimiterService,
   ) {
     this.refreshTtlMs =
       Number(configService.getOrThrow('REFRESH_TOKEN_TTL_DAYS')) * DAY_MS;
@@ -51,14 +55,38 @@ export class AuthService {
     return this.startSession(user, client);
   }
 
+  /**
+   * Wrong passwords are counted twice (decision 1): per IP + email (5 in
+   * 15 min) and per email from anywhere (20 in an hour). Only failures count,
+   * and nothing locks the account: the limit ends with its window.
+   * Unknown emails are counted exactly like real ones.
+   */
   async login(loginDto: LoginDto, client: ClientInfo) {
+    const failures = this.loginFailureCounters(loginDto.email, client);
+    const waits = await Promise.all(
+      failures.map((f) => this.rateLimiter.blockedFor(f.name, f.id, f.limit)),
+    );
+    const wait = Math.max(...waits);
+    if (wait > 0) {
+      throw new TooManyRequestsException(wait);
+    }
+
     const user = await this.usersService.findByEmail(loginDto.email);
     const passwordMatches =
       user?.password != null &&
       (await bcrypt.compare(loginDto.password, user.password));
     if (!user || !passwordMatches) {
+      await Promise.all(
+        failures.map((f) =>
+          this.rateLimiter.consume(f.name, f.id, f.limit, f.seconds),
+        ),
+      );
       throw new UnauthorizedException('Invalid email or password');
     }
+    // The right password: earlier typos from this device are forgiven. The
+    // per-email counter stays (it may be an attack from other IPs).
+    const [ipEmail] = failures;
+    await this.rateLimiter.reset(ipEmail.name, ipEmail.id);
     return this.startSession(user, client);
   }
 
@@ -134,6 +162,23 @@ export class AuthService {
   }
 
   // ---------------------------------------------------------------------------
+
+  /** Hashed ids: no email addresses in Redis keys. */
+  private loginFailureCounters(email: string, client: ClientInfo) {
+    const normalized = email.trim().toLowerCase();
+    return [
+      {
+        name: 'login-fail-ip-email',
+        id: this.hash(`${client.ip ?? 'unknown'}|${normalized}`),
+        ...RATE_LIMITS.loginFailuresIpEmail,
+      },
+      {
+        name: 'login-fail-email',
+        id: this.hash(normalized),
+        ...RATE_LIMITS.loginFailuresEmail,
+      },
+    ];
+  }
 
   private async startSession(user: UserDocument, client: ClientInfo) {
     const tokens = await this.createSession(user, randomUUID(), client);

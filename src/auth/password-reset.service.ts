@@ -6,7 +6,9 @@ import { Queue } from 'bullmq';
 import { createHash, randomBytes } from 'node:crypto';
 import { Connection, Model } from 'mongoose';
 import { ApiException } from '../common/errors/api-exception';
-import { RateLimiterService } from '../common/rate-limiter.service';
+import { TooManyRequestsException } from '../common/errors/too-many-requests.exception';
+import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
+import { RATE_LIMITS } from '../common/rate-limit/rate-limits';
 import { EVENTS_QUEUE } from '../jobs/queues';
 import { OutboxService } from '../outbox/outbox.service';
 import { User, UserDocument } from '../users/schemas/user.schema';
@@ -45,18 +47,26 @@ export class PasswordResetService {
    * have accounts. The worker looks the user up.
    */
   async request(email: string, ip: string): Promise<void> {
-    if (!(await this.rateLimiter.hit('reset-ip', ip, 10, 3600))) {
-      throw new ApiException(
-        HttpStatus.TOO_MANY_REQUESTS,
-        'TOO_MANY_REQUESTS',
-        'Too many requests, try again later',
-      );
+    const { limit, seconds } = RATE_LIMITS.forgotPasswordIp;
+    const perIp = await this.rateLimiter.consume(
+      'reset-ip',
+      ip,
+      limit,
+      seconds,
+    );
+    if (!perIp.allowed) {
+      throw new TooManyRequestsException(perIp.retryAfter);
     }
     const normalized = email.trim().toLowerCase();
     // Over the per-address limit: answer as usual, just don't send.
     // (Hashed: no email addresses in Redis keys.)
     if (
-      !(await this.rateLimiter.hit('reset-email', sha256(normalized), 3, 3600))
+      !(await this.rateLimiter.hit(
+        'reset-email',
+        sha256(normalized),
+        RATE_LIMITS.forgotPasswordEmail.limit,
+        RATE_LIMITS.forgotPasswordEmail.seconds,
+      ))
     ) {
       return;
     }

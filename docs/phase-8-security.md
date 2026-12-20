@@ -336,7 +336,7 @@ Then: `docs/13-security.md` (the reference), and the module map / env table in `
 - [x] `helmet` headers; `/docs` still works; `X-Powered-By` gone
 - [x] `TRUST_PROXY` setting; a faked `X-Forwarded-For` is ignored by default
 - [x] Unexpected errors are logged, never shown
-- [ ] Rate limits in Redis (shared by every server) on login, register, refresh, resend, and a global default; `429` + `Retry-After`
+- [x] Rate limits in Redis (shared by every server) on login, register, refresh, and a global default; `429` + `Retry-After` (resend comes with Step 3)
 - [ ] Login: no timing difference between unknown and known emails
 - [ ] Password rules: 8 to 72 bytes, not the email/name, not a common password
 - [ ] Email verification with one-time hashed tokens; checkout needs a verified email (per decision 2); migration marks existing users verified
@@ -395,3 +395,34 @@ This section is filled in **while** we build the phase: what we did, the real nu
 1. **The guide expected Swagger and the queue dashboard to break with a strict policy. They don't.** We first wrote a "relaxed" policy (allowing scripts written inside the page) for `/docs` and `/admin/queues`. Then we checked what those pages really contain: Swagger loads all its scripts from files on our own site, and the dashboard's only "inline" script is a block of JSON data (`type="application/json"`), which browsers never run. We opened both pages in a real browser with the **strict** policy: Swagger showed all 69 endpoints, the dashboard showed the 4 queues, and the console had no policy errors. So there is **one** policy for everything, and no exception to maintain. The tests now check that these pages have no inline scripts, so if a library update adds one, a test fails (instead of a blank page in production).
 2. **A setting changed in `beforeAll` is too late.** The `TRUST_PROXY=1` test first set the variable in `beforeAll`, and the app still ignored the header. The settings are checked when `app.module.ts` is **loaded**, which happens at the file's imports, before `beforeAll` runs. The fix: a one-line file, [`test/utils/trust-one-proxy.ts`](../test/utils/trust-one-proxy.ts), imported **first**.
 3. **`ts-jest` passed, the compiler didn't.** `getInstance<Express>()` ran fine in the tests, but `nest start` refused it (`getInstance` takes no type argument). Again: always run `tsc --noEmit` too.
+
+### Step 1: Rate limiting
+
+**What we built:**
+- **Every limit in one table:** [`src/common/rate-limit/rate-limits.ts`](../src/common/rate-limit/rate-limits.ts) (the numbers of decision 1, plus forgot-password from Phase 5).
+- **`@nestjs/throttler` (version 6) on every route** with a guard registered for the whole app ([`app-throttler.guard.ts`](../src/common/rate-limit/app-throttler.guard.ts)). Default: 300 per IP per minute. `@Throttle()` sets a different limit on `login` (50 / 15 min), `register` (10 / hour) and `refresh` (60 / min). Payment webhooks have `@SkipThrottle()`: the provider sends bursts from a few IPs, and a dropped webhook is a lost payment (fake webhooks are refused by the signature anyway).
+- **Its counters live in Redis**, not in the memory of one process: [`redis-throttler.storage.ts`](../src/common/rate-limit/redis-throttler.storage.ts) (about 30 lines). It uses our Phase 5 `RateLimiterService`, which got two new methods: `consume()` (count one hit and say how many seconds are left in the window) and `blockedFor()` (read without counting).
+- **Wrong passwords are counted by `AuthService.login()` itself** (the route can't know if the password is wrong before it runs): 5 per IP + email in 15 minutes, 20 per email in an hour. Unknown emails are counted exactly like real ones. A correct login doesn't count, and it clears the IP + email counter (the typos you made before you remembered your password). It does **not** clear the per-email counter: that one may be an attack from other IPs. The emails are hashed in the Redis keys.
+- **One answer for every limit:** `429`, `code: TOO_MANY_REQUESTS`, `data: { retryAfter }`, and the `Retry-After` header (seconds). The error filter adds the header to any `429` that has `retryAfter`, so forgot-password and upload links (Phases 5 and 7) send it now too.
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 16 e2e in `test/rate-limits.e2e-spec.ts` |
+| Red first | 11 of 15 failed before the code. The 4 green ones were already true: another account logs in, webhooks never get `429`, and two "this doesn't count" checks. A 16th test came later (see "Broken on purpose") |
+| Cost | One Redis round trip per request: **0.125 ms** on average (5,000 hits measured) |
+| Full suites | 101 unit, 408 e2e (50 files), all passing |
+| Package | `@nestjs/throttler`: 252 KB, no other packages |
+
+**Broken on purpose, twice:**
+1. **Throttler counters back in memory** (the `storage:` line removed): 4 tests went red, including two API servers sharing the sign-up counter. That last test was **added** after we noticed the first version of the "two servers" test only checked the wrong-password counters, which are in Redis anyway. It would have stayed green with the bug.
+2. **Wrong passwords not counted:** 6 tests went red (the IP + email limit, unknown emails, upper/lower case, the end of the window, the per-email limit, two servers).
+
+**Surprises:**
+1. **The limits broke an old test, as expected.** `checkout-concurrency` signs up 50 shoppers in one test, and sign-up is now 10 per IP per hour (every test comes from 127.0.0.1). The fix is in the test helper, not in the limit: `registerShopper()` now calls `AuthService.register()` directly. That's the same code as `POST /auth/register`, without the HTTP limit. The tests **of** sign-up still use the route. And `resetDb()` now empties every rate counter, so one test never uses up the next one's limit.
+2. **`@nestjs/throttler` counts per route.** Its key is "controller + method + IP", so "300 per minute" means 300 on **each** route, not 300 in total. We kept it: one screen of the app calls several routes at once, and an attacker who hammers one route is still stopped.
+3. **The default limit is per IP only, never per user.** The guide said "per user when logged in". But this guard runs **before** the login check (global guards run first), so it doesn't know the user yet. Reading the user id from the token without checking its signature would let an attacker invent a new user id for every request and never be limited. So it stays per IP. 300 per minute is generous enough for an office or a family sharing one IP.
+4. **"Check, then count" lets a burst through.** The wrong-password limit reads the counter before bcrypt and adds to it after. 100 wrong passwords sent at the **same instant** would all pass the check. The per-IP route limit (50 per 15 min, counted at the very start) caps that. A perfect fix needs one atomic Redis script; not worth it here.
+5. **We can't move Redis's clock.** To test "it works again after 15 minutes", the test shortens every counter's life to 1 ms (`PEXPIRE`), waits 20 ms, and tries again.
+
