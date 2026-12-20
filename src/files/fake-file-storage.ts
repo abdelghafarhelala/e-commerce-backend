@@ -17,6 +17,23 @@ export class FakeFileStorage implements FileStorage {
   files = new Map<string, FakeFile>();
   private failures = 0;
 
+  /** A pretend link: tests can read what it was signed for. */
+  presignUpload(
+    key: string,
+    contentType: string,
+    size: number,
+    expiresInSeconds: number,
+  ): Promise<string> {
+    return this.run(() => {
+      const query = new URLSearchParams({
+        type: contentType,
+        size: String(size),
+        expires: String(expiresInSeconds),
+      });
+      return `https://fake-storage.test/${key}?${query}`;
+    });
+  }
+
   head(key: string): Promise<StoredFileInfo | null> {
     return this.run(() => {
       const file = this.files.get(key);

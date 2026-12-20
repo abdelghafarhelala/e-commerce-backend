@@ -6,6 +6,7 @@ import {
   S3Client,
   S3ServiceException,
 } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import {
   FileStorage,
   StoredFileInfo,
@@ -45,7 +46,37 @@ export class S3FileStorage implements FileStorage {
         accessKeyId: options.accessKey,
         secretAccessKey: options.secretKey,
       },
+      // Recent SDKs add a checksum to every upload "when supported". In a
+      // pre-signed link, that is the checksum of an EMPTY body (we sign
+      // before the file exists): Amazon S3 would refuse every real upload.
+      // MinIO ignores it, so our tests can't catch this: it's set on purpose.
+      // Only add checksums where S3 requires them (e.g. DeleteObjects).
+      requestChecksumCalculation: 'WHEN_REQUIRED',
     });
+  }
+
+  presignUpload(
+    key: string,
+    contentType: string,
+    size: number,
+    expiresInSeconds: number,
+  ): Promise<string> {
+    return getSignedUrl(
+      this.client,
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        ContentType: contentType,
+        ContentLength: size,
+      }),
+      {
+        expiresIn: expiresInSeconds,
+        // Signed headers: the phone must send exactly these values, or the
+        // signature doesn't match and the storage answers 403. (The SDK
+        // signs content-length by default, but NOT content-type.)
+        signableHeaders: new Set(['content-type', 'content-length']),
+      },
+    );
   }
 
   async head(key: string): Promise<StoredFileInfo | null> {

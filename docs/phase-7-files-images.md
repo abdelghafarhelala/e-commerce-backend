@@ -405,9 +405,9 @@ A migration of the old links (download each one, run it through the job) is poss
 ## Done checklist
 
 - [x] MinIO in docker-compose (API + console), dev and test buckets created; settings validated with defaults; tests forced to the `-test` bucket
-- [ ] `FileStorage` port with an S3 adapter (works with MinIO, S3, R2) and an in-memory fake
+- [x] `FileStorage` port with an S3 adapter (works with MinIO, S3, R2) and an in-memory fake
 - [x] `uploads` collection and its state machine (`pending → processing → ready | rejected`, `expired`)
-- [ ] `POST /admin/uploads`: allowed types, max size, rate limit, our own key; signed `PUT` that MinIO really enforces (tested)
+- [x] `POST /admin/uploads`: allowed types, max size, rate limit, our own key; signed `PUT` that MinIO really enforces (tested)
 - [ ] `POST /admin/uploads/:id/complete`: checks the file is there, owner only, safe to call twice
 - [ ] Background job: real type check with sharp, pixel limit, rotation, EXIF removed, 3 WebP sizes, original deleted, safe to run twice
 - [ ] Products, variants and categories take `imageIds`; checked in the same transaction; responses keep `coverImage`/`images` and add `imageSet`
@@ -484,4 +484,30 @@ This section is filled in **while** we build the phase: what we did, the real nu
 
 1. **A TypeScript number `enum` has twice as many values as you think.** We first wrote the widths as `enum ImageSize { Small = 200, ... }`. Our test `Object.values(ImageSize)` expected `[200, 600, 1200]`, but got 6 values: `['Small', 'Medium', 'Large', 200, 600, 1200]`. A number enum also stores the way back, from the value to the name. Text enums (like `UploadStatus`) don't do this. We use a plain object (`IMAGE_WIDTHS`) instead.
 2. **The state machine test alone isn't enough.** `canMoveUpload()` says which moves are allowed, but code could still write `status: 'ready'` directly. That's why every move goes through `move()`, and the e2e tests check that the **database** refuses wrong moves, not only the table.
+
+### Step 2: asking for permission (the pre-signed link)
+
+**What we built:**
+- `POST /admin/uploads` ([`admin-uploads.controller.ts`](../src/uploads/admin-uploads.controller.ts)), admins only. It checks the type and the size, counts the request (**30 links per admin per minute**, then `429 TOO_MANY_REQUESTS`), saves a `pending` upload, and answers with `{ id, uploadUrl, method: 'PUT', headers, expiresAt }`.
+- `presignUpload()` on the port, in the S3 adapter (with `@aws-sdk/s3-request-presigner`) and in the fake. The link is valid 5 minutes and is signed for the key, the `Content-Type` and the `Content-Length`.
+- The rules live in one file, [`upload-rules.ts`](../src/uploads/upload-rules.ts): allowed types, link lifetime, rate limit.
+- Two small differences from the plan above: a size of **0** gets a plain `400` validation error (calling an empty file `UPLOAD_TOO_LARGE` would confuse the app), and a `key` sent by the app is **ignored** (our validation removes unknown fields), not refused. The test checks that the link still uses `incoming/<id>`.
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 23 e2e on the real MinIO (who may ask, the checks, the answer, the link itself, rate limit), 1 more contract test |
+| What MinIO really refused | a bigger file, a smaller file, another `Content-Type`, another file name, an expired link: all `403`, and nothing was stored |
+| Full suites | 90 unit, 304 e2e, all passing |
+
+**Broken on purpose, twice:**
+
+1. **Without `signableHeaders`**, only one test went red: "another `Content-Type` → 403". We printed the signed links to see why. The AWS library signs `content-length` **by default**, but not `content-type`. So without that option, the size is still locked, but anyone could upload an SVG with a link made for a JPEG.
+2. **Without `requestChecksumCalculation: 'WHEN_REQUIRED'`**, the link gets an extra `x-amz-checksum-crc32` parameter: the checksum of an **empty** body, because we sign before the file exists. Amazon S3 checks it and would refuse every real upload. **MinIO ignores it, so all 23 tests stayed green.** Lesson: our local copy of S3 is not exactly S3. This setting is kept on purpose, with a comment saying why, because no test can protect it here.
+
+**Surprises:**
+
+1. **MinIO is not S3.** See point 2 above. A test that passes on MinIO proves our logic, not every detail of Amazon's service. Phase 11 (deployment) should try one real upload on the real storage.
+2. **Node's `fetch` doesn't accept a `Buffer` as a body in TypeScript**, though it works when the code runs. We pass `new Uint8Array(buffer)`. The test ran green before `tsc` complained: ts-jest doesn't stop on type errors here, so we always run `tsc --noEmit` too.
 

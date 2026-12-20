@@ -17,6 +17,16 @@ export interface StoredFileInfo {
 }
 
 export interface FileStorage {
+  /**
+   * A link that allows ONE upload (HTTP PUT) of exactly this key, type and
+   * size, for `expiresInSeconds`. The storage itself refuses anything else.
+   */
+  presignUpload(
+    key: string,
+    contentType: string,
+    size: number,
+    expiresInSeconds: number,
+  ): Promise<string>;
   /** Size and type of a stored file, or null if it doesn't exist. */
   head(key: string): Promise<StoredFileInfo | null>;
   /**

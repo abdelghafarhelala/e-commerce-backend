@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { AdminUploadsController } from './admin-uploads.controller';
 import { Upload, UploadSchema } from './schemas/upload.schema';
 import { UploadsService } from './uploads.service';
 
@@ -11,6 +12,7 @@ import { UploadsService } from './uploads.service';
   imports: [
     MongooseModule.forFeature([{ name: Upload.name, schema: UploadSchema }]),
   ],
+  controllers: [AdminUploadsController],
   providers: [UploadsService],
   exports: [UploadsService],
 })

@@ -34,6 +34,13 @@ export function fileStorageContract(getStorage: () => FileStorage) {
     await getStorage().delete(written);
   });
 
+  it('presignUpload gives a link for exactly that key', async () => {
+    const url = new URL(
+      await getStorage().presignUpload(key('up.jpg'), 'image/jpeg', 10, 60),
+    );
+    expect(url.pathname.endsWith(`/${key('up.jpg')}`)).toBe(true);
+  });
+
   it('write, then head gives the size, type and cache rule', async () => {
     await put('a.webp');
     await expect(getStorage().head(key('a.webp'))).resolves.toEqual({
