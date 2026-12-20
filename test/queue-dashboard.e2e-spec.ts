@@ -48,6 +48,7 @@ describe('Queue dashboard (e2e)', () => {
     expect(api.body.queues.map((q: any) => q.name).sort()).toEqual([
       'emails',
       'events',
+      'images',
       'maintenance',
     ]);
   });

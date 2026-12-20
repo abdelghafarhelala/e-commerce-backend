@@ -1,4 +1,14 @@
-import { Body, Controller, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -14,7 +24,8 @@ type AuthRequest = { user: { userId: string } };
  * Image uploads, admins only (Phase 7). The file itself never comes here:
  * 1. POST /admin/uploads             → a link to PUT the file to the storage
  * 2. PUT  <uploadUrl>                → straight to the storage
- * 3. POST /admin/uploads/:id/complete (Step 3)
+ * 3. POST /admin/uploads/:id/complete → 202, the image job starts
+ * 4. GET  /admin/uploads/:id          → poll until ready or rejected
  */
 @ApiTags('admin uploads')
 @ApiBearerAuth()
@@ -28,5 +39,18 @@ export class AdminUploadsController {
   @ResponseMessage('upload link created')
   create(@Body() dto: CreateUploadDto, @Req() req: AuthRequest) {
     return this.uploads.createUploadLink(dto, req.user.userId);
+  }
+
+  /** 202 Accepted: "received, still working on it" (the job runs next). */
+  @Post(':id/complete')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ResponseMessage('upload received, processing')
+  complete(@Param('id') id: string, @Req() req: AuthRequest) {
+    return this.uploads.complete(id, req.user.userId);
+  }
+
+  @Get(':id')
+  view(@Param('id') id: string, @Req() req: AuthRequest) {
+    return this.uploads.view(id, req.user.userId);
   }
 }

@@ -4,11 +4,14 @@ export const EMAILS_QUEUE = 'emails';
 export const EVENTS_QUEUE = 'events';
 /** Scheduled housekeeping (payment deadline, reconciliation, reports...). */
 export const MAINTENANCE_QUEUE = 'maintenance';
+/** Checking uploaded images and making their WebP sizes (Phase 7). */
+export const IMAGES_QUEUE = 'images';
 
 export const ALL_QUEUES = [
   EMAILS_QUEUE,
   EVENTS_QUEUE,
   MAINTENANCE_QUEUE,
+  IMAGES_QUEUE,
 ] as const;
 export type QueueName = (typeof ALL_QUEUES)[number];
 

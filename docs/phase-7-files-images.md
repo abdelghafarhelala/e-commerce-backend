@@ -408,7 +408,7 @@ A migration of the old links (download each one, run it through the job) is poss
 - [x] `FileStorage` port with an S3 adapter (works with MinIO, S3, R2) and an in-memory fake
 - [x] `uploads` collection and its state machine (`pending → processing → ready | rejected`, `expired`)
 - [x] `POST /admin/uploads`: allowed types, max size, rate limit, our own key; signed `PUT` that MinIO really enforces (tested)
-- [ ] `POST /admin/uploads/:id/complete`: checks the file is there, owner only, safe to call twice
+- [x] `POST /admin/uploads/:id/complete`: checks the file is there, owner only, safe to call twice
 - [ ] Background job: real type check with sharp, pixel limit, rotation, EXIF removed, 3 WebP sizes, original deleted, safe to run twice
 - [ ] Products, variants and categories take `imageIds`; checked in the same transaction; responses keep `coverImage`/`images` and add `imageSet`
 - [ ] Public `images/`, private `incoming/`; long `Cache-Control` on images
@@ -510,4 +510,30 @@ This section is filled in **while** we build the phase: what we did, the real nu
 
 1. **MinIO is not S3.** See point 2 above. A test that passes on MinIO proves our logic, not every detail of Amazon's service. Phase 11 (deployment) should try one real upload on the real storage.
 2. **Node's `fetch` doesn't accept a `Buffer` as a body in TypeScript**, though it works when the code runs. We pass `new Uint8Array(buffer)`. The test ran green before `tsc` complained: ts-jest doesn't stop on type errors here, so we always run `tsc --noEmit` too.
+
+### Step 3: "upload finished"
+
+**What we built:**
+- `POST /admin/uploads/:id/complete` → `202 { id, status: 'processing' }`. It finds the upload **of this admin only** (anyone else gets `404 Upload not found`), asks the storage `head(incoming/<id>)`, and checks the size is the declared one. If the file isn't there: `409 UPLOAD_NOT_FOUND`, and the upload stays `pending`.
+- A new queue, `images`. `complete` adds one job `{ uploadId }` to it. Nothing runs the job yet: that's Step 4.
+- Safe to call again: an upload that is already `processing`, `ready` or `rejected` just answers its status (with `rejectedReason` when rejected). An `expired` one answers `409 UPLOAD_EXPIRED`: ask for a new link.
+- If the storage doesn't answer: `503 STORAGE_UNAVAILABLE`, the upload stays `pending`, and the app can simply try again. (The fake storage from Step 0 made this test easy: `failNext(1)`.)
+- `GET /admin/uploads/:id`: the app polls it. It shows `status`, `width`, `height`, `rejectedReason`, and `images` (the three public links, once ready). Not in the plan for this step, but the Flutter flow needs it, and Step 4's tests use it.
+
+**The order matters: the job first, then the status.** Each upload's job has a fixed id, `upload_<id>`, and BullMQ never keeps two jobs with the same id. So:
+- 5 calls at the same moment → 5 tries to add the job → still **1** job. Then 5 tries to move `pending → processing` → only 1 wins (Step 1's `move()`), and the 4 others read the new status and give the same answer.
+- If the server crashes **between** the two, the upload is still `pending`, so the app's retry works. The job will wait for `processing` (Step 4).
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 12 e2e (11 with the real MinIO, 1 with the fake storage "down") |
+| Full suites | 90 unit, 316 e2e, all passing |
+| Broken on purpose | The fixed job id removed: "5 calls at the same moment" made **5 jobs** instead of 1. Put back: green |
+
+**Surprises:**
+
+1. **Checking the status first is not enough.** Without the fixed job id, the code still says "if not pending, stop". Called one after the other, that works. Called 5 times **at the same moment**, all 5 read `pending` before any of them changes it, and all 5 add a job. Same lesson as the stock race in Phase 3: a check and a write must be **one** atomic step (here, BullMQ's job id).
+2. **An old test knew the list of queues.** The queue dashboard test (Phase 5) expected exactly `emails, events, maintenance`. With `images`, it failed once. That's a good failure: the test exists so that a new queue is a conscious change.
 
