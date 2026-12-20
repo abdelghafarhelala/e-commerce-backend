@@ -44,6 +44,10 @@ export class OrderItem {
   @Prop({ type: String, default: null })
   image!: string | null;
 
+  /** The upload behind `image` (Phase 7). null for old products' URLs. */
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Upload', default: null })
+  imageId!: Types.ObjectId | null;
+
   /** Price before discount, minor units. */
   @Prop({ required: true, min: 0, validate: integerMinorUnits })
   unitPrice!: number;

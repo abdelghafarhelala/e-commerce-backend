@@ -2,6 +2,10 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { integerMinorUnits } from '../../common/validators/money';
 import { DiscountType } from '../enums/discount-type.enum';
+import {
+  ImageSetItemSchemaDef,
+  type ImageSetItem,
+} from '../../uploads/image-set';
 import { Product } from './product.schema';
 
 export type ProductVariantDocument = HydratedDocument<ProductVariant>;
@@ -48,6 +52,13 @@ export class ProductVariant {
 
   @Prop({ type: [String], default: [] })
   images!: string[];
+
+  /** The uploads shown, in order (Phase 7). images and imageSet are copies. */
+  @Prop({ type: [MongooseSchema.Types.ObjectId], ref: 'Upload', default: [] })
+  imageIds!: Types.ObjectId[];
+
+  @Prop({ type: [ImageSetItemSchemaDef], default: [] })
+  imageSet!: ImageSetItem[];
 
   @Prop({
     type: String,

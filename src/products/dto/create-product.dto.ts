@@ -1,5 +1,7 @@
 import {
+  ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsEnum,
   IsInt,
@@ -38,6 +40,17 @@ export class CreateProductDto {
   @IsArray()
   @IsUrl({ require_tld: false }, { each: true })
   images?: string[];
+
+  /**
+   * Upload ids (status "ready"), in order; the first is the cover.
+   * On update it replaces the whole list; [] removes every image.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ArrayUnique()
+  @IsMongoId({ each: true })
+  imageIds?: string[];
 
   @IsMongoId()
   category!: string;

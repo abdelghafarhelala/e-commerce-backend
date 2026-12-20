@@ -20,6 +20,12 @@ export class CreateCategoryDto {
   @IsUrl({ require_tld: false })
   image?: string;
 
+  /** A "ready" category-image upload. null removes the image. */
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsMongoId()
+  imageId?: string | null;
+
   @IsOptional()
   @IsString()
   slug?: string;

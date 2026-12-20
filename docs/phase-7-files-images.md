@@ -410,7 +410,7 @@ A migration of the old links (download each one, run it through the job) is poss
 - [x] `POST /admin/uploads`: allowed types, max size, rate limit, our own key; signed `PUT` that MinIO really enforces (tested)
 - [x] `POST /admin/uploads/:id/complete`: checks the file is there, owner only, safe to call twice
 - [x] Background job: real type check with sharp, pixel limit, rotation, EXIF removed, 3 WebP sizes, original deleted, safe to run twice
-- [ ] Products, variants and categories take `imageIds`; checked in the same transaction; responses keep `coverImage`/`images` and add `imageSet`
+- [x] Products, variants and categories take `imageIds`; checked in the same transaction; responses keep `coverImage`/`images` and add `imageSet`
 - [ ] Public `images/`, private `incoming/`; long `Cache-Control` on images
 - [ ] Cleanup: lifecycle rule on `incoming/`; nightly mark (checks products, variants, categories **and orders**) and sweep after 7 days; dry run
 - [ ] Seed uses real uploaded sample images
@@ -573,4 +573,38 @@ This section is filled in **while** we build the phase: what we did, the real nu
 1. **sharp can read much more than JPEG, PNG and WebP.** Its build includes readers for SVG (`rsvg`), HEIC (`heif`), GIF, TIFF and more. "sharp opened it" does **not** mean "it's one of our 3 formats". We check `metadata().format` ourselves. Every extra reader is extra code that could have a security bug, so we don't want untrusted files to reach them.
 2. **A one-color 64-megapixel PNG is only 202 KB.** PNG compression is very good at "the same pixel again". That's exactly why we count pixels, not bytes.
 3. **The `0 KB` small images.** In our first measurement, a 4000 × 3000 image of random noise gave a 200 px WebP of almost 0 KB: shrinking random noise averages it to flat grey. Real photos have real detail. Test images are not real photos: numbers from them are only rough.
+
+### Step 5: attaching images to products, variants and categories
+
+**What we built:**
+- Products and variants take `imageIds` (up to 10, no duplicates), categories take `imageId` (`null` removes it). Sent on update, the list **replaces** the old one; `[]` removes every image; not sent, nothing changes.
+- [`src/uploads/image-attachments.service.ts`](../src/uploads/image-attachments.service.ts): `replace(kind, ownerId, ids, session)` and `freeAll(kind, ownerIds, session)`. Always called **inside** the transaction that saves the product, variant or category. So if the save fails, the claim is undone, and if the claim fails (`400 IMAGE_NOT_READY`, `400 IMAGE_WRONG_PURPOSE`, `409 IMAGE_IN_USE`, each with the guilty `imageIds` in `data`), nothing is saved.
+- New fields: `imageIds` (the source of truth) and `imageSet` (every size + width/height) on products and variants; `imageId` and `imageSet` on categories. The old fields keep their meaning, so **old app versions see the same thing as before**:
+  - product `coverImage` = the first image (600 px), `images` = the **other** images (600 px). `imageSet[0]` is the cover;
+  - variant `images` = all its images (600 px);
+  - category `image` = its image (600 px).
+- Removed images, deleted drafts, deleted variants and deleted categories **free** their images (`attachedTo: null`): orphan candidates for Step 7. An archived product keeps them (it still exists, and old orders link to it).
+- Cart lines and new order lines use the **small** picture: the variant's first image, else the product's cover, else the old URL ([`lineImage()`](../src/uploads/image-set.ts)). Order lines also save `imageId`, so Step 7 can check orders.
+
+**A choice: we store the links, not only the ids.** `coverImage`, `images` and `imageSet` are **copies** made at save time. Every read (lists, the cached product page, search suggestions, the cart) already reads these fields, so none of them needs an extra query. Copies usually go stale, but these can't: an image's key never changes (Step 6). Only the start of the link can change, when we put a CDN in front (Phase 11). Then one migration rewrites the start of every link.
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 20 e2e: products (11), variants (1, the whole life), categories (2), storefront, cart and orders, and an old product with typed URLs (3) |
+| Full suites | 98 unit, 346 e2e, all passing. No old test needed a change |
+
+**Broken on purpose (the "one image, one owner" rule), three ways:**
+
+| What we removed | Result |
+|---|---|
+| The read check ("is it attached elsewhere?") | all 20 green: the claim's filter still refuses |
+| The claim count check (`matchedCount`) | all 20 green: the read check still refuses |
+| Both | 4 red: "another product's image", "two at the same moment", "a failed update changes nothing", variants |
+
+**Surprises:**
+
+1. **Two guards, each one enough.** We expected "two products at the same moment" to need the claim count check. It didn't: both requests read "free" and both try to write the same upload. MongoDB sees two transactions writing the same document (a **write conflict**), stops one, and Mongoose's `connection.transaction()` runs it **again from the start**. The second time, the read check sees the new owner and answers `409`. We keep both guards: the read check gives clear errors, and the claim filter is the real lock even without a transaction.
+2. **Nothing else broke.** The cart, checkout and storefront tests from earlier phases all passed unchanged, including the "how many database questions does checkout ask" test. That's the reward for keeping the old fields and computing `lineImage()` from data already loaded.
 

@@ -1,6 +1,9 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayUnique,
   IsArray,
+  IsMongoId,
   IsBoolean,
   IsEnum,
   IsInt,
@@ -59,6 +62,17 @@ export class CreateVariantDto {
   @IsArray()
   @IsUrl({ require_tld: false }, { each: true })
   images?: string[];
+
+  /**
+   * Upload ids (status "ready"), in order. On update it replaces the whole
+   * list; [] removes every image.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ArrayUnique()
+  @IsMongoId({ each: true })
+  imageIds?: string[];
 
   @IsOptional()
   @ValidateIf((_, value) => value !== null)

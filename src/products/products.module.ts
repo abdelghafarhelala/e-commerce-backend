@@ -17,6 +17,7 @@ import {
   ProductVariantSchema,
 } from './schemas/product-variant.schema';
 import { Product, ProductSchema } from './schemas/product.schema';
+import { UploadsModule } from '../uploads/uploads.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { Product, ProductSchema } from './schemas/product.schema';
     ]),
     forwardRef(() => AuthModule),
     ProductSummaryModule,
+    UploadsModule,
   ],
   controllers: [ProductsController],
   providers: [ProductsService],
