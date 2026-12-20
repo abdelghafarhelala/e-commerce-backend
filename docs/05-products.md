@@ -41,8 +41,8 @@ Money is always **integer cents** (e.g. `19999` = $199.99).
 |-------|--------|
 | `name`, `slug` | required; slug unique, lowercase; auto from name if omitted |
 | `description` | optional |
-| `coverImage` | optional URL — primary image for app list/card |
-| `images` | `string[]` gallery URLs |
+| `imageIds` | upload ids (`ready`, purpose `product-image`), max 10, in order; the first is the cover. Phase 7, see [12-files.md](./12-files.md) |
+| `coverImage` / `images` / `imageSet` | **read-only copies** written from `imageIds` (medium URL of the first; mediums of the rest; every size). Sending `coverImage` or `images` → `400 USE_IMAGE_IDS` |
 | `category` | ObjectId ref Category, required; **populated** on GET list/detail/create/update responses (object with `id`, `name`, …) |
 | `brand` | optional string |
 | `status` | `draft` \| `published` \| `archived` (default `draft`) |
@@ -78,7 +78,7 @@ Money is always **integer cents** (e.g. `19999` = $199.99).
 | `stock` | cached qty; never negative; change via inventory adjust |
 | `lowStockThreshold` | default `5` |
 | `isActive` | default `true` |
-| `images` | optional gallery override |
+| `imageIds` | optional upload ids (variant's own pictures); `images` / `imageSet` are read-only copies. Sending `images` → `400 USE_IMAGE_IDS` |
 | `discountType` / `discountValue` | optional override; both null → inherit product |
 
 ## Inventory movements
@@ -186,11 +186,7 @@ GET /products?search=nike&category=<id>&brand=Nike&minPrice=10000&maxPrice=25000
 {
   "name": "Nike Air Max",
   "category": "<categoryId>",
-  "coverImage": "https://cdn.example.com/card.jpg",
-  "images": [
-    "https://cdn.example.com/1.jpg",
-    "https://cdn.example.com/2.jpg"
-  ],
+  "imageIds": ["<uploadId1>", "<uploadId2>"],
   "brand": "Nike",
   "status": "published",
   "discountType": "percentage",
@@ -221,7 +217,7 @@ Default SKU (no variants array):
 
 ## Images note
 
-`coverImage` and `images` are URL strings only. Multipart upload is not implemented.
+Images are uploaded first (`POST /admin/uploads`, pre-signed link straight to the storage), then attached by id with `imageIds`. Links are refused on write (`400 USE_IMAGE_IDS`); old links already stored still read fine. See [12-files.md](./12-files.md).
 
 ## Consistency guarantees (Phase 1)
 

@@ -36,7 +36,8 @@ Both entry points call `enableShutdownHooks()`: on `SIGTERM` the workers stop ta
 |-------|-----------|----------|
 | `events` | outbox types (`order.placed`, `order.paid`, `order.refunded`, `order.late_payment_refunded`, `stock.low`, `auth.password_changed`) + `auth.password_reset_requested` | the outbox relay (job id `outbox_<rowId>`); forgot-password directly |
 | `emails` | `send` `{ key, to, template, params }` | `EmailsService.enqueue` (job id = key) |
-| `maintenance` | `outbox-relay`, `release-expired-payments`, `reconcile-payments`, `daily-sales-report` | the schedules |
+| `maintenance` | `outbox-relay`, `release-expired-payments`, `reconcile-payments`, `daily-sales-report`, `check-product-summaries` (Phase 6), `clean-uploads` (Phase 7) | the schedules |
+| `images` | `process` `{ uploadId }` (Phase 7, see [12-files.md](./12-files.md)) | `POST /admin/uploads/:id/complete` (job id `upload_<id>`) |
 
 ### Schedules (stored once in Redis)
 
@@ -46,6 +47,8 @@ Both entry points call `enableShutdownHooks()`: on `SIGTERM` the workers stop ta
 | `release-expired-payments` | every minute |
 | `reconcile-payments` | every 5 minutes |
 | `daily-sales-report` | 02:00 in `REPORT_TIMEZONE` (`Africa/Cairo`) |
+| `check-product-summaries` | 03:30 shop time (Phase 6) |
+| `clean-uploads` | 04:00 shop time (Phase 7: unused uploads) |
 
 Registered only when `JOBS_ENABLED` isn't `false` and the role isn't `api`. Tests set `JOBS_ENABLED=false` and add jobs or call the services directly.
 

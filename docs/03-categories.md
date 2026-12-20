@@ -26,7 +26,8 @@ One collection for categories and subcategories:
 | `name` | required, trim |
 | `slug` | required, unique, lowercase; auto from name if omitted on create |
 | `description` | optional |
-| `image` | optional string URL (no file upload yet; clients send public URL) |
+| `imageId` | optional upload id (`ready`, purpose `category-image`); `null` removes it. Phase 7, see [12-files.md](./12-files.md) |
+| `image` / `imageSet` | **read-only copies** from `imageId` (medium URL; every size). Sending `image` → `400 USE_IMAGE_IDS` |
 | `parent` | ObjectId ref Category, default null, indexed |
 | timestamps | yes |
 
@@ -101,7 +102,7 @@ Root:
 ```json
 {
   "name": "Electronics",
-  "image": "https://example.com/electronics.jpg",
+  "imageId": "<uploadId>",
   "description": "Devices"
 }
 ```
@@ -112,10 +113,10 @@ Sub:
 {
   "name": "TVs",
   "parent": "<electronicsMongoId>",
-  "image": "https://example.com/tvs.jpg"
+  "imageId": "<uploadId>"
 }
 ```
 
 ## Image note
 
-`image` is a URL string only. Multipart file upload (Multer / S3 / etc.) is not implemented; field name can stay when upload is added later.
+Upload the picture first (`POST /admin/uploads` with purpose `category-image`), then send its id as `imageId`. Links are refused on write (`400 USE_IMAGE_IDS`). See [12-files.md](./12-files.md).

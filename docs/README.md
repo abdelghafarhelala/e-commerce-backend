@@ -28,6 +28,7 @@
 | [09-payments.md](./09-payments.md) | Card payments: provider port/adapters, payment attempts, webhooks, event processing, deadline + late payments, reconciliation, outbox, refunds, Flutter contract |
 | [10-jobs.md](./10-jobs.md) | Background jobs: queues, worker process, outbox relay, retries and dead letters, schedules, emails (Mailpit), low-stock alerts, password reset, daily report, queue dashboard, Flutter contract |
 | [11-performance.md](./11-performance.md) | Performance: product indexes (and the query each serves), cursor paging, price/stock copies, search + suggestions (Arabic), Redis cache + invalidation, speed goals, load test and explain scripts, Flutter contract |
+| [12-files.md](./12-files.md) | Files and images: object storage port (MinIO/S3/R2), pre-signed uploads, the image job (sharp, WebP sizes, EXIF removal), `imageIds` on products/variants/categories, public `images/`, orphan cleanup, error codes, Flutter contract |
 
 ## Learning roadmap
 

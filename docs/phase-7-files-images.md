@@ -414,7 +414,7 @@ A migration of the old links (download each one, run it through the job) is poss
 - [x] Public `images/`, private `incoming/`; long `Cache-Control` on images
 - [x] Cleanup: lifecycle rule on `incoming/`; nightly mark (checks products, variants, categories **and orders**) and sweep after 7 days; dry run
 - [x] Seed uses real uploaded sample images (drawn locally, through the real upload pipeline)
-- [ ] `docs/12-files.md` written; Flutter flow shared
+- [x] `docs/12-files.md` written; Flutter flow shared (its "Flutter contract" section)
 - [ ] PR merged into `master`
 
 ---
@@ -693,4 +693,10 @@ The long cache header was already set by the job in Step 4; this step proves it 
 5. **One image, one owner, but 1,000 products share 12 pictures.** Each picture's `attachedTo` is the **first** product that uses it. The others list it in `imageIds`, so the cleanup (Step 7) never deletes it. On dev data, an admin who re-uses a seed picture on another product gets `409 IMAGE_IN_USE`: upload a new one instead.
 
 **To try it:** `npm run seed` (it wipes and refills the dev database, as before; the pictures go to the `ecommerce` bucket).
+
+### Docs
+
+- [`docs/12-files.md`](./12-files.md): the reference (where the code is, settings, flow, states, bucket rules, endpoints, error codes, cleanup, Flutter contract).
+- Updated: [`README.md`](./README.md) (index), [`00-overview.md`](./00-overview.md) (MinIO in docker-compose, `STORAGE_*` settings, `FilesModule` / `UploadsModule` in the module map), [`03-categories.md`](./03-categories.md) and [`05-products.md`](./05-products.md) (they still said "send a URL"; now `imageId` / `imageIds`), [`10-jobs.md`](./10-jobs.md) (the `images` queue and the `clean-uploads` schedule).
+- No migration: the new indexes are created by the app on start, and old image links stay as they are.
 
