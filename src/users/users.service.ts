@@ -3,8 +3,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, Types, UpdateQuery } from 'mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { ClientSession, Connection, Model, Types, UpdateQuery } from 'mongoose';
+import { changesBetween } from '../audit/audit-changes';
+import { AuditService } from '../audit/audit.service';
 import { AccessRevocationService } from '../auth/access-revocation.service';
 import { assertStrongPassword } from '../auth/password-policy';
 import { Session, SessionDocument } from '../auth/schemas/session.schema';
@@ -21,7 +23,25 @@ export class UsersService {
     @InjectModel(Session.name)
     private readonly sessionModel: Model<SessionDocument>,
     private readonly revocations: AccessRevocationService,
+    @InjectConnection() private readonly connection: Connection,
+    private readonly audit: AuditService,
   ) {}
+
+  /** POST /users: an admin creates a user. Logged; sign-up (create) isn't. */
+  async createByAdmin(dto: CreateUserDto): Promise<UserDocument> {
+    return this.connection.transaction(async (session) => {
+      const user = await this.create(dto, session);
+      await this.audit.record(
+        {
+          action: 'user.create',
+          target: { kind: 'user', id: user._id },
+          changes: { email: user.email, name: user.name, role: user.role },
+        },
+        session,
+      );
+      return user;
+    });
+  }
 
   /** Register and admin-made users: the password rules apply to both. */
   async create(
@@ -79,15 +99,33 @@ export class UsersService {
       changes.emailVerifiedAt = null;
     }
     try {
-      const user = await this.userModel
-        .findByIdAndUpdate(id, changes, {
-          new: true,
-          runValidators: true,
-        })
-        .exec();
-      if (!user) {
-        throw new NotFoundException(`User ${id} not found`);
-      }
+      const user = await this.connection.transaction(async (session) => {
+        const updated = await this.userModel
+          .findByIdAndUpdate(id, changes, {
+            new: true,
+            runValidators: true,
+            session,
+          })
+          .exec();
+        if (!updated) {
+          throw new NotFoundException(`User ${id} not found`);
+        }
+        await this.audit.record(
+          {
+            action: 'user.update',
+            target: { kind: 'user', id: updated._id },
+            // The email as saved (lowercase), so "A@x.com" -> "a@x.com"
+            // isn't listed as a change.
+            changes: changesBetween(current, {
+              ...changes,
+              ...(newEmail ? { email: newEmail } : {}),
+            }),
+          },
+          session,
+        );
+        return updated;
+      });
+      // Redis, not MongoDB: after the commit.
       await this.takeAccessBackIfNeeded(current, updateUserDto);
       return user;
     } catch (error) {
@@ -160,10 +198,23 @@ export class UsersService {
   }
 
   async remove(id: string): Promise<User> {
-    const user = await this.userModel.findByIdAndDelete(id).exec();
-    if (!user) {
-      throw new NotFoundException(`User ${id} not found`);
-    }
+    const user = await this.connection.transaction(async (session) => {
+      const deleted = await this.userModel
+        .findByIdAndDelete(id, { session })
+        .exec();
+      if (!deleted) {
+        throw new NotFoundException(`User ${id} not found`);
+      }
+      await this.audit.record(
+        {
+          action: 'user.delete',
+          target: { kind: 'user', id: deleted._id },
+          changes: { email: deleted.email, role: deleted.role },
+        },
+        session,
+      );
+      return deleted;
+    });
     // Their tokens are signed and not expired: without this, they'd keep
     // working for up to 15 minutes. (Refresh already fails: no user.)
     await this.revocations.revokeTokensIssuedBefore(id);

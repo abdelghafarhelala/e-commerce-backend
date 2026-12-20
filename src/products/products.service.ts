@@ -12,6 +12,8 @@ import {
   VARIANT_LINK_FIELDS,
 } from '../uploads/image-links';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { changesBetween } from '../audit/audit-changes';
+import { AuditService } from '../audit/audit.service';
 import {
   ClientSession,
   Connection,
@@ -90,6 +92,7 @@ export class ProductsService {
     private readonly summaries: ProductSummaryService,
     private readonly cache: CacheService,
     private readonly attachments: ImageAttachmentsService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -231,6 +234,23 @@ export class ProductsService {
           }
           // Same transaction: the product never exists without its summary.
           await this.summaries.refresh(product._id, session);
+          await this.audit.record(
+            {
+              action: 'product.create',
+              target: { kind: 'product', id: product._id },
+              changes: {
+                name: product.name,
+                slug,
+                status: product.status,
+                variants: variants.map((v) => ({
+                  sku: v.sku,
+                  price: v.price,
+                  stock: v.stock,
+                })),
+              },
+            },
+            session,
+          );
           return { product, variants };
         },
       );
@@ -526,6 +546,20 @@ export class ProductsService {
         if (!updated) {
           throw new NotFoundException(`Product ${id} not found`);
         }
+        // Derived fields (searchText, brandKey) follow name/brand: not listed.
+        const asked = Object.fromEntries(
+          Object.entries(payload).filter(
+            ([field]) => field !== 'searchText' && field !== 'brandKey',
+          ),
+        );
+        await this.audit.record(
+          {
+            action: 'product.update',
+            target: { kind: 'product', id: updated._id },
+            changes: changesBetween(product.toObject(), asked),
+          },
+          session,
+        );
         // refresh() deletes the cached page under the NEW slug; a slug
         // change also leaves a page under the OLD one.
         await this.summaries.refresh(updated._id, session);
@@ -576,6 +610,14 @@ export class ProductsService {
         // Their images are free again: orphan candidates (Step 7).
         await this.attachments.freeAll('product', [product._id], session);
         await this.attachments.freeAll('variant', variantIds, session);
+        await this.audit.record(
+          {
+            action: 'product.delete',
+            target: { kind: 'product', id: product._id },
+            changes: { name: product.name, slug: product.slug },
+          },
+          session,
+        );
       });
       return {
         deleted: true,
@@ -584,6 +626,16 @@ export class ProductsService {
     }
 
     await this.connection.transaction(async (session) => {
+      await this.audit.record(
+        {
+          action: 'product.archive',
+          target: { kind: 'product', id: product._id },
+          changes: {
+            status: { from: product.status, to: ProductStatus.Archived },
+          },
+        },
+        session,
+      );
       product.status = ProductStatus.Archived;
       await product.save({ session });
       await this.variantModel
@@ -620,6 +672,19 @@ export class ProductsService {
           session,
         );
         await this.summaries.refresh(product._id, session);
+        await this.audit.record(
+          {
+            action: 'variant.create',
+            target: { kind: 'variant', id: created._id },
+            changes: {
+              product: String(product._id),
+              sku: created.sku,
+              price: created.price,
+              stock: created.stock,
+            },
+          },
+          session,
+        );
         return created;
       });
       return this.toVariantResponse(variant, product);
@@ -689,6 +754,14 @@ export class ProductsService {
         if (!changed) {
           throw new NotFoundException(`Variant ${variantId} not found`);
         }
+        await this.audit.record(
+          {
+            action: 'variant.update',
+            target: { kind: 'variant', id: changed._id },
+            changes: changesBetween(variant.toObject(), payload),
+          },
+          session,
+        );
         await this.summaries.refresh(product._id, session);
         return changed;
       });
@@ -720,6 +793,14 @@ export class ProductsService {
       await this.variantModel.findByIdAndDelete(variantId, { session }).exec();
       await this.attachments.freeAll('variant', [variant._id], session);
       await this.summaries.refresh(variant.product, session);
+      await this.audit.record(
+        {
+          action: 'variant.delete',
+          target: { kind: 'variant', id: variant._id },
+          changes: { product: String(variant.product), sku: variant.sku },
+        },
+        session,
+      );
     });
     return {
       deleted: true,
@@ -799,6 +880,19 @@ export class ProductsService {
             },
           ],
           { session },
+        );
+        await this.audit.record(
+          {
+            action: 'inventory.adjust',
+            target: { kind: 'variant', id: variant._id },
+            changes: {
+              stock: { from: balanceAfter - dto.quantity, to: balanceAfter },
+              quantity: dto.quantity,
+              type,
+              reason: dto.reason,
+            },
+          },
+          session,
         );
         return { variant, movement };
       },

@@ -31,7 +31,7 @@ export class UsersController {
   @Post()
   @ResponseMessage('user created successfully')
   create(@Body() createUserDto: CreateUserDto) {
-    return this.usersService.create(createUserDto);
+    return this.usersService.createByAdmin(createUserDto);
   }
 
   @Get()

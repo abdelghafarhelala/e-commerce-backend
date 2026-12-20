@@ -4,6 +4,7 @@ import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-option
 import type { Express } from 'express';
 import helmet from 'helmet';
 import { RejectOperatorsPipe } from './common/pipes/reject-operators.pipe';
+import { requestContext } from './common/request-context';
 
 const LOCALHOST = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
@@ -58,6 +59,8 @@ export function configureApp(app: INestApplication): void {
   const express = app.getHttpAdapter().getInstance() as Express;
   express.set('trust proxy', proxies > 0 ? proxies : false);
 
+  // First: everything after it (guards, services) can see which request it is.
+  app.use(requestContext());
   app.use(securityHeaders());
   app.enableCors(buildCorsOptions(config));
   app.useGlobalPipes(

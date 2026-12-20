@@ -5,6 +5,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AddressesModule } from './addresses/addresses.module';
 import { AttributesModule } from './attributes/attributes.module';
+import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { CartModule } from './cart/cart.module';
 import { CategoriesModule } from './categories/categories.module';
@@ -54,6 +55,7 @@ import { UsersModule } from './users/users.module';
       }),
     }),
     CacheModule,
+    AuditModule,
     FilesModule,
     EmailsModule,
     JobsModule,

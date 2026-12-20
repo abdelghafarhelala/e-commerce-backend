@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { AuditService } from '../audit/audit.service';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import { ApiException } from '../common/errors/api-exception';
@@ -58,6 +59,7 @@ export class OrdersService {
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     private readonly paymentAttempts: PaymentAttemptsService,
     private readonly summaries: ProductSummaryService,
+    private readonly audit: AuditService,
   ) {}
 
   // ===================================================================== read
@@ -131,22 +133,43 @@ export class OrdersService {
       );
     }
 
-    const updated = await this.orderModel
-      .findOneAndUpdate(
-        { _id: order._id, status: order.status }, // <- expected current status
-        {
-          $set: { status: to },
-          $push: {
-            statusHistory: this.historyEntry(order.status, to, actor, reason),
+    // The change and its audit line: both or neither.
+    return this.connection.transaction(async (session) => {
+      const updated = await this.orderModel
+        .findOneAndUpdate(
+          { _id: order._id, status: order.status }, // <- expected current status
+          {
+            $set: { status: to },
+            $push: {
+              statusHistory: this.historyEntry(order.status, to, actor, reason),
+            },
           },
-        },
-        { new: true },
-      )
-      .exec();
-    if (!updated) {
-      throw await this.concurrentChange(order._id);
-    }
-    return updated;
+          { new: true, session },
+        )
+        .exec();
+      if (!updated) {
+        throw await this.concurrentChange(order._id);
+      }
+      await this.recordStatusChange(order, to, reason, session);
+      return updated;
+    });
+  }
+
+  /** An ADMIN's status change (shoppers' own cancels are normal traffic). */
+  private recordStatusChange(
+    order: OrderDocument,
+    to: OrderStatus,
+    reason: string | undefined,
+    session: ClientSession,
+  ): Promise<void> {
+    return this.audit.record(
+      {
+        action: 'order.status',
+        target: { kind: 'order', id: order.orderNumber },
+        changes: { status: { from: order.status, to }, reason },
+      },
+      session,
+    );
   }
 
   /**
@@ -177,7 +200,21 @@ export class OrdersService {
           { status: order.status },
         );
       }
-      return this.cancelInTransaction(order, actor, reason, session);
+      const cancelled = await this.cancelInTransaction(
+        order,
+        actor,
+        reason,
+        session,
+      );
+      if (isAdmin) {
+        await this.recordStatusChange(
+          order,
+          OrderStatus.Cancelled,
+          reason,
+          session,
+        );
+      }
+      return cancelled;
     });
   }
 

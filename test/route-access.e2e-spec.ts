@@ -95,6 +95,7 @@ const EXPECTED: Record<string, Access> = {
   'GET /admin/orders/:orderNumber': 'admin',
   'PATCH /admin/orders/:orderNumber/status': 'admin',
   'POST /admin/orders/:orderNumber/refund': 'admin',
+  'GET /admin/audit': 'admin',
   'GET /admin/jobs': 'admin',
   'GET /admin/jobs/failed': 'admin',
   'GET /admin/jobs/:queue/:id': 'admin',

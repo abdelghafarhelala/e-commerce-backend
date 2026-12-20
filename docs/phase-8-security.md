@@ -345,7 +345,7 @@ Then: `docs/13-security.md` (the reference), and the module map / env table in `
 - [x] Injection tests on every input that reaches a query; a second guard on (`RejectOperatorsPipe` instead of `sanitizeFilter`: see Step 5 notes)
 - [x] Mass assignment tests; `PATCH /users/me` with its own small DTO
 - [x] Route classification test (every route public, logged-in, or admin) and the ownership matrix
-- [ ] Audit log in the same transaction; no secrets in it; `GET /admin/audit`
+- [x] Audit log in the same transaction; no secrets in it; `GET /admin/audit`
 - [ ] JWT key rotation with `kid`; algorithm pinned; production refuses default secrets
 - [ ] Git history scanned for secrets
 - [ ] OWASP Top 10 table filled with evidence
@@ -590,4 +590,48 @@ This section is filled in **while** we build the phase: what we did, the real nu
 2. **The draft leak hid in plain sight**: those routes had guards, so they looked protected. They were protected from guests, not from the wrong **role**. That's BFLA (OWASP API5).
 
 **Flutter:** if any shopper screen calls `/products`, `/categories` or `/attributes`, switch it to `/store/products`, `/store/products/:slug` and `/store/categories/tree`. The admin dashboard is unchanged.
+
+### Step 7: The audit log
+
+**What we built:**
+- **`audit_logs`** ([`src/audit/`](../src/audit)): one line per admin change, `{ action, actor: { userId, role, ip }, target: { kind, id }, changes, requestId, createdAt }`. The guide called the time `at`; it's `createdAt`, so the Phase 6 cursor paging works as-is.
+- **Written inside the change's own transaction**, with explicit `audit.record(...)` calls (they know the **before** values):
+
+  | Action | Target | `changes` |
+  |---|---|---|
+  | `product.create` / `product.update` / `product.delete` / `product.archive` | product | name, slug, status, variants / `{ field: { from, to } }` |
+  | `variant.create` / `variant.update` / `variant.delete` | variant | sku, price, stock / `{ from, to }` (price, discount, isActive...) |
+  | `inventory.adjust` | variant | `stock: { from, to }`, quantity, type, reason |
+  | `category.create` / `category.update` / `category.delete` | category | name, slug, parent / `{ from, to }` |
+  | `user.create` / `user.update` / `user.delete` | user | email, name, role / `{ from, to }`, `password: "changed"` |
+  | `order.status` | order (its number) | `status: { from, to }`, reason. Admin changes and admin cancels only |
+  | `order.refund` | order | status, `paymentStatus: { paid → refund_pending }`, amount, reason |
+  | `upload.cleanup` | `uploads/cleanup` | the run's counts (admin's POST, or `system` from the nightly job) |
+
+- **Only what really changed** is listed: a value sent again unchanged isn't a change. Derived fields (`searchText`, `brandKey`) aren't listed; they follow name and brand.
+- **The actor comes from the verified token**, through a small per-request context ([`request-context.ts`](../src/common/request-context.ts), Node's `AsyncLocalStorage`): services don't need `req`, and nothing in the body can change it. Each request also gets an **`X-Request-Id`**: the client's own if it's short and plain, else a new UUID. It's sent back in the answer and saved in the line, so "it failed at 10:02" can be matched to the line.
+- **Secrets never:** `password`, `newPassword`, `token`, `refreshToken`, `accessToken`, `tokenHash` become the word `"changed"`, at any depth, whatever a service passes.
+- **Append-only:** `GET /admin/audit` is the only route (admins). Filters: `targetKind`, `targetId`, `actor`; newest first; `after` + `limit` cursor paging. No route and no code updates or deletes a line; the TTL index deletes them after **1 year** (decision 6).
+- **Not logged:** shopper actions (sign-up, cart, checkout, their own cancel, `PATCH /users/me`) and attributes (not in the guide's list; easy to add the same way).
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 18 e2e, 5 unit (the changes helper) |
+| Red first | the test file couldn't even load (no audit module) |
+| Admin writes now logged | 17 actions in 6 services |
+| Full suites | 123 unit, 492 e2e (59 files), all passing |
+
+**Broken on purpose, three times:**
+1. **The line written outside the transaction** (`session` not passed): the rollback test went red. A later step fails, the change rolls back, but the line stays and describes a change that never happened.
+2. **The actor not read from the token:** 2 tests red (the price line, and the "filter by admin" search).
+3. **`password` taken off the secret list:** the e2e test and the unit test went red.
+
+**Surprises:**
+1. **"Same transaction" works in both directions, and each needs its own test.** The line can't be written → the change rolls back (we replace `AuditService` with one that fails). The change fails **after** the line was written → the line rolls back too (we make the product summary fail). Only the second one catches a forgotten `session`.
+2. **Two admin writes had no transaction at all**: an admin's order status change (not cancel), and creating, changing or deleting a user. They now have one, to carry their line.
+3. **After a card payment, an order is `pending`, not `confirmed`**: the admin confirms it. My first refund test assumed otherwise; the test was wrong, not the code.
+4. **The cleanup has no transaction** (files on storage can't roll back), so its line is written after the run, describing what happened.
+5. **The full suite found a crash my own tests missed:** removing a category's image (`imageId: null`) answered `500`, "Maximum call stack size exceeded". The old value was a Mongoose **sub-document**, and the secret filter walked into it, then into the database client inside it, forever. Now Mongoose values are turned into plain data first, and only plain objects are walked. A unit test reproduces it with a real sub-document.
 
