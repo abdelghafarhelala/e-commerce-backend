@@ -43,6 +43,7 @@
 | [phase-5-background-jobs.md](./phase-5-background-jobs.md) | Phase 5: BullMQ queues, worker process, outbox relay, retries/backoff/dead letters, idempotent consumers, schedulers on many servers, low-stock alerts, password reset, nightly report, graceful shutdown |
 | [phase-6-performance.md](./phase-6-performance.md) | Phase 6: big seed and load testing, explain plans, ESR indexes, keyset pagination, denormalized price/stock, search (incl. Arabic), N+1 hunting, Redis cache + invalidation, index write cost |
 | [phase-7-files-images.md](./phase-7-files-images.md) | Phase 7: object storage (MinIO/S3/R2), pre-signed uploads, checking real file content, WebP sizes in a background job, EXIF removal, immutable public images, orphan cleanup |
+| [phase-8-security.md](./phase-8-security.md) | Phase 8: helmet, trusted proxy IP, Redis rate limits (login per IP + email), timing-safe login, password rules, email verification, revoking access tokens, NoSQL injection and mass assignment tests, route/ownership checks, audit log, JWT key rotation, OWASP API Top 10 |
 
 ## Related frontend
 
