@@ -1,23 +1,9 @@
-import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { configureApp } from './app.setup';
 import { setupQueueDashboard } from './jobs/queue-dashboard';
-
-function setupSwagger(app: INestApplication) {
-  const config = new DocumentBuilder()
-    .setTitle('E-commerce API')
-    .setDescription('Admin dashboard + shopper app API')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('docs', app, document, {
-    swaggerOptions: { persistAuthorization: true },
-  });
-}
+import { setupSwagger } from './swagger';
 
 async function bootstrap() {
   // rawBody: webhook signatures are checked over the exact bytes received.

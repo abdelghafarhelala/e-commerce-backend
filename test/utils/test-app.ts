@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, Type } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModuleBuilder } from '@nestjs/testing';
 import { Connection, Model } from 'mongoose';
@@ -34,11 +34,14 @@ export async function createTestApp(
     beforeInit?: (app: INestApplication<App>) => void;
     /** Replace providers, e.g. a Redis that is down (Phase 6 cache tests). */
     override?: (builder: TestingModuleBuilder) => TestingModuleBuilder;
+    /** Test-only routes (e.g. one that crashes on purpose), behind the real global filter. */
+    controllers?: Type<unknown>[];
   } = {},
 ): Promise<TestContext> {
   // Config is read once per test file, so per-app differences are overrides.
   let builder = Test.createTestingModule({
     imports: [AppModule],
+    controllers: options.controllers ?? [],
   })
     .overrideProvider(APP_ROLE)
     .useValue(options.role ?? 'all');

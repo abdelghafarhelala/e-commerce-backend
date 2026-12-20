@@ -95,6 +95,10 @@ export const envValidationSchema = Joi.object({
   // Comma-separated browser origins allowed to call the API with credentials.
   // Outside production, any http://localhost:<port> is also allowed.
   CORS_ORIGINS: Joi.string().required(),
+  // How many proxies (load balancers) stand in front of the app. Only then is
+  // the client IP read from X-Forwarded-For (it's set by the LAST proxy).
+  // 0 = no proxy: the header is ignored, since anybody can fake it.
+  TRUST_PROXY: Joi.number().integer().min(0).default(0),
 
   JWT_ACCESS_SECRET: Joi.string().min(32).required(),
   JWT_ACCESS_EXPIRES: Joi.string().required(),

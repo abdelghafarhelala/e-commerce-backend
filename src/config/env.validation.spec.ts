@@ -207,3 +207,36 @@ describe('env validation: file storage', () => {
     );
   });
 });
+
+/** Phase 8, Step 0: X-Forwarded-For is trusted only when we say so. */
+describe('env validation: TRUST_PROXY', () => {
+  const base = {
+    MONGO_URI: 'mongodb://localhost:27018/x',
+    REDIS_URL: 'redis://localhost:6379',
+    CORS_ORIGINS: 'http://localhost',
+    JWT_ACCESS_SECRET: 'x'.repeat(32),
+    JWT_ACCESS_EXPIRES: '15m',
+  };
+  const validate = (env: Record<string, unknown>) =>
+    envValidationSchema.validate(env) as {
+      error?: { details: { path: (string | number)[] }[] };
+      value: Record<string, unknown>;
+    };
+
+  it('is off (0 proxies) by default', () => {
+    const { error, value } = validate(base);
+    expect(error).toBeUndefined();
+    expect(value.TRUST_PROXY).toBe(0);
+  });
+
+  it('takes the number of proxies in front of the app', () => {
+    expect(validate({ ...base, TRUST_PROXY: '2' }).value.TRUST_PROXY).toBe(2);
+  });
+
+  it('refuses "true" (trust everybody) and negative numbers', () => {
+    for (const bad of ['true', '-1', 'abc']) {
+      const { error } = validate({ ...base, TRUST_PROXY: bad });
+      expect(error?.details.map((d) => d.path[0])).toEqual(['TRUST_PROXY']);
+    }
+  });
+});

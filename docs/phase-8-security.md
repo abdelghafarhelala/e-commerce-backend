@@ -333,9 +333,9 @@ Then: `docs/13-security.md` (the reference), and the module map / env table in `
 
 ## Done checklist
 
-- [ ] `helmet` headers; `/docs` still works; `X-Powered-By` gone
-- [ ] `TRUST_PROXY` setting; a faked `X-Forwarded-For` is ignored by default
-- [ ] Unexpected errors are logged, never shown
+- [x] `helmet` headers; `/docs` still works; `X-Powered-By` gone
+- [x] `TRUST_PROXY` setting; a faked `X-Forwarded-For` is ignored by default
+- [x] Unexpected errors are logged, never shown
 - [ ] Rate limits in Redis (shared by every server) on login, register, refresh, resend, and a global default; `429` + `Retry-After`
 - [ ] Login: no timing difference between unknown and known emails
 - [ ] Password rules: 8 to 72 bytes, not the email/name, not a common password
@@ -369,4 +369,29 @@ Then: `docs/13-security.md` (the reference), and the module map / env table in `
 
 ## What actually happened
 
-(Filled in step by step while we build it: the numbers, the surprises, the mistakes.)
+This section is filled in **while** we build the phase: what we did, the real numbers from our own computer, and the surprises.
+
+**The computer:** Apple M1, 8 GB RAM, Node 26, Docker (OrbStack).
+
+### Step 0: Safer defaults
+
+**What we built:**
+- **`helmet`** (version 9, 116 KB) in `configureApp()` ([`src/app.setup.ts`](../src/app.setup.ts)), so the app and the e2e tests get the same headers. Every answer, errors included, now has `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, a `Content-Security-Policy` and `Referrer-Policy: no-referrer`. `X-Powered-By: Express` is gone.
+- **`TRUST_PROXY`**, a new setting: the **number** of proxies in front of the app (default `0`). With `0`, `X-Forwarded-For` is ignored and `req.ip` is the address that really connected. With `1`, the app takes the **last** address in the header (the one our load balancer added), so a fake address the client puts first is skipped. `"true"` (trust every address in the header) is refused on purpose: it would let anyone choose their own IP, and so dodge every per-IP rate limit in Step 1.
+- **Crashes are logged.** The global error filter ([`all-exceptions.filter.ts`](../src/common/filters/all-exceptions.filter.ts)) writes one `error` line for every `500`: the method, the path, the error message, and the stack. The client still gets the short `{ statusCode: 500, message: 'Internal server error', data: null }`. The **query string is not logged**, because it can hold secrets (`?token=...` in reset links, and soon in verify links). `404` and `400` are normal answers, not crashes: they are not logged.
+- Swagger's setup moved from `main.ts` to [`src/swagger.ts`](../src/swagger.ts), so a test can turn it on. `createTestApp()` got a `controllers` option: test-only routes (one that crashes on purpose, one that shows `req.ip`) that go through the real global filter.
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 3 unit (the `TRUST_PROXY` setting), 12 e2e (10 headers / pages / IP / crashes, 2 with `TRUST_PROXY=1`) |
+| Red first | 3 unit and 9 of 13 e2e failed before the code existed. The 4 already green were true before Step 0: CORS works, the `500` is short, a faked header is ignored (Express's default), `404`/`400` aren't logged |
+| Full suites | 101 unit, 392 e2e (49 files), all passing |
+| Broken on purpose | `app.use(securityHeaders())` and the crash log removed: 6 tests went red (3 header tests, the 2 page tests, "logged once"). Put back: green |
+
+**Surprises:**
+
+1. **The guide expected Swagger and the queue dashboard to break with a strict policy. They don't.** We first wrote a "relaxed" policy (allowing scripts written inside the page) for `/docs` and `/admin/queues`. Then we checked what those pages really contain: Swagger loads all its scripts from files on our own site, and the dashboard's only "inline" script is a block of JSON data (`type="application/json"`), which browsers never run. We opened both pages in a real browser with the **strict** policy: Swagger showed all 69 endpoints, the dashboard showed the 4 queues, and the console had no policy errors. So there is **one** policy for everything, and no exception to maintain. The tests now check that these pages have no inline scripts, so if a library update adds one, a test fails (instead of a blank page in production).
+2. **A setting changed in `beforeAll` is too late.** The `TRUST_PROXY=1` test first set the variable in `beforeAll`, and the app still ignored the header. The settings are checked when `app.module.ts` is **loaded**, which happens at the file's imports, before `beforeAll` runs. The fix: a one-line file, [`test/utils/trust-one-proxy.ts`](../test/utils/trust-one-proxy.ts), imported **first**.
+3. **`ts-jest` passed, the compiler didn't.** `getInstance<Express>()` ran fine in the tests, but `nest start` refused it (`getInstance` takes no type argument). Again: always run `tsc --noEmit` too.
