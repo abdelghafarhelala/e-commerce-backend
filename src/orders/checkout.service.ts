@@ -9,6 +9,9 @@ import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import { CartLineStatus, CartNoticeCode } from '../cart/cart.constants';
 import { CartService } from '../cart/cart.service';
 import { ApiException } from '../common/errors/api-exception';
+import { TooManyRequestsException } from '../common/errors/too-many-requests.exception';
+import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
+import { RATE_LIMITS } from '../common/rate-limit/rate-limits';
 import { InventoryMovementType } from '../products/enums/inventory-movement-type.enum';
 import { ProductStatus } from '../products/enums/product-status.enum';
 import {
@@ -33,6 +36,12 @@ import { OrderNumberService } from './order-number.service';
 import { OrderStatus, PaymentMethod } from './order-state';
 import { Order, OrderDocument, OrderItem } from './schemas/order.schema';
 import { ProductSummaryService } from '../products/product-summary.service';
+
+/** Decision 8: open cash-on-delivery orders one account may have at once. */
+export const MAX_OPEN_COD_ORDERS = 3;
+/** "Open": placed, not yet shipped, delivered or cancelled. */
+const OPEN_COD_STATUSES = [OrderStatus.Pending, OrderStatus.Confirmed];
+const CHECKOUT_COUNTER = 'checkout-user';
 
 type LeanVariant = ProductVariant & { _id: Types.ObjectId };
 type LeanProduct = Product & { _id: Types.ObjectId };
@@ -73,6 +82,7 @@ export class CheckoutService {
     private readonly paymentAttempts: PaymentAttemptsService,
     private readonly outbox: OutboxService,
     private readonly summaries: ProductSummaryService,
+    private readonly rateLimiter: RateLimiterService,
     config: ConfigService,
   ) {
     this.shippingFee = Number(config.getOrThrow('SHIPPING_FEE'));
@@ -116,6 +126,10 @@ export class CheckoutService {
         'Please confirm your email address before placing an order',
       );
     }
+
+    // ---- 1c. Decision 8 (OWASP API6): an order reserves stock at once, so
+    // one account can't place them without end.
+    await this.assertWithinOrderLimits(user.userId, dto.paymentMethod);
 
     // ---- 2. Address (must be the user's own: else 404).
     const address = await this.addressesService.findOwned(
@@ -311,6 +325,9 @@ export class CheckoutService {
         );
         return created;
       });
+      // Counted only now: a checkout that failed placed nothing.
+      const { limit, seconds } = RATE_LIMITS.checkoutUser;
+      await this.rateLimiter.hit(CHECKOUT_COUNTER, user.userId, limit, seconds);
       // AFTER the commit: the HTTP call to the provider.
       return this.withPayment({ order, created: true }, user, idempotencyKey);
     } catch (error) {
@@ -332,6 +349,42 @@ export class CheckoutService {
   }
 
   // ---------------------------------------------------------------------------
+
+  /**
+   * 10 placed orders per hour per account, and at most 3 OPEN cash-on-delivery
+   * orders. Card orders aren't counted there: unpaid ones give their stock
+   * back at the payment deadline by themselves.
+   * (A soft limit: two checkouts at the very same moment can both pass.)
+   */
+  private async assertWithinOrderLimits(
+    userId: string,
+    paymentMethod: PaymentMethod,
+  ): Promise<void> {
+    const wait = await this.rateLimiter.blockedFor(
+      CHECKOUT_COUNTER,
+      userId,
+      RATE_LIMITS.checkoutUser.limit,
+    );
+    if (wait > 0) {
+      throw new TooManyRequestsException(wait);
+    }
+    if (paymentMethod !== PaymentMethod.CashOnDelivery) {
+      return;
+    }
+    const open = await this.orderModel.countDocuments({
+      user: new Types.ObjectId(userId),
+      paymentMethod: PaymentMethod.CashOnDelivery,
+      status: { $in: OPEN_COD_STATUSES },
+    });
+    if (open >= MAX_OPEN_COD_ORDERS) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        'TOO_MANY_OPEN_ORDERS',
+        `You already have ${open} orders waiting for delivery. Please wait for one to arrive, or cancel one.`,
+        { open, max: MAX_OPEN_COD_ORDERS },
+      );
+    }
+  }
 
   /** Copies what the order must remember, read fresh from the catalog. */
   private async snapshotLines(

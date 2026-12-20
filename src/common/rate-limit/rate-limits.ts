@@ -20,6 +20,9 @@ export const RATE_LIMITS = {
   forgotPasswordEmail: { limit: 3, seconds: HOUR },
   /** POST /auth/verify-email/resend, per user. */
   verifyEmailResend: { limit: 3, seconds: HOUR },
+  // Decision 8 (OWASP API6): placed orders per account. Only orders that were
+  // really placed count (a 409 "total changed" doesn't).
+  checkoutUser: { limit: 10, seconds: HOUR },
 } as const;
 
 /** For @Throttle(): our table in the shape @nestjs/throttler wants (ms). */

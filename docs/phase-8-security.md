@@ -304,7 +304,8 @@ Then: `docs/13-security.md` (the reference), and the module map / env table in `
 | Everyone gets `429` at once in production | `TRUST_PROXY` is off behind a load balancer: one IP for everybody | Set `TRUST_PROXY` to the number of proxies in front of the app |
 | Rate limits stop working with 2 servers | The counter is in memory, not Redis | Check the Redis storage is registered |
 | Tests fail with `429` | Tests share counters | Tests reset Redis db 15 between files (already done), or use a fresh IP/email per test |
-| `/docs` is a blank page | The Content-Security-Policy blocks Swagger's scripts | Relax CSP for `/docs` only |
+| `/docs` is a blank page | Usually a login typed in the URL (`http://user:pass@...`) breaks the page's own requests. (Step 0 checked: Swagger works with the strict policy) | Open `/docs` without credentials in the URL; check the browser console for CSP errors |
+| A shopper gets `409 TOO_MANY_OPEN_ORDERS` | 3 cash-on-delivery orders are still open (decision 8) | Deliver or cancel one; card orders aren't limited this way |
 | An admin "still has access" after being demoted | Old token, Step 4 not applied | Check the "valid after" key is written on role change |
 | Users logged out after a deploy | The JWT secret changed without keeping the previous one | Step 8 rotation order |
 | Login slow for everyone | bcrypt cost too high for the server | The dummy-hash compare doubles nothing; check the cost factor (10) |
@@ -329,6 +330,7 @@ Then: `docs/13-security.md` (the reference), and the module map / env table in `
 5. Unknown fields: `whitelist` keeps dropping them silently (no `forbidNonWhitelisted`).
 6. Audit log kept **1 year** (TTL index).
 7. *(Added in Step 6.)* The admin catalog reads (`GET /products`, `/categories`, `/attributes` and their `/:id`, `/tree`) are **admins-only**; shoppers use `/store`.
+8. *(Added in Step 9.)* Checkout: at most **10 placed orders per hour** per account (`429`), and at most **3 open cash-on-delivery orders** per account (`409 TOO_MANY_OPEN_ORDERS`).
 
 ---
 
@@ -348,8 +350,8 @@ Then: `docs/13-security.md` (the reference), and the module map / env table in `
 - [x] Audit log in the same transaction; no secrets in it; `GET /admin/audit`
 - [x] JWT key rotation with `kid`; algorithm pinned; production refuses default secrets
 - [x] Git history scanned for secrets (our own scan; `gitleaks` not run: see Step 8 notes)
-- [ ] OWASP Top 10 table filled with evidence
-- [ ] `docs/13-security.md` written; Flutter changes shared
+- [x] OWASP Top 10 table filled with evidence
+- [x] `docs/13-security.md` written; Flutter changes shared (its "Flutter contract" section)
 - [ ] PR merged into `master`
 
 ---
@@ -672,4 +674,40 @@ If the old secret **leaked**, skip the wait: deploy the new secret without `_PRE
 **Surprises:**
 1. **Joi listed "fake" twice** (once as "must be one of paymob, xpay", once with our message). The rule is now split in two, production and the rest, with one clear message each.
 2. **The key id is only a hint.** It's read **before** the signature is checked, so it can be anything. That's fine: it only picks which secret to try, and a wrong pick fails the signature check. The test sends a token signed with the previous secret but labelled with the current `kid`: `401`.
+
+### Step 9: The OWASP API Security Top 10 (2023)
+
+Each row points at the tests that prove the answer. "Gap" = what the check found, fixed in this step unless it says otherwise.
+
+| # | Risk | Our answer, with evidence | Gap found |
+|---|---|---|---|
+| API1 | Object level authorization (someone else's thing) | Every customer query has the owner in it (`orders.service.ts` `scope()`, `addresses.service.ts` `findOwned`). Tests: `ownership-matrix`, `orders`, `addresses`, `checkout` (someone else's address), `revoke-access` | none |
+| API2 | Authentication | Rate limits and login-failure counters (`rate-limits`), constant-time login (`login-timing`), password rules (`passwords`), refresh-token rotation and reuse detection (`sessions`), email verification (`email-verification`), access taken back (`revoke-access`), key rotation and pinned algorithm (`jwt-keys`) | none left |
+| API3 | Object property level authorization (fields) | Each endpoint has its own DTO + `whitelist` (`mass-assignment`, `injection`, `dto-type-checks.spec`); `password` is `select: false` and removed from every JSON (`user.schema.ts`); computed product fields are recomputed (`mass-assignment`); audit lines never hold secrets (`audit-log`, `audit-changes.spec`) | none |
+| API4 | Unrestricted resource consumption | Rate limits on every route (`rate-limits`); **every list is capped at 100 rows** (`resource-limits`); cart: 50 lines × 99 units; uploads: size and pixel limits (`uploads`, `image-job`); bodies nested deeper than 32 levels refused (`reject-operators.pipe.spec`) | **Yes:** `/store/products?limit=1000000` (public, no login) loaded the whole catalog. 6 lists had no maximum. Now `400` above 100 |
+| API5 | Function level authorization | All 74 routes classified and called (`route-access`); everything under `/admin` is admin-only | **Yes (Step 6):** shoppers could read the admin catalog, drafts included. Fixed (decision 7) |
+| API6 | Sensitive business flows | Checkout needs a verified email (`email-verification`); stock moves atomically, no overselling (`checkout-concurrency`); unpaid card orders give their stock back (`payment-deadline`); **decision 8:** 10 orders/hour and 3 open cash-on-delivery orders per account (`checkout-limits`); sign-up 10/hour per IP (`rate-limits`) | **Yes:** one account could reserve all the stock with free cash-on-delivery orders. Fixed (decision 8). Still open: many accounts from many IPs (a botnet). That needs a CAPTCHA or phone verification, a product decision for later |
+| API7 | Server-side request forgery | The server never fetches a URL a user chose: images are uploaded to storage by the app directly (Phase 7, `old-image-links`: URLs refused); the only outgoing calls go to the payment provider's fixed base URL from settings (`paymob.provider.ts`, `xpay.provider.ts`) | none |
+| API8 | Security misconfiguration | helmet headers and no `X-Powered-By` (`security-defaults`), CORS allow-list (`cors`), `TRUST_PROXY` (`trust-proxy`), crashes logged and never shown (`security-defaults`), Swagger off in production (`main.ts`), production refuses example secrets and the fake payment provider (`env.validation.spec`), no `.env` in git (`secrets-in-git.spec`) | **Yes (Step 8):** the fake payment provider was allowed in production. Fixed |
+| API9 | Improper inventory | The route list is the inventory: a new or removed route fails `route-access` until someone decides who may call it. Old app versions: the `page` paging and old image fields still answer, on purpose (`storefront-cursor`, `old-image-links`) | none |
+| API10 | Unsafe consumption of APIs | Webhooks are trusted only with a valid signature (`payment-webhooks`) and checked against our own amount and currency (`payment-webhooks`, `payment-processing`); a missing webhook is caught by asking the provider (`payment-reconciliation`); a refund is "refunded" only when the provider confirms it, and a provider that doesn't answer gives `502`, never a crash (`payment-refunds`) | none |
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 8 e2e (`checkout-limits` 6, `resource-limits` 2) |
+| Red first | `resource-limits`: 6 of 8 lists answered `200` to `?limit=1000000`. `checkout-limits`: 3 of 6 red (the 3 green were already true: card orders, other accounts, failed checkouts) |
+| Full suites | 131 unit, 506 e2e (62 files), all passing |
+
+**Broken on purpose, three times:**
+1. **Open-orders cap removed:** 2 tests red.
+2. **Every checkout attempt counted** (instead of placed orders only): 3 red, including "failed checkouts are not counted": a shopper fixing a changed total 10 times would have been locked out for an hour.
+3. **The public list's `@Max(100)` removed:** `resource-limits` red.
+
+**Surprises:**
+1. **Reading the list found 2 real gaps in an afternoon** (list sizes, unlimited cash-on-delivery orders), both in the "boring" rows. The famous risks (injection, IDOR) were already covered by Phases 1–7.
+2. **The limit counts placed orders, not attempts.** Counting attempts is simpler, but punishes honest shoppers whose cart changed. That's why the counter is read before and written only after a commit (so it's a soft limit: two checkouts at the very same moment can both pass).
+3. **One older test hit the new cap:** `query-count` placed 5 cash-on-delivery orders with one shopper. It now marks each one delivered after placing it, like real past orders (the test is about database questions, not limits).
+4. **Flutter:** `?limit=` above 100 now answers `400`. And cash-on-delivery checkout can answer `409 TOO_MANY_OPEN_ORDERS` (`data: { open, max }`) or `429` with `Retry-After`.
 

@@ -137,12 +137,20 @@ describe('Database questions per request (e2e)', () => {
       const s = await shop.shopper();
       for (let i = 0; i < n; i++) {
         await shop.addToCart(s.token, products[i].variantId, 1);
-        await shop
+        const res = await shop
           .checkout(s.token, {
             addressId: s.addressId,
             expectedTotal: await shop.shownTotal(s.token),
           })
           .expect(201);
+        // Delivered, like real past orders: at most 3 cash-on-delivery
+        // orders may be open at once (Phase 8, decision 8).
+        await t
+          .getModel('Order')
+          .updateOne(
+            { orderNumber: res.body.data.orderNumber as string },
+            { status: 'delivered' },
+          );
       }
       return s.token;
     };

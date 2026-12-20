@@ -19,6 +19,8 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 | `MONGO_URI` | Mongo connection string. Docker: `mongodb://localhost:27018/ecommerce?replicaSet=rs0` (replica set, so transactions work) |
 | `REDIS_URL` | Redis (Docker: `redis://localhost:6379`): queues, schedules, rate limits. Tests use database `/15` |
 | `PORT` | HTTP port (default `3001`) |
+| `TRUST_PROXY` | Proxies in front of the app (default `0`: `X-Forwarded-For` ignored). Behind one load balancer: `1`. See [13-security.md](./13-security.md) |
+| `EMAIL_VERIFY_URL` | Page that receives `?token=` from the "Confirm your email" email (default `http://localhost:3000/verify-email`) |
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_PRODUCTS` | Used by `npm run seed` only |
 | `JWT_ACCESS_SECRET` | Signs/verifies access tokens (HS256 only, `kid` in each token). Production refuses the `.env.example` value (anything with `change-me`) |
 | `JWT_ACCESS_SECRET_PREVIOUS` | Optional. During a key rotation: the OLD secret, still accepted for 15 minutes. See [13-security.md](./13-security.md) |
@@ -62,9 +64,11 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 AppModule
 ├── ConfigModule (global)
 ├── MongooseModule.forRootAsync
-├── QueuesModule (global: Redis, queues emails/events/maintenance/images, rate limiter)
+├── QueuesModule (global: Redis, queues emails/events/maintenance/images, rate limiter; see 13-security.md)
+├── ThrottlerModule (every route rate limited, counters in Redis; APP_GUARD AppThrottlerGuard)
 ├── FilesModule  (global: FileStorage port → S3 adapter for MinIO / S3 / R2; see 12-files.md)
 ├── CacheModule  (global: cache-aside in Redis, own fail-fast connection; see 11-performance.md)
+├── AuditModule  (global: append-only audit log of admin changes, GET /admin/audit; see 13-security.md)
 ├── EmailsModule      (EmailSender port, templates, email queue + log)
 ├── JobsModule        (events + maintenance processors, schedules, admin jobs)
 ├── ReportsModule     (daily sales report)

@@ -45,13 +45,16 @@ Idempotency-Key: <one UUID per checkout attempt>
 | **201** + order | Order created |
 | **200** + the same order | Same key + same body already succeeded (idempotent replay, nothing taken again) |
 | 400 | Missing/invalid `Idempotency-Key`; `CART_EMPTY` |
+| 403 `EMAIL_NOT_VERIFIED` | The email isn't confirmed yet (Phase 8, decision 2) |
 | 404 | Address not found / not the user's |
 | 409 `CART_NOT_READY` | A cart line isn't `ok`; `data.notices` lists why |
 | 409 `TOTAL_CHANGED` | `expectedTotal` ≠ server total; `data: { expectedTotal, subtotal, shippingFee, total }` |
 | 409 `OUT_OF_STOCK` | Stock taken by someone else meanwhile; `data: { variantId, sku }`; nothing changed |
+| 409 `TOO_MANY_OPEN_ORDERS` | Cash on delivery only: 3 open (pending/confirmed) orders already; `data: { open, max }` (Phase 8, decision 8) |
 | 422 `IDEMPOTENCY_KEY_REUSED` | Same key, different body |
+| 429 `TOO_MANY_REQUESTS` | 10 orders placed in the last hour; `Retry-After` (Phase 8, decision 8) |
 
-Flow: replay check → own address → recompute cart (`CartService.getCheckoutCart`) → snapshot lines from the catalog → totals (`SHIPPING_FEE`, free from `FREE_SHIPPING_THRESHOLD`) → order number (outside the transaction) → **transaction:** per line, sorted by variant id, `findOneAndUpdate({ _id, isActive, stock: { $gte: qty } }, { $inc: { stock: -qty } })`; `sale` movements (`refType: 'order'`, `refId: orderNumber`); create order; empty cart.
+Flow: replay check → verified email → order limits → own address → recompute cart (`CartService.getCheckoutCart`) → snapshot lines from the catalog → totals (`SHIPPING_FEE`, free from `FREE_SHIPPING_THRESHOLD`) → order number (outside the transaction) → **transaction:** per line, sorted by variant id, `findOneAndUpdate({ _id, isActive, stock: { $gte: qty } }, { $inc: { stock: -qty } })`; `sale` movements (`refType: 'order'`, `refId: orderNumber`); create order; empty cart.
 
 **Idempotency:** unique index `{ user, idempotencyKey }`; `requestHash` = SHA-256 of `{ addressId, paymentMethod, expectedTotal, notes }`. Parallel requests with the same key: the losers' transactions roll back on the duplicate key and they answer with the winner's order.
 
