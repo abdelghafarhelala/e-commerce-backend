@@ -278,3 +278,87 @@ describe('env validation: JWT_ACCESS_EXPIRES', () => {
     }
   });
 });
+
+/** Phase 8, Step 8: production never runs on the example secrets. */
+describe('env validation: secrets in production', () => {
+  const EXAMPLE_JWT = 'change-me-to-a-long-random-string-at-least-32-chars';
+  const strong = 'k3Jq9vZ2-real-looking-secret-0123456789abcdef';
+  const production = {
+    NODE_ENV: 'production',
+    MONGO_URI: 'mongodb://db:27017/shop',
+    REDIS_URL: 'redis://redis:6379',
+    CORS_ORIGINS: 'https://shop.example',
+    JWT_ACCESS_SECRET: strong,
+    PAYMENT_PROVIDER: 'paymob',
+    PAYMOB_SECRET_KEY: 'sk',
+    PAYMOB_PUBLIC_KEY: 'pk',
+    PAYMOB_HMAC_SECRET: 'hmac',
+    PAYMOB_CARD_INTEGRATION_ID: 1,
+    STORAGE_ACCESS_KEY: 'AKIAREALKEY',
+    STORAGE_SECRET_KEY: 'real-storage-secret',
+  };
+  const problems = (env: Record<string, unknown>) =>
+    (envValidationSchema.validate(env).error?.details ?? []).map(
+      (d) => d.path[0],
+    );
+
+  it('a production setup with real secrets starts', () => {
+    expect(problems(production)).toEqual([]);
+  });
+
+  it('refuses the JWT secret from .env.example, or anything with "change-me"', () => {
+    expect(problems({ ...production, JWT_ACCESS_SECRET: EXAMPLE_JWT })).toEqual(
+      ['JWT_ACCESS_SECRET'],
+    );
+    expect(
+      problems({
+        ...production,
+        JWT_ACCESS_SECRET: 'please-change-me-' + 'x'.repeat(32),
+      }),
+    ).toEqual(['JWT_ACCESS_SECRET']);
+  });
+
+  it('refuses the local MinIO login (minioadmin)', () => {
+    expect(
+      problems({
+        ...production,
+        STORAGE_ACCESS_KEY: 'minioadmin',
+        STORAGE_SECRET_KEY: 'minioadmin',
+      }),
+    ).toEqual(['STORAGE_ACCESS_KEY', 'STORAGE_SECRET_KEY']);
+  });
+
+  it('refuses the fake payment provider: its webhook secret is public (in this repo)', () => {
+    expect(problems({ ...production, PAYMENT_PROVIDER: 'fake' })).toEqual([
+      'PAYMENT_PROVIDER',
+    ]);
+  });
+
+  it('development keeps working with the examples', () => {
+    expect(
+      problems({
+        MONGO_URI: 'mongodb://localhost:27018/x',
+        REDIS_URL: 'redis://localhost:6379',
+        CORS_ORIGINS: 'http://localhost',
+        JWT_ACCESS_SECRET: EXAMPLE_JWT,
+      }),
+    ).toEqual([]);
+  });
+
+  describe('JWT_ACCESS_SECRET_PREVIOUS (key rotation)', () => {
+    it('is optional', () => {
+      expect(problems(production)).toEqual([]);
+    });
+    it('must be as long as a real secret, and not the same as the current one', () => {
+      expect(
+        problems({ ...production, JWT_ACCESS_SECRET_PREVIOUS: 'short' }),
+      ).toEqual(['JWT_ACCESS_SECRET_PREVIOUS']);
+      expect(
+        problems({ ...production, JWT_ACCESS_SECRET_PREVIOUS: strong }),
+      ).toEqual(['JWT_ACCESS_SECRET_PREVIOUS']);
+      expect(
+        problems({ ...production, JWT_ACCESS_SECRET_PREVIOUS: 'z'.repeat(40) }),
+      ).toEqual([]);
+    });
+  });
+});

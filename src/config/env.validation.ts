@@ -13,6 +13,22 @@ export function durationSeconds(value: string): number | null {
   return Number(match[1]) * unit;
 }
 
+/**
+ * Production refuses secrets copied from .env.example: they're public (this
+ * repo), so they protect nothing. Their sign is "change-me" in the value.
+ */
+function notAnExampleInProduction(schema: Joi.StringSchema) {
+  return schema.when('NODE_ENV', {
+    is: 'production',
+    then: Joi.string()
+      .pattern(/change-me/i, { invert: true })
+      .messages({
+        'string.pattern.invert.base':
+          '{{#label}} is the example from .env.example: set a real secret',
+      }),
+  });
+}
+
 /** Required only when PAYMENT_PROVIDER=xpay. */
 function xpayKeys() {
   const whenXPay = (schema: Joi.Schema) =>
@@ -58,7 +74,10 @@ function storageKeys() {
   const localDefault = (value: string) =>
     Joi.string().when('NODE_ENV', {
       is: 'production',
-      then: Joi.required(),
+      // Set, and not the local login itself (Phase 8, Step 8).
+      then: Joi.required().invalid(value).messages({
+        'any.invalid': '{{#label}} can not be the local default in production',
+      }),
       otherwise: Joi.optional().default(value),
     });
   return {
@@ -113,7 +132,17 @@ export const envValidationSchema = Joi.object({
   // 0 = no proxy: the header is ignored, since anybody can fake it.
   TRUST_PROXY: Joi.number().integer().min(0).default(0),
 
-  JWT_ACCESS_SECRET: Joi.string().min(32).required(),
+  // Signs access tokens. In production, never the example from .env.example.
+  JWT_ACCESS_SECRET: notAnExampleInProduction(Joi.string().min(32).required()),
+  // Key rotation (Phase 8, Step 8): the OLD secret, still accepted (not used
+  // to sign) for one token lifetime after a change. Then remove it.
+  JWT_ACCESS_SECRET_PREVIOUS: Joi.string()
+    .min(32)
+    .invalid(Joi.ref('JWT_ACCESS_SECRET'))
+    .optional()
+    .messages({
+      'any.invalid': '{{#label}} must not be the same as JWT_ACCESS_SECRET',
+    }),
   // How long an access token lives: 30s, 15m, 1h... at most 1 hour (Phase 8,
   // decision 4). A token can't be taken back before it ends, except by the
   // "valid after" check; Redis keeps those dates for MAX_ACCESS_TOKEN_SECONDS.
@@ -139,9 +168,17 @@ export const envValidationSchema = Joi.object({
   FREE_SHIPPING_THRESHOLD: Joi.number().integer().min(0).default(100000),
 
   // Payments (Phase 4). Tests and CI use the fake provider: no secrets.
-  PAYMENT_PROVIDER: Joi.string()
-    .valid('fake', 'paymob', 'xpay')
-    .default('fake'),
+  // The fake provider's webhook secret is in this repo: in production,
+  // anyone could mark an order "paid". So production must name a real one.
+  PAYMENT_PROVIDER: Joi.string().when('NODE_ENV', {
+    is: 'production',
+    then: Joi.valid('paymob', 'xpay').required().messages({
+      'any.only':
+        '{{#label}} must be paymob or xpay in production, never "fake"',
+      'any.required': '{{#label}} must be paymob or xpay in production',
+    }),
+    otherwise: Joi.valid('fake', 'paymob', 'xpay').default('fake'),
+  }),
   // Unpaid card orders give their stock back after this many minutes.
   // It must be LONGER than the provider's payment page lives, or customers
   // can pay for orders we already released. XPay pages live >= 30 min, so

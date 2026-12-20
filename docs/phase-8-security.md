@@ -346,8 +346,8 @@ Then: `docs/13-security.md` (the reference), and the module map / env table in `
 - [x] Mass assignment tests; `PATCH /users/me` with its own small DTO
 - [x] Route classification test (every route public, logged-in, or admin) and the ownership matrix
 - [x] Audit log in the same transaction; no secrets in it; `GET /admin/audit`
-- [ ] JWT key rotation with `kid`; algorithm pinned; production refuses default secrets
-- [ ] Git history scanned for secrets
+- [x] JWT key rotation with `kid`; algorithm pinned; production refuses default secrets
+- [x] Git history scanned for secrets (our own scan; `gitleaks` not run: see Step 8 notes)
 - [ ] OWASP Top 10 table filled with evidence
 - [ ] `docs/13-security.md` written; Flutter changes shared
 - [ ] PR merged into `master`
@@ -634,4 +634,42 @@ This section is filled in **while** we build the phase: what we did, the real nu
 3. **After a card payment, an order is `pending`, not `confirmed`**: the admin confirms it. My first refund test assumed otherwise; the test was wrong, not the code.
 4. **The cleanup has no transaction** (files on storage can't roll back), so its line is written after the run, describing what happened.
 5. **The full suite found a crash my own tests missed:** removing a category's image (`imageId: null`) answered `500`, "Maximum call stack size exceeded". The old value was a Mongoose **sub-document**, and the secret filter walked into it, then into the database client inside it, forever. Now Mongoose values are turned into plain data first, and only plain objects are walked. A unit test reproduces it with a real sub-document.
+
+### Step 8: Secrets
+
+**What we built:**
+- **Key ids.** Every access token's header now says which secret signed it: `kid`, the first 8 characters of the secret's SHA-256 ([`jwt-keys.ts`](../src/auth/jwt-keys.ts)). A hash, so it gives nothing away. The JWT strategy picks the secret from the `kid`: the current one, or `JWT_ACCESS_SECRET_PREVIOUS` during a rotation. An unknown `kid` → `401`. A token without `kid` (made before this deploy) is checked with the current secret; those are gone 15 minutes after the deploy.
+- **The algorithm is pinned** to `HS256`, for signing and for checking. A token can't choose its own (`"alg": "none"`, or `HS512`).
+- **Production refuses public secrets** (the app doesn't start, and says why):
+  - `JWT_ACCESS_SECRET` copied from `.env.example` (anything containing `change-me`);
+  - `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` = `minioadmin`;
+  - `PAYMENT_PROVIDER=fake` (or unset): the fake provider's webhook secret is in this repo, so anyone could send "this order is paid".
+- **A unit test fails if any `.env*` file other than `.env.example` is tracked by git** (`git add -f` would get past `.gitignore`).
+
+**How to rotate the key (nobody gets logged out):**
+1. Copy the current `JWT_ACCESS_SECRET` into `JWT_ACCESS_SECRET_PREVIOUS`.
+2. Set a new `JWT_ACCESS_SECRET` (for example `openssl rand -base64 48`). Deploy.
+3. Wait 15 minutes (one token lifetime): every token signed with the old secret has expired.
+4. Remove `JWT_ACCESS_SECRET_PREVIOUS`. Deploy.
+
+If the old secret **leaked**, skip the wait: deploy the new secret without `_PREVIOUS`. Everybody's app gets one `401`, refreshes, and carries on (refresh tokens aren't JWTs, so they don't depend on this secret).
+
+**The history scan:** all **137** commits, every added line, for the usual key shapes (live payment keys, `whsec_`, AWS `AKIA...`, private keys, database URLs with a password, GitHub/Slack/Google tokens, real-looking JWTs), every `*_SECRET` / `*_KEY` / `*_PASSWORD` / `*_TOKEN` with a value, and every `.env*` file ever added. Found: only examples and test values (`change-me-...`, `minioadmin`, `sk_test_123`, `whsec_1...`, `Admin12345` for the local seed, which refuses to run in production). The only `.env*` file ever committed is `.env.example`. **`gitleaks` was not run**: it isn't installed, and installing it means downloading a program, which needs the user's OK. Phase 10 (CI) is the right place to run it on every push.
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 6 e2e (keys), 7 unit (production secrets, rotation setting), 1 unit (no `.env` in git) |
+| Red first | the e2e file couldn't load (no `jwt-keys`); 4 of the new unit tests failed; the git test was green at once (nothing to fix) |
+| Full suites | 131 unit, 498 e2e (60 files), all passing. The built app starts with the developer's `.env` (once `JWT_ACCESS_EXPIRES` is at most 1h, see Step 4) |
+
+**Broken on purpose, three times:**
+1. **Algorithm not pinned:** the `HS512` token was accepted (1 red). (`"alg": "none"` was still refused: the library refuses unsigned tokens when it has a secret. Pinning is the second wall, and the only one for `HS512`.)
+2. **Previous key ignored:** the "rotation logs nobody out" test went red.
+3. **Example secret allowed in production:** its unit test went red.
+
+**Surprises:**
+1. **Joi listed "fake" twice** (once as "must be one of paymob, xpay", once with our message). The rule is now split in two, production and the rest, with one clear message each.
+2. **The key id is only a hint.** It's read **before** the signature is checked, so it can be anything. That's fine: it only picks which secret to try, and a wrong pick fails the signature check. The test sends a token signed with the previous secret but labelled with the current `kid`: `401`.
 

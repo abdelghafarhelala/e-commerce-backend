@@ -20,11 +20,12 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 | `REDIS_URL` | Redis (Docker: `redis://localhost:6379`): queues, schedules, rate limits. Tests use database `/15` |
 | `PORT` | HTTP port (default `3001`) |
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_PRODUCTS` | Used by `npm run seed` only |
-| `JWT_ACCESS_SECRET` | Signs/verifies access tokens |
+| `JWT_ACCESS_SECRET` | Signs/verifies access tokens (HS256 only, `kid` in each token). Production refuses the `.env.example` value (anything with `change-me`) |
+| `JWT_ACCESS_SECRET_PREVIOUS` | Optional. During a key rotation: the OLD secret, still accepted for 15 minutes. See [13-security.md](./13-security.md) |
 | `JWT_ACCESS_EXPIRES` | Access token lifetime: `30s`, `15m`, `1h`... Default `15m`, at most `1h` (Phase 8): the app refuses to start with more |
 | `REFRESH_TOKEN_TTL_DAYS` | Session / refresh token lifetime in days (default `30`). Refresh tokens are opaque strings in the `sessions` collection, not JWTs |
 | `SHIPPING_FEE` / `FREE_SHIPPING_THRESHOLD` | Checkout shipping in piasters (defaults `5000` = 50 EGP, free from `100000` = 1,000 EGP) |
-| `PAYMENT_PROVIDER` | `fake` (default: in-memory, no account; tests/CI) \| `paymob` \| `xpay` |
+| `PAYMENT_PROVIDER` | `fake` (default: in-memory, no account; tests/CI) \| `paymob` \| `xpay`. Production must be `paymob` or `xpay` (the fake webhook secret is public) |
 | `PAYMENT_DEADLINE_MINUTES` / `PAYMENT_RECONCILE_AFTER_MINUTES` | Unpaid card orders release stock after this (default `15`; with `xpay` default `31` and minimum `31`, because XPay pages live at least 30 minutes and must close first); open payments older than this are checked with the provider (default `10`) |
 | `APP_PUBLIC_URL` | Public URL of this API (the tunnel in dev); builds webhook and return URLs |
 | `PAYMOB_SECRET_KEY` / `PAYMOB_PUBLIC_KEY` / `PAYMOB_HMAC_SECRET` / `PAYMOB_CARD_INTEGRATION_ID` | Required **only** when `PAYMENT_PROVIDER=paymob`. Test-mode keys only on a laptop. `PAYMOB_BASE_URL` defaults to `https://accept.paymob.com` |
@@ -38,7 +39,7 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 | `REPORT_TIMEZONE` | Business time zone of the daily report (default `Africa/Cairo`; must be a valid IANA zone) |
 | `QUEUE_DASHBOARD_PASSWORD` | 16+ characters: enables Bull Board at `/admin/queues` (user `admin`). Unset: no dashboard |
 | `STORAGE_ENDPOINT` / `STORAGE_REGION` / `STORAGE_BUCKET` | Object storage (S3 API). Defaults = local MinIO: `http://localhost:9000`, `us-east-1`, bucket `ecommerce`. Tests force `ecommerce-test`. See [12-files.md](./12-files.md) |
-| `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` | Storage keys (default `minioadmin`; **required** in production) |
+| `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` | Storage keys (default `minioadmin`; **required** in production, and never `minioadmin` there) |
 | `STORAGE_PUBLIC_URL` | Base of public image URLs (default `http://localhost:9000/ecommerce`; a CDN later) |
 | `UPLOAD_MAX_BYTES` | Largest upload (default 10 MB) |
 | `CORS_ORIGINS` | Comma-separated browser origins allowed with credentials. Outside production any `http://localhost:<port>` is also allowed |

@@ -1,6 +1,7 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule, JwtSignOptions } from '@nestjs/jwt';
+import { JWT_ALGORITHM, keyId } from './jwt-keys';
 import { MongooseModule } from '@nestjs/mongoose';
 import { PassportModule } from '@nestjs/passport';
 import { durationSeconds } from '../config/env.validation';
@@ -38,6 +39,9 @@ import { JwtStrategy } from './strategies/jwt.strategy';
       useFactory: (configService: ConfigService) => ({
         secret: configService.getOrThrow<string>('JWT_ACCESS_SECRET'),
         signOptions: {
+          // Phase 8, Step 8: one algorithm, and the name of the key used.
+          algorithm: JWT_ALGORITHM,
+          keyid: keyId(configService.getOrThrow<string>('JWT_ACCESS_SECRET')),
           // Seconds (the setting is checked: "15m" -> 900, at most 1 hour).
           expiresIn: durationSeconds(
             configService.getOrThrow<string>('JWT_ACCESS_EXPIRES'),

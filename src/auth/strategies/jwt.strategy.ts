@@ -4,6 +4,19 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { Role } from '../../users/enums/role.enum';
 import { AccessRevocationService } from '../access-revocation.service';
+import { JWT_ALGORITHM, secretForKeyId } from '../jwt-keys';
+
+/** The `kid` in a token's header, read WITHOUT trusting it (just a hint). */
+function keyIdOf(rawJwtToken: string): string | undefined {
+  try {
+    const header = JSON.parse(
+      Buffer.from(rawJwtToken.split('.')[0], 'base64url').toString('utf8'),
+    ) as { kid?: unknown };
+    return typeof header.kid === 'string' ? header.kid : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export interface AccessTokenPayload {
   sub: string;
@@ -36,7 +49,26 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: configService.getOrThrow<string>('JWT_ACCESS_SECRET'),
+      // Never what the token's header asks for (Phase 8, Step 8).
+      algorithms: [JWT_ALGORITHM],
+      // The token's `kid` picks the secret: current, or previous during a
+      // key rotation. Anything else: no secret, 401.
+      secretOrKeyProvider: (
+        _request: unknown,
+        rawJwtToken: string,
+        done: (error: Error | null, secret?: string) => void,
+      ) => {
+        const secret = secretForKeyId(
+          keyIdOf(rawJwtToken),
+          configService.getOrThrow<string>('JWT_ACCESS_SECRET'),
+          configService.get<string>('JWT_ACCESS_SECRET_PREVIOUS'),
+        );
+        if (secret) {
+          done(null, secret);
+        } else {
+          done(new UnauthorizedException('Unknown signing key'));
+        }
+      },
     });
   }
 
