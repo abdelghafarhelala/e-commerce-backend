@@ -74,6 +74,8 @@ export class ProductVariant {
 
 export const ProductVariantSchema =
   SchemaFactory.createForClass(ProductVariant);
+/** Phase 7 cleanup: "does any variant still show this upload?" */
+ProductVariantSchema.index({ imageIds: 1 });
 
 /*
  * {product, price, stock, isActive} was removed in Phase 6, Step 9: every

@@ -7,6 +7,7 @@ import { OrdersModule } from '../orders/orders.module';
 import { ProductSummaryModule } from '../products/product-summary.module';
 import { ReportsModule } from '../reports/reports.module';
 import { OutboxModule } from '../outbox/outbox.module';
+import { UploadsModule } from '../uploads/uploads.module';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { AdminJobsController } from './admin-jobs.controller';
 import { EventsProcessor } from './events.processor';
@@ -26,6 +27,7 @@ import { SchedulesService } from './schedules.service';
     OrdersModule,
     ReportsModule,
     ProductSummaryModule,
+    UploadsModule,
   ],
   controllers: [AdminJobsController],
   providers: [EventsProcessor, MaintenanceProcessor, SchedulesService],

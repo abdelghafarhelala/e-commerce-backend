@@ -197,6 +197,9 @@ OrderSchema.index(
 );
 OrderSchema.index({ user: 1, createdAt: -1 }); // "my orders"
 OrderSchema.index({ status: 1, createdAt: -1 }); // admin lists
+// Phase 7 cleanup: "does any order still show this upload?" Old orders keep
+// showing their picture, even after the product changed or was deleted.
+OrderSchema.index({ 'items.imageId': 1 });
 // The deadline job: unpaid card orders past their deadline.
 OrderSchema.index(
   { paymentDeadline: 1 },

@@ -161,6 +161,12 @@ ProductSchema.index({ status: 1, searchText: 1 });
  * status $in [all three], and MongoDB merges three sorted runs.
  */
 ProductSchema.index({ status: 1, brandKey: 1, createdAt: -1, _id: -1 });
+/**
+ * Phase 7 cleanup: "does any product still show this upload?" A multikey
+ * index (one entry per image id). Used by the nightly job only, but it
+ * must never read 100,000 products to answer.
+ */
+ProductSchema.index({ imageIds: 1 });
 
 /*
  * Removed in Phase 6, Step 9 (unused in the load test, no query needs them;

@@ -36,6 +36,24 @@ for BUCKET in ecommerce ecommerce-test; do
 }
 JSON
   mc anonymous set-json /tmp/public-images.json "local/$BUCKET"
+
+  # Step 7: a lifecycle rule. The storage itself deletes anything under
+  # incoming/ that is more than 1 day old (links the app never used, or
+  # originals a crashed job left behind). "import" REPLACES the bucket's
+  # rules, so running it again doesn't add a second copy.
+  cat > /tmp/lifecycle.json <<JSON
+{
+  "Rules": [
+    {
+      "ID": "expire-incoming",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "incoming/" },
+      "Expiration": { "Days": 1 }
+    }
+  ]
+}
+JSON
+  mc ilm rule import "local/$BUCKET" < /tmp/lifecycle.json
 done
 
 touch /tmp/minio-ready

@@ -15,7 +15,9 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { Role } from '../users/enums/role.enum';
+import { CleanupUploadsDto } from './dto/cleanup-uploads.dto';
 import { CreateUploadDto } from './dto/create-upload.dto';
+import { UploadCleanupService } from './upload-cleanup.service';
 import { UploadsService } from './uploads.service';
 
 type AuthRequest = { user: { userId: string } };
@@ -33,12 +35,25 @@ type AuthRequest = { user: { userId: string } };
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.Admin)
 export class AdminUploadsController {
-  constructor(private readonly uploads: UploadsService) {}
+  constructor(
+    private readonly uploads: UploadsService,
+    private readonly cleanup: UploadCleanupService,
+  ) {}
 
   @Post()
   @ResponseMessage('upload link created')
   create(@Body() dto: CreateUploadDto, @Req() req: AuthRequest) {
     return this.uploads.createUploadLink(dto, req.user.userId);
+  }
+
+  /**
+   * The nightly cleanup, now. A DRY RUN unless `dryRun: false` is sent:
+   * look at what it would delete before trusting it.
+   */
+  @Post('cleanup')
+  @HttpCode(HttpStatus.OK)
+  runCleanup(@Body() dto: CleanupUploadsDto) {
+    return this.cleanup.run({ dryRun: dto.dryRun ?? true });
   }
 
   /** 202 Accepted: "received, still working on it" (the job runs next). */

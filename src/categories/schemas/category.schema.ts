@@ -47,3 +47,5 @@ export class Category {
 }
 
 export const CategorySchema = SchemaFactory.createForClass(Category);
+/** Phase 7 cleanup: "does any category still show this upload?" */
+CategorySchema.index({ imageId: 1 });

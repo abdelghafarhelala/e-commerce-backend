@@ -412,7 +412,7 @@ A migration of the old links (download each one, run it through the job) is poss
 - [x] Background job: real type check with sharp, pixel limit, rotation, EXIF removed, 3 WebP sizes, original deleted, safe to run twice
 - [x] Products, variants and categories take `imageIds`; checked in the same transaction; responses keep `coverImage`/`images` and add `imageSet`
 - [x] Public `images/`, private `incoming/`; long `Cache-Control` on images
-- [ ] Cleanup: lifecycle rule on `incoming/`; nightly mark (checks products, variants, categories **and orders**) and sweep after 7 days; dry run
+- [x] Cleanup: lifecycle rule on `incoming/`; nightly mark (checks products, variants, categories **and orders**) and sweep after 7 days; dry run
 - [ ] Seed uses real uploaded sample images
 - [ ] `docs/12-files.md` written; Flutter flow shared
 - [ ] PR merged into `master`
@@ -634,4 +634,36 @@ The long cache header was already set by the job in Step 4; this step proves it 
 4. **The test bucket grows.** Tests write real images to `ecommerce-test` and nothing deletes them (63 files after a few runs, a few KB each). Harmless, and Step 7's cleanup is the real answer for the dev bucket. If it ever matters: `docker exec ecommerce-minio mc rm --recursive --force local/ecommerce-test/images/`.
 
 **In production (Phase 11):** Amazon S3 takes the same JSON policy (and "Block Public Access" must allow it). Cloudflare R2 has no bucket policies: you connect a custom domain to the bucket (public), so there `images/` and `incoming/` would need two buckets. Our code only needs `STORAGE_PUBLIC_URL` to point at the right place.
+
+### Step 7: cleaning up orphan files
+
+**What we built:**
+- **A lifecycle rule** on both buckets ([`docker/minio/start.sh`](../docker/minio/start.sh)): MinIO itself deletes anything under `incoming/` older than 1 day. `mc ilm rule import` **replaces** the rules, so a restart doesn't add a second copy.
+- [`src/uploads/upload-cleanup.service.ts`](../src/uploads/upload-cleanup.service.ts), run every night at 04:00 shop time (schedule `clean-uploads`). In order:
+  1. **expire:** `pending` for more than 1 day → `expired`;
+  2. **mark:** `ready`, free (`attachedTo: null`), more than 1 day old → check every place → still unused → `orphanedAt: now`;
+  3. **sweep:** marked 7+ days ago → check **again** → delete the **document** first (one atomic "delete if still free"), then its files;
+  4. **forget:** `rejected` / `expired` documents older than 7 days (they have no public files).
+- "Every place" = products (`imageIds`), variants (`imageIds`), categories (`imageId`) and **orders** (`items.imageId`), each asked with an index, 500 uploads at a time.
+- An image only an **old order** still shows is kept forever (`keptByOrder`). An image the catalog shows while its upload says "free" is kept **and logged as a warning** (`keptInUse`): it means some write path forgot to claim it.
+- `POST /admin/uploads/cleanup` (admins): runs it now, as a **dry run** unless `{ "dryRun": false }` is sent. It answers the counts: `expired, marked, unmarked, deleted, keptInUse, keptByOrder, forgotten`.
+- New indexes: `{ imageIds: 1 }` on products and variants (added to the pinned list in `test/query-plans.e2e-spec.ts`), `{ imageId: 1 }` on categories, `{ 'items.imageId': 1 }` on orders; on uploads `{ status, createdAt }`, `{ orphanedAt }` and `{ attachedTo.kind, attachedTo.id }` (every product save frees its old images by owner).
+
+**Why the document is deleted before the files:** once the document is gone, nobody can attach that id any more (`400 IMAGE_NOT_READY`). If the server crashes between the two, 3 small files stay in the bucket with no document: wasted bytes. The other order could, in a rare race, delete the files of an image someone just attached: a broken picture. Wasted bytes are the safe mistake.
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 15 e2e (expire, lifecycle rule, mark, sweep with real MinIO files, re-attached, **order only**, "free but still listed", forget, run twice, dry run, the nightly job, the admin endpoint) |
+| Full suites | 98 unit, 366 e2e, all passing |
+| `{ imageIds: 1 }` on the 100,000-product dev database | built in 0.5 s, **356 KB** (the `slug` index is 6.9 MB) |
+| "Does any product use these images?" | with the index: 0 products read, 0 ms. Without it: 100,000 products read, 59 ms, for **every** batch of 500 uploads |
+| Broken on purpose | the orders check removed: "an image only an ORDER still shows" went red. Put back: green |
+
+**Surprises:**
+
+1. **A bug only the real storage could catch.** The first sweep sent the files' keys from `gone.sizes`. `gone` is a full Mongoose document, so `Object.values(gone.sizes)` gave Mongoose's internal objects, not the 3 key strings. The AWS library refused to build the request. The in-memory fake would have happily "deleted" nothing. Now the keys are always built from the id (`imageKeys(id)`), never read from stored data.
+2. **`createdAt` can't be changed with Mongoose.** To make an upload "2 days old" in a test, `updateOne({ createdAt })` did nothing, silently: with `timestamps: true`, Mongoose protects `createdAt`. The test writes it on the collection directly (`Model.collection.updateOne`).
+3. **An old order is a user too.** Without the orders check, all other tests still pass: the product doesn't show the image any more, so it looks unused. Only the "order only" test proves we don't delete what an old order still shows.
 

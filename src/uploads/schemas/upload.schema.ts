@@ -83,3 +83,8 @@ export class Upload {
 }
 
 export const UploadSchema = SchemaFactory.createForClass(Upload);
+// Cleanup (Step 7): pending/ready uploads by age, then the marked ones.
+UploadSchema.index({ status: 1, createdAt: 1 });
+UploadSchema.index({ orphanedAt: 1 });
+// Every product/variant/category save frees its old images by owner.
+UploadSchema.index({ 'attachedTo.kind': 1, 'attachedTo.id': 1 });

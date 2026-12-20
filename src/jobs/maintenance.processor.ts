@@ -4,6 +4,7 @@ import { PaymentJobsService } from '../orders/payment-jobs.service';
 import { ProductSummaryService } from '../products/product-summary.service';
 import { ReportsService } from '../reports/reports.service';
 import { OutboxRelayService } from '../outbox/outbox-relay.service';
+import { UploadCleanupService } from '../uploads/upload-cleanup.service';
 import { JobProcessor } from './job-processor';
 import { MAINTENANCE_QUEUE } from './queues';
 
@@ -15,7 +16,7 @@ import { MAINTENANCE_QUEUE } from './queues';
 export class MaintenanceProcessor extends JobProcessor {
   private readonly tasks: Record<
     string,
-    (data: { date?: string }) => Promise<unknown>
+    (data: { date?: string; dryRun?: boolean }) => Promise<unknown>
   > = {
     'outbox-relay': () => this.relay.relayPending(),
     'release-expired-payments': () => this.payments.releaseExpired(),
@@ -25,6 +26,8 @@ export class MaintenanceProcessor extends JobProcessor {
       (await this.reports.runNightly(new Date(), date)).date,
     // Recompute every product's variant summary; logs and fixes wrong ones.
     'check-product-summaries': () => this.summaries.checkAll(),
+    // Unused uploads: mark, then delete 7 days later (data.dryRun: count only).
+    'clean-uploads': ({ dryRun }) => this.uploads.run({ dryRun }),
   };
 
   constructor(
@@ -32,11 +35,14 @@ export class MaintenanceProcessor extends JobProcessor {
     private readonly payments: PaymentJobsService,
     private readonly reports: ReportsService,
     private readonly summaries: ProductSummaryService,
+    private readonly uploads: UploadCleanupService,
   ) {
     super();
   }
 
-  async process(job: Job<{ date?: string }>): Promise<unknown> {
+  async process(
+    job: Job<{ date?: string; dryRun?: boolean }>,
+  ): Promise<unknown> {
     const task = this.tasks[job.name];
     if (!task) {
       throw new UnrecoverableError(`no maintenance task "${job.name}"`);
