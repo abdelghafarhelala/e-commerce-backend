@@ -121,7 +121,7 @@ Controller: `@UseGuards(JwtAuthGuard, RolesGuard)`
 |-----------|--------|
 | POST / PATCH / DELETE product & variants | `@Roles(Role.Admin)` |
 | Inventory adjust + list movements | admin |
-| GET list / GET by id | any valid JWT |
+| GET list / GET by id | admin (since Phase 8: it shows drafts; shoppers use `/store/products`) |
 
 ## Routes
 

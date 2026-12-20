@@ -328,6 +328,7 @@ Then: `docs/13-security.md` (the reference), and the module map / env table in `
 4. Taking access back: **A + C**. 15-minute access tokens, plus a per-user "valid after" date in Redis, set on role change, delete, password change and logout-all.
 5. Unknown fields: `whitelist` keeps dropping them silently (no `forbidNonWhitelisted`).
 6. Audit log kept **1 year** (TTL index).
+7. *(Added in Step 6.)* The admin catalog reads (`GET /products`, `/categories`, `/attributes` and their `/:id`, `/tree`) are **admins-only**; shoppers use `/store`.
 
 ---
 
@@ -343,7 +344,7 @@ Then: `docs/13-security.md` (the reference), and the module map / env table in `
 - [x] Demote / delete / logout-all / password change take effect within seconds
 - [x] Injection tests on every input that reaches a query; a second guard on (`RejectOperatorsPipe` instead of `sanitizeFilter`: see Step 5 notes)
 - [x] Mass assignment tests; `PATCH /users/me` with its own small DTO
-- [ ] Route classification test (every route public, logged-in, or admin) and the ownership matrix
+- [x] Route classification test (every route public, logged-in, or admin) and the ownership matrix
 - [ ] Audit log in the same transaction; no secrets in it; `GET /admin/audit`
 - [ ] JWT key rotation with `kid`; algorithm pinned; production refuses default secrets
 - [ ] Git history scanned for secrets
@@ -557,4 +558,36 @@ This section is filled in **while** we build the phase: what we did, the real nu
 1. **Query strings were never the danger.** Express 5 uses the `simple` query parser: `?status[$ne]=x` becomes a key literally named `status[$ne]`, never an object, and the whitelist drops it. Express 4's default (`extended`) did build `{ status: { $ne: 'x' } }`. A test now pins `simple`, so a switch has to be deliberate (and the pipe would still catch it).
 2. **Why not Mongoose's `sanitizeFilter` (the guide's plan)?** It wraps **every** operator in a filter, our own included: `{ expiresAt: { $gt: now } }` would stop working. There are 74 places in our code that use operators on purpose, and each would need `mongoose.trusted(...)`. Refusing `$` keys at the door protects the same queries in one place, and doesn't touch the code that's already right.
 3. **Decision 5 kept:** unknown fields are still dropped silently (no `forbidNonWhitelisted`). The `$` keys are the exception: they're refused, because no honest app ever sends one.
+
+### Step 6: Ownership everywhere
+
+**What we built:**
+- **Every route, classified** ([`route-access.e2e-spec.ts`](../test/route-access.e2e-spec.ts)). The test reads every controller of the running app and its guards, then sorts each route into `public`, `guest-or-user` (the cart), `user` or `admin`. It compares that with a written list of all **74** routes. A new route, a removed one, or one whose access changed fails the test until someone updates the list **on purpose**. Then it **calls** every route:
+  - without a login: every `user` and `admin` route must answer `401`;
+  - as a shopper: every `admin` route must answer `403`;
+  - the `public` routes must not answer `401`/`403`.
+
+  Two more rules: everything under `/admin` must be admin-only, whatever the list says; and `@Roles` without the guards that enforce it counts as broken.
+- **The ownership matrix** ([`ownership-matrix.e2e-spec.ts`](../test/ownership-matrix.e2e-spec.ts)). Shopper B tries 7 actions on shopper A's address and order (change, delete, make default, read, cancel, pay, check out with A's address): all `404`. B's lists (addresses, orders, cart, sessions) never contain A's things. An **admin** using the customer routes is a customer too (`404` on someone else's order). And after all that, A's things are unchanged. Uploads aren't in the matrix: they're admin-only, so they have no per-user owner.
+- **Decision 7 (new, the user's choice): the admin catalog reads are admins-only.** `GET /products`, `/products/:id`, `/categories`, `/categories/tree`, `/categories/:id`, `/attributes` and `/attributes/:id` now answer `403` to shoppers. Shoppers use `/store/...`.
+
+**Numbers:**
+
+| | |
+|---|---|
+| Routes classified | 74: 12 public, 5 guest-or-user, 17 user, 40 admin (after decision 7) |
+| Behaviour checks | about 130 requests per run (every protected route without a login, every admin route as a shopper, every public route) |
+| Gaps found by the list | **1**: any logged-in shopper could read the admin catalog, including **draft and archived products** (`GET /products?status=draft`) with admin-only fields. Phase 2 noted this and built `/store`, but never closed the old routes |
+| Ownership | already right everywhere (Phases 3 and 7): all 4 matrix tests green at once |
+| Full suites | 118 unit, 474 e2e (58 files), all passing |
+
+**Broken on purpose:**
+1. **Owner removed from the order query** (`scope()` in the orders service): 3 of 4 matrix tests red.
+2. **`@Roles(Admin)` removed from the reports controller:** at first, **only** the list test went red. The route was then counted as a `user` route, so the "shopper gets 403" check skipped it. That's why we added the `/admin` rule; with it, 2 tests go red.
+
+**Surprises:**
+1. **Most of this step was already true.** The tests mostly pin today's behaviour, so the next route can't quietly break it. The value is in the **next** change, not this one.
+2. **The draft leak hid in plain sight**: those routes had guards, so they looked protected. They were protected from guests, not from the wrong **role**. That's BFLA (OWASP API5).
+
+**Flutter:** if any shopper screen calls `/products`, `/categories` or `/attributes`, switch it to `/store/products`, `/store/products/:slug` and `/store/categories/tree`. The admin dashboard is unchanged.
 

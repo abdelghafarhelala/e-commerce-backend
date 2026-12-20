@@ -37,11 +37,13 @@ type AuthRequest = {
 @ApiBearerAuth()
 @Controller('products')
 @UseGuards(JwtAuthGuard, RolesGuard)
+// Admins only, reads included (Phase 8, Step 6): shoppers use /store,
+// which hides drafts and admin fields.
+@Roles(Role.Admin)
 export class ProductsController {
   constructor(private readonly productsService: ProductsService) {}
 
   @Post()
-  @Roles(Role.Admin)
   @ResponseMessage('product created successfully')
   create(@Body() dto: CreateProductDto, @Req() req: AuthRequest) {
     return this.productsService.create(dto, req.user.userId);
@@ -54,7 +56,6 @@ export class ProductsController {
   }
 
   @Post('variants/:variantId/inventory/adjust')
-  @Roles(Role.Admin)
   @ResponseMessage('inventory adjusted successfully')
   adjustInventory(
     @Param('variantId') variantId: string,
@@ -69,7 +70,6 @@ export class ProductsController {
   }
 
   @Get('variants/:variantId/inventory/movements')
-  @Roles(Role.Admin)
   @ResponseMessage('inventory movements retrieved successfully')
   listMovements(
     @Param('variantId') variantId: string,
@@ -89,21 +89,18 @@ export class ProductsController {
   }
 
   @Patch(':id')
-  @Roles(Role.Admin)
   @ResponseMessage('product updated successfully')
   update(@Param('id') id: string, @Body() dto: UpdateProductDto) {
     return this.productsService.update(id, dto);
   }
 
   @Delete(':id')
-  @Roles(Role.Admin)
   @ResponseMessage('product removed successfully')
   remove(@Param('id') id: string) {
     return this.productsService.remove(id);
   }
 
   @Post(':id/variants')
-  @Roles(Role.Admin)
   @ResponseMessage('variant created successfully')
   addVariant(
     @Param('id') id: string,
@@ -114,7 +111,6 @@ export class ProductsController {
   }
 
   @Patch(':id/variants/:variantId')
-  @Roles(Role.Admin)
   @ResponseMessage('variant updated successfully')
   updateVariant(
     @Param('id') id: string,
@@ -125,7 +121,6 @@ export class ProductsController {
   }
 
   @Delete(':id/variants/:variantId')
-  @Roles(Role.Admin)
   @ResponseMessage('variant deleted successfully')
   removeVariant(
     @Param('id') id: string,
