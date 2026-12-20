@@ -409,7 +409,7 @@ A migration of the old links (download each one, run it through the job) is poss
 - [x] `uploads` collection and its state machine (`pending → processing → ready | rejected`, `expired`)
 - [x] `POST /admin/uploads`: allowed types, max size, rate limit, our own key; signed `PUT` that MinIO really enforces (tested)
 - [x] `POST /admin/uploads/:id/complete`: checks the file is there, owner only, safe to call twice
-- [ ] Background job: real type check with sharp, pixel limit, rotation, EXIF removed, 3 WebP sizes, original deleted, safe to run twice
+- [x] Background job: real type check with sharp, pixel limit, rotation, EXIF removed, 3 WebP sizes, original deleted, safe to run twice
 - [ ] Products, variants and categories take `imageIds`; checked in the same transaction; responses keep `coverImage`/`images` and add `imageSet`
 - [ ] Public `images/`, private `incoming/`; long `Cache-Control` on images
 - [ ] Cleanup: lifecycle rule on `incoming/`; nightly mark (checks products, variants, categories **and orders**) and sweep after 7 days; dry run
@@ -536,4 +536,41 @@ This section is filled in **while** we build the phase: what we did, the real nu
 
 1. **Checking the status first is not enough.** Without the fixed job id, the code still says "if not pending, stop". Called one after the other, that works. Called 5 times **at the same moment**, all 5 read `pending` before any of them changes it, and all 5 add a job. Same lesson as the stock race in Phase 3: a check and a write must be **one** atomic step (here, BullMQ's job id).
 2. **An old test knew the list of queues.** The queue dashboard test (Phase 5) expected exactly `emails, events, maintenance`. With `images`, it failed once. That's a good failure: the test exists so that a new queue is a conscious change.
+
+### Step 4: the background job
+
+**What we built:**
+- [`src/uploads/image-processing.ts`](../src/uploads/image-processing.ts): `processImage(bytes)`, pure (bytes in, bytes out, no storage, no database), so it has fast unit tests. It:
+  1. reads the file's header with **sharp** (`sharp` 0.35, 19 MB). Can't read it → `not an image`;
+  2. checks the **real** format is `jpeg`, `png` or `webp` → otherwise `image type not allowed: <format>`;
+  3. checks width × height from the header against **40 million pixels** → `too many pixels`, before decoding anything. sharp's own `limitInputPixels` stays as a second guard;
+  4. turns the photo upright (`rotate()` reads the EXIF orientation), then writes three WebP files (quality 80) **without** metadata, so EXIF and GPS are gone. `withoutEnlargement`: never bigger than the original.
+- [`src/uploads/image.processor.ts`](../src/uploads/image.processor.ts): the job on the `images` queue (2 at a time). It reads `incoming/<id>` (at most 10 MB), calls `processImage`, writes `images/<id>/200|600|1200.webp` with `Cache-Control: public, max-age=31536000, immutable`, moves the upload to `ready`, then deletes the original. A rejected file: the original is deleted, nothing public is written, and the reason is saved.
+- Test images in [`test/fixtures/`](../test/fixtures) (about 250 KB), made by `make-fixtures.mjs`: a photo, a small PNG, a WebP, a photo with GPS, a sideways photo, the "bomb", a text file named `.jpg`, an SVG with a `<script>`.
+
+**One change from the plan: the original is deleted LAST.** The plan said "delete the original, then mark ready". We do it the other way: **write the sizes → mark `ready` → delete the original.** Why: if the worker crashes after deleting but before `ready`, the retry finds no original and can't know the width and height any more. In our order, every crash point is safe:
+- crash before `ready` → the retry writes the same 3 files again (same content) and marks `ready`;
+- crash after `ready` → the retry sees `ready` and stops. The forgotten original in `incoming/` is deleted by the lifecycle rule (Step 7).
+
+**Numbers (Apple M1):**
+
+| | |
+|---|---|
+| 1600 × 1200 JPEG → 3 WebP sizes | 45 ms (WebP files: 1, 3 and 6 KB; the JPEG was 20 KB) |
+| 4000 × 3000 phone-size JPEG (6.6 MB) → 3 sizes | 178 ms |
+| The bomb (8,000 × 8,000 PNG, 202 KB file), refused from its header | under 500 ms in the test, nothing decoded |
+| The same bomb decoded **without** a limit | 49 ms and **+192 MB** of memory. A 30,000 × 30,000 one would need about 2.7 GB |
+| New tests | 8 unit (`processImage`), 10 e2e (the whole flow with the real worker and MinIO, and "safe to run twice") |
+| Full suites | 98 unit, 326 e2e, all passing (e2e: 131 s) |
+
+**Broken on purpose, three times (each time exactly one test went red):**
+1. Without `rotate()`: the sideways photo stayed sideways.
+2. Without the format check: **the SVG was accepted and turned into a WebP.** See surprise 1.
+3. Without our pixel check: sharp's own limit still refused the bomb, but with the reason `broken image: Input image exceeds pixel limit`. So the second guard works, and the admin would see a confusing reason.
+
+**Surprises:**
+
+1. **sharp can read much more than JPEG, PNG and WebP.** Its build includes readers for SVG (`rsvg`), HEIC (`heif`), GIF, TIFF and more. "sharp opened it" does **not** mean "it's one of our 3 formats". We check `metadata().format` ourselves. Every extra reader is extra code that could have a security bug, so we don't want untrusted files to reach them.
+2. **A one-color 64-megapixel PNG is only 202 KB.** PNG compression is very good at "the same pixel again". That's exactly why we count pixels, not bytes.
+3. **The `0 KB` small images.** In our first measurement, a 4000 × 3000 image of random noise gave a 200 px WebP of almost 0 KB: shrinking random noise averages it to flat grey. Real photos have real detail. Test images are not real photos: numbers from them are only rough.
 
