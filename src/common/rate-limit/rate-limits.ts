@@ -18,6 +18,8 @@ export const RATE_LIMITS = {
   refresh: { limit: 60, seconds: MINUTE },
   forgotPasswordIp: { limit: 10, seconds: HOUR },
   forgotPasswordEmail: { limit: 3, seconds: HOUR },
+  /** POST /auth/verify-email/resend, per user. */
+  verifyEmailResend: { limit: 3, seconds: HOUR },
 } as const;
 
 /** For @Throttle(): our table in the shape @nestjs/throttler wants (ms). */

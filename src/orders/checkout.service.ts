@@ -24,6 +24,7 @@ import {
   ProductVariantDocument,
 } from '../products/schemas/product-variant.schema';
 import { Product, ProductDocument } from '../products/schemas/product.schema';
+import { User, UserDocument } from '../users/schemas/user.schema';
 import { OutboxService } from '../outbox/outbox.service';
 import { PaymentAttemptsService } from '../payments/payment-attempts.service';
 import { PaymentDocument } from '../payments/schemas/payment.schema';
@@ -59,6 +60,7 @@ export class CheckoutService {
   constructor(
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
+    @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     @InjectModel(ProductVariant.name)
     private readonly variantModel: Model<ProductVariantDocument>,
     @InjectModel(Product.name)
@@ -96,6 +98,22 @@ export class CheckoutService {
         this.replay(previous, requestHash),
         user,
         idempotencyKey,
+      );
+    }
+
+    // ---- 1b. A verified email (decision 2). After the replay on purpose: an
+    // order already placed is returned even if the email changed since.
+    // Read from the database, not the token: verifying takes effect at once.
+    if (
+      !(await this.userModel.exists({
+        _id: userId,
+        emailVerifiedAt: { $ne: null },
+      }))
+    ) {
+      throw new ApiException(
+        HttpStatus.FORBIDDEN,
+        'EMAIL_NOT_VERIFIED',
+        'Please confirm your email address before placing an order',
       );
     }
 

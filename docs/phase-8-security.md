@@ -336,10 +336,10 @@ Then: `docs/13-security.md` (the reference), and the module map / env table in `
 - [x] `helmet` headers; `/docs` still works; `X-Powered-By` gone
 - [x] `TRUST_PROXY` setting; a faked `X-Forwarded-For` is ignored by default
 - [x] Unexpected errors are logged, never shown
-- [x] Rate limits in Redis (shared by every server) on login, register, refresh, and a global default; `429` + `Retry-After` (resend comes with Step 3)
+- [x] Rate limits in Redis (shared by every server) on login, register, refresh, resend, and a global default; `429` + `Retry-After`
 - [x] Login: no timing difference between unknown and known emails
 - [x] Password rules: 8 to 72 bytes, not the email/name, not a common password
-- [ ] Email verification with one-time hashed tokens; checkout needs a verified email (per decision 2); migration marks existing users verified
+- [x] Email verification with one-time hashed tokens; checkout needs a verified email (per decision 2); migration marks existing users verified
 - [ ] Demote / delete / logout-all / password change take effect within seconds
 - [ ] Injection tests on every input that reaches a query; `sanitizeFilter` on
 - [ ] Mass assignment tests; `PATCH /users/me` with its own small DTO
@@ -461,4 +461,38 @@ This section is filled in **while** we build the phase: what we did, the real nu
 3. **The common-password list is short on purpose.** We wrote it by hand (220 entries of 8+ characters, from the top of public leaked-password lists) instead of downloading a big file. That's enough to stop the passwords scripts try first. A 10,000-entry list can replace the text later without changing any code.
 4. **The dummy hash costs nothing at login, and a little at startup:** one bcrypt hash (about 70 ms) when the app starts, done in the background.
 5. **The full e2e suite ran out of memory.** With 2 more test files (52 in all), Node stopped near the end of the run: `JavaScript heap out of memory`, at its default limit of about 2 GB. It came at the very end, so the memory grows slowly over the run. That fits how Jest works with `--experimental-vm-modules`: every test file loads the whole app again, and the memory isn't fully given back. With a 4 GB limit, all 52 files pass. So `npm run test:e2e` now has `--max-old-space-size=4096`. This is the **test runner** only: the real app doesn't load itself 52 times. If the suite keeps growing, the next fix is to run the files in a few separate processes instead of one.
+
+### Step 3: Email verification
+
+**What we built:**
+- **One "one-time token" store for both kinds of email links:** the collection `one_time_tokens` ([schema](../src/auth/schemas/one-time-token.schema.ts), [`OneTimeTokensService`](../src/auth/one-time-tokens.service.ts)) with a `purpose` field: `password_reset` or `email_verification`. `issue()` makes a link (and cancels the older ones of the same purpose), `consume()` uses it in **one** database operation (unused + not expired + right purpose, then marked used). Password reset (Phase 5) moved onto it, so the old `password_resets` collection is no longer used.
+- **`emailVerifiedAt`** on users: `null` until the link is clicked.
+- **Register** creates the user **and** an outbox message `auth.email_verification_requested` in **one transaction** (like orders and payments): never a user without their email, never an email for a user who doesn't exist. The worker makes the link and sends "Confirm your email" itself, so the token never sits in a queue job (same reason as the reset link). The link works for 24 hours.
+- **`POST /auth/verify-email { token }`** (public) sets `emailVerifiedAt`. A used, expired, unknown or wrong-purpose link answers `400 VERIFY_TOKEN_INVALID`.
+- **`POST /auth/verify-email/resend`** (logged in): a new link, the old one stops working. 3 per hour per user (`429` + `Retry-After`). Already verified: `409 EMAIL_ALREADY_VERIFIED`.
+- **An admin changing the email** (`PATCH /users/:id`) clears `emailVerifiedAt`. Changing only the case (`A@x.com` → `a@x.com`) is not a change.
+- **Checkout** answers `403 EMAIL_NOT_VERIFIED` to an unverified user (decision 2). Browsing, the cart and login work. The check reads the database, not the access token, so verifying works **at once**, with the same token, no new login.
+- **Migration** `npm run migrate:mark-users-verified`: users made before this step (they have **no** `emailVerifiedAt` field) are marked verified at their sign-up date. New users have the field (`null`), so they're never touched, and a second run changes nothing. Its logic is a small function ([`mark-existing-users-verified.ts`](../src/users/mark-existing-users-verified.ts)) so a test can run it. The seed's users are created verified.
+- New setting: `EMAIL_VERIFY_URL` (default `http://localhost:3000/verify-email`), the page or app link that receives `?token=...`.
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 15 e2e (register, the link, resend, changing the email, checkout, the migration) |
+| Red first | All 15 failed before the code (the file didn't compile; then, with only the new field and the migration function, every behaviour test failed) |
+| Old tests changed | `password-reset.e2e-spec.ts`: 3 lines, the collection name. `registerShopper()` now gives a **verified** shopper (old checkout tests are about checkout, not about this) |
+| First full run | 13 old tests failed in 5 files (outbox relay, payments): they count outbox rows, and every sign-up now adds one. Fixed in the helper, not in the tests (see surprise 4) |
+| Full suites | 110 unit, 435 e2e (53 files), all passing |
+
+**Broken on purpose, three times:** each break turned exactly **one** test red, the one written for it:
+1. `consume()` without the `purpose` check: "a password-reset token cannot verify an email".
+2. `verify()` without "the email is still the one the link was sent to": "an admin changing it ... the old link stops working".
+3. Checkout without the check: "NOT check out (403 EMAIL_NOT_VERIFIED)".
+
+**Surprises:**
+1. **An old link could have verified a NEW address.** Picture this: Ahmed signs up with `ahmed@gmail.com`, then asks an admin to change it to `ahmed@work.com`, then clicks the old link. If the link only says "verify user 42", the new address is marked verified, but nobody proved they own it. So each verification link remembers the address it was **sent to**, and `verify()` only works while the user still has that address.
+2. **A refused link must not be used up.** If the address changed, `verify()` throws **inside** the transaction, so the "used" mark is rolled back too (same trick as the weak password in Step 2).
+3. **The old `password_resets` collection is simply left alone.** Its reset links lived 30 minutes, and MongoDB deletes expired ones by itself (TTL index). A reset link requested in the minutes before the deploy stops working: the user asks for a new one.
+4. **The new outbox row broke 13 old tests.** They check things like "paying writes ONE outbox row", and the shopper's sign-up had written a second one (`auth.email_verification_requested`). The tests were right, and so was the code. The helper was describing an impossible shopper: verified, but with their "Confirm your email" message still waiting to be sent. Now a verified test shopper has no such row left, like a real one.
 

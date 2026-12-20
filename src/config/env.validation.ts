@@ -158,6 +158,10 @@ export const envValidationSchema = Joi.object({
   PASSWORD_RESET_URL: Joi.string()
     .uri()
     .default('http://localhost:3000/reset-password'),
+  // The page (web or app deep link) that receives ?token=... to verify an email.
+  EMAIL_VERIFY_URL: Joi.string()
+    .uri()
+    .default('http://localhost:3000/verify-email'),
   // "Yesterday" for the daily report is computed in this time zone.
   REPORT_TIMEZONE: Joi.string()
     .custom((tz: string) => {

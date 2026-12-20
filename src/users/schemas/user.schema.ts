@@ -54,6 +54,13 @@ export class User {
 
   @Prop({ required: true, select: false })
   password!: string;
+
+  /**
+   * When the user proved they own `email` (clicked the link). null = not yet.
+   * Cleared when the email changes. Checkout needs it (Phase 8, decision 2).
+   */
+  @Prop({ type: Date, default: null })
+  emailVerifiedAt!: Date | null;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

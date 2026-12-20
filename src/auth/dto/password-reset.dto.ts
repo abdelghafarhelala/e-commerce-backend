@@ -16,3 +16,10 @@ export class ResetPasswordDto {
   @MaxLength(1000)
   newPassword!: string;
 }
+
+export class VerifyEmailDto {
+  @IsString()
+  @MinLength(20)
+  @MaxLength(100)
+  token!: string;
+}

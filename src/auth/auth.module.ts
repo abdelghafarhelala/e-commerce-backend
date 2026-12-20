@@ -11,10 +11,12 @@ import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
 import { PasswordResetService } from './password-reset.service';
+import { EmailVerificationService } from './email-verification.service';
+import { OneTimeTokensService } from './one-time-tokens.service';
 import {
-  PasswordReset,
-  PasswordResetSchema,
-} from './schemas/password-reset.schema';
+  OneTimeToken,
+  OneTimeTokenSchema,
+} from './schemas/one-time-token.schema';
 import { Session, SessionSchema } from './schemas/session.schema';
 import { JwtStrategy } from './strategies/jwt.strategy';
 
@@ -23,7 +25,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     forwardRef(() => UsersModule),
     MongooseModule.forFeature([
       { name: Session.name, schema: SessionSchema },
-      { name: PasswordReset.name, schema: PasswordResetSchema },
+      { name: OneTimeToken.name, schema: OneTimeTokenSchema },
       { name: User.name, schema: UserSchema },
     ]),
     OutboxModule,
@@ -45,10 +47,17 @@ import { JwtStrategy } from './strategies/jwt.strategy';
   providers: [
     AuthService,
     PasswordResetService,
+    OneTimeTokensService,
+    EmailVerificationService,
     JwtStrategy,
     JwtAuthGuard,
     RolesGuard,
   ],
-  exports: [JwtAuthGuard, RolesGuard, PasswordResetService],
+  exports: [
+    JwtAuthGuard,
+    RolesGuard,
+    PasswordResetService,
+    EmailVerificationService,
+  ],
 })
 export class AuthModule {}

@@ -15,7 +15,12 @@ import { ResponseMessage } from '../common/decorators/response-message.decorator
 import { RATE_LIMITS, throttle } from '../common/rate-limit/rate-limits';
 import { AuthService, type ClientInfo } from './auth.service';
 import { LoginDto } from './dto/login.dto';
-import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
+import {
+  ForgotPasswordDto,
+  ResetPasswordDto,
+  VerifyEmailDto,
+} from './dto/password-reset.dto';
+import { EmailVerificationService } from './email-verification.service';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
@@ -34,7 +39,27 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly passwordResets: PasswordResetService,
+    private readonly emailVerification: EmailVerificationService,
   ) {}
+
+  /** The link from the "Confirm your email" email. Public: no login needed. */
+  @Post('verify-email')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Email verified')
+  verifyEmail(@Body() dto: VerifyEmailDto) {
+    return this.emailVerification.verify(dto.token);
+  }
+
+  /** A new link (the old one stops working). 3 per hour. */
+  @Post('verify-email/resend')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ResponseMessage('We sent you a new link')
+  async resendVerification(@Req() req: AuthRequest) {
+    await this.emailVerification.resend(req.user.userId);
+    return null;
+  }
 
   /**
    * Always the same answer, whether the account exists or not: otherwise

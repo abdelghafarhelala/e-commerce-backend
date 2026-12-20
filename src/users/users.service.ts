@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, Types } from 'mongoose';
+import { ClientSession, Model, Types, UpdateQuery } from 'mongoose';
 import { assertStrongPassword } from '../auth/password-policy';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -18,11 +18,14 @@ export class UsersService {
   ) {}
 
   /** Register and admin-made users: the password rules apply to both. */
-  async create(createUserDto: CreateUserDto): Promise<User> {
+  async create(
+    createUserDto: CreateUserDto,
+    session?: ClientSession,
+  ): Promise<UserDocument> {
     assertStrongPassword(createUserDto.password, createUserDto);
     try {
       const user = new this.userModel(createUserDto);
-      return await user.save();
+      return await user.save({ session });
     } catch (error) {
       this.throwIfDuplicateEmail(error);
       throw error;
@@ -54,17 +57,25 @@ export class UsersService {
   }
 
   async update(id: string, updateUserDto: UpdateUserDto): Promise<User> {
-    if (updateUserDto.password !== undefined) {
-      // Compared with the name/email the user WILL have after this change.
+    const changes: UpdateQuery<UserDocument> = { ...updateUserDto };
+    if (updateUserDto.password !== undefined || updateUserDto.email) {
       const current = await this.findOne(id);
-      assertStrongPassword(updateUserDto.password, {
-        email: updateUserDto.email ?? current.email,
-        name: updateUserDto.name ?? current.name,
-      });
+      if (updateUserDto.password !== undefined) {
+        // Compared with the name/email the user WILL have after this change.
+        assertStrongPassword(updateUserDto.password, {
+          email: updateUserDto.email ?? current.email,
+          name: updateUserDto.name ?? current.name,
+        });
+      }
+      const newEmail = updateUserDto.email?.trim().toLowerCase();
+      if (newEmail && newEmail !== current.email) {
+        // A new address hasn't been proven yet (Phase 8, Step 3).
+        changes.emailVerifiedAt = null;
+      }
     }
     try {
       const user = await this.userModel
-        .findByIdAndUpdate(id, updateUserDto, {
+        .findByIdAndUpdate(id, changes, {
           new: true,
           runValidators: true,
         })

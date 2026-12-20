@@ -171,6 +171,7 @@ async function bootstrap() {
     phone: '+201000000000',
     gender: Gender.Male,
     role: Role.Admin,
+    emailVerifiedAt: new Date(),
   });
   for (let i = 0; i < NORMAL_USERS; i++) {
     await userModel.create({
@@ -180,6 +181,7 @@ async function bootstrap() {
       phone: faker.phone.number({ style: 'international' }),
       gender: faker.helpers.enumValue(Gender),
       role: Role.User,
+      emailVerifiedAt: new Date(), // seeded users can check out right away
     });
   }
 

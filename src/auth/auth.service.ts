@@ -8,6 +8,8 @@ import { ClientSession, Connection, Model } from 'mongoose';
 import { TooManyRequestsException } from '../common/errors/too-many-requests.exception';
 import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
 import { RATE_LIMITS } from '../common/rate-limit/rate-limits';
+import { OutboxService } from '../outbox/outbox.service';
+import { EMAIL_VERIFICATION_REQUESTED } from './email-verification.service';
 import { Role } from '../users/enums/role.enum';
 import { SALT_ROUNDS, UserDocument } from '../users/schemas/user.schema';
 import { UsersService } from '../users/users.service';
@@ -48,18 +50,29 @@ export class AuthService {
     @InjectModel(Session.name)
     private readonly sessionModel: Model<SessionDocument>,
     private readonly rateLimiter: RateLimiterService,
+    private readonly outbox: OutboxService,
   ) {
     this.refreshTtlMs =
       Number(configService.getOrThrow('REFRESH_TOKEN_TTL_DAYS')) * DAY_MS;
   }
 
   async register(registerDto: RegisterDto, client: ClientInfo) {
-    // Defense in depth: even if RegisterDto changes one day, public sign-up
-    // can only ever create a normal user.
-    const user = (await this.usersService.create({
-      ...registerDto,
-      role: Role.User,
-    })) as UserDocument;
+    // The user and "send the verification email" in ONE transaction (the
+    // outbox): never a user without its email, never an email without a user.
+    const user = await this.connection.transaction(async (session) => {
+      // Defense in depth: even if RegisterDto changes one day, public sign-up
+      // can only ever create a normal user, never an already-verified one.
+      const created = await this.usersService.create(
+        { ...registerDto, role: Role.User },
+        session,
+      );
+      await this.outbox.add(
+        EMAIL_VERIFICATION_REQUESTED,
+        { userId: created.id },
+        session,
+      );
+      return created;
+    });
     return this.startSession(user, client);
   }
 
