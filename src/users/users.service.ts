@@ -9,6 +9,7 @@ import { AccessRevocationService } from '../auth/access-revocation.service';
 import { assertStrongPassword } from '../auth/password-policy';
 import { Session, SessionDocument } from '../auth/schemas/session.schema';
 import { CreateUserDto } from './dto/create-user.dto';
+import { UpdateMeDto } from './dto/update-me.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { User, UserDocument } from './schemas/user.schema';
 
@@ -119,6 +120,25 @@ export class UsersService {
     if (roleChanged || passwordChanged) {
       await this.revocations.revokeTokensIssuedBefore(id);
     }
+  }
+
+  /**
+   * PATCH /users/me. Takes ONLY the three profile fields, even if a caller
+   * passes a bigger object: a second wall behind the DTO.
+   */
+  async updateProfile(id: string, dto: UpdateMeDto): Promise<User> {
+    const changes = Object.fromEntries(
+      (['name', 'phone', 'gender'] as const)
+        .filter((field) => dto[field] !== undefined)
+        .map((field) => [field, dto[field]]),
+    );
+    const user = await this.userModel
+      .findByIdAndUpdate(id, changes, { new: true, runValidators: true })
+      .exec();
+    if (!user) {
+      throw new NotFoundException(`User ${id} not found`);
+    }
+    return user;
   }
 
   findByEmail(email: string): Promise<UserDocument | null> {

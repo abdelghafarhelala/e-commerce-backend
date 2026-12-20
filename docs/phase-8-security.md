@@ -341,8 +341,8 @@ Then: `docs/13-security.md` (the reference), and the module map / env table in `
 - [x] Password rules: 8 to 72 bytes, not the email/name, not a common password
 - [x] Email verification with one-time hashed tokens; checkout needs a verified email (per decision 2); migration marks existing users verified
 - [x] Demote / delete / logout-all / password change take effect within seconds
-- [ ] Injection tests on every input that reaches a query; `sanitizeFilter` on
-- [ ] Mass assignment tests; `PATCH /users/me` with its own small DTO
+- [x] Injection tests on every input that reaches a query; a second guard on (`RejectOperatorsPipe` instead of `sanitizeFilter`: see Step 5 notes)
+- [x] Mass assignment tests; `PATCH /users/me` with its own small DTO
 - [ ] Route classification test (every route public, logged-in, or admin) and the ownership matrix
 - [ ] Audit log in the same transaction; no secrets in it; `GET /admin/audit`
 - [ ] JWT key rotation with `kid`; algorithm pinned; production refuses default secrets
@@ -528,4 +528,33 @@ This section is filled in **while** we build the phase: what we did, the real nu
 2. **"Valid after" alone wasn't enough for a password change.** The old device's access token dies, but its **refresh** token would just get a new one. So an admin changing a password also ends the sessions (a reset already did). For a role change we keep the sessions on purpose: the user stays logged in, with the new role.
 3. **Redis became a must for every logged-in request.** If Redis is down, the check can't run, and the request fails (`500`) instead of trusting the token. That's the safer choice ("fail closed"), and Step 1's rate limits already made Redis a must for **every** request. Phase 11 (production) should run Redis with a replica.
 4. **Plain logout (one device)** still lets that device's access token live until it expires (at most 15 minutes). Ending one token at once would need a list of ended sessions checked on every request (option B), which we chose not to do.
+
+### Step 5: Injection and mass assignment
+
+**What we built:**
+- **A test that checks every DTO** ([`dto-type-checks.spec.ts`](../src/common/dto-type-checks.spec.ts)). It loads every class in a `dto/` folder and fails if a field has no **type check** (`@IsString`, `@IsMongoId`, `@IsInt`...). A type check is what refuses `{ "$ne": null }`. Because it reads the decorators, it also checks DTOs added **later**.
+- **A second guard at the door** ([`reject-operators.pipe.ts`](../src/common/pipes/reject-operators.pipe.ts)). It refuses any body or query **key** starting with `$`, at any depth, with `400 OPERATOR_NOT_ALLOWED` (`data.path` says where, like `email.$ne`). A `$` inside a **value** (`"my $ecret"`) is fine. Bodies nested deeper than 32 levels get `400 BODY_TOO_DEEP`.
+- **Variant `options` must be text** (`@IsTextMap()`): up to 20 entries, keys without `$` or `.`, values that are short text.
+- **`GET` and `PATCH /users/me`**: a user sees and edits their **own** profile, with its own small DTO (`name`, `phone`, `gender`). The service also copies only those three fields: a second wall.
+
+**Numbers:**
+
+| | |
+|---|---|
+| DTO fields checked by the new unit test | every field of every DTO; it found **14** without a type check. 12 were old image fields (any value is refused with `USE_IMAGE_IDS`, so they're allowed on purpose and listed in the test), 2 were variant `options` (fixed) |
+| Bug found | `PATCH` a variant with `options: { "color": { "$ne": 1 } }` or `{ "color": 5 }` answered **500**: the SKU builder called `.trim()` on a non-text value. Now `400` |
+| Injection attacks sent | 3 operators × every field of login, forgot/reset password, verify email, refresh, cart, checkout, admin user update, variant update |
+| Red first | e2e: 3 of 9 injection tests and 4 of 9 mass-assignment tests (all `/users/me`); unit: the DTO scan and the pipe test |
+| Already safe before this step | register can't set `role`/`emailVerifiedAt`/`_id`; computed product fields (`minPrice`, `inStock`, `hasDiscount`, `searchText`, `brandKey`) are recomputed; `PATCH` variant refuses `stock`; checkout ignores `status`, `total`, `user`, `paymentStatus`, `orderNumber` |
+| Full suites | 118 unit, 463 e2e (56 files), all passing |
+
+**Broken on purpose, three times:**
+1. **Pipe removed:** 1 test red (the `$where` deep inside a body). The DTO checks alone stop every other attack, which is the point: the pipe is the **second** wall.
+2. **`options` back to `@IsObject()`:** the DTO scan and the "options must be text" test went red.
+3. **`MeController` registered after `UsersController`:** all 4 `/users/me` tests red, because `GET /users/me` was read as `GET /users/:id` with id `me` (admins only → 403).
+
+**Surprises:**
+1. **Query strings were never the danger.** Express 5 uses the `simple` query parser: `?status[$ne]=x` becomes a key literally named `status[$ne]`, never an object, and the whitelist drops it. Express 4's default (`extended`) did build `{ status: { $ne: 'x' } }`. A test now pins `simple`, so a switch has to be deliberate (and the pipe would still catch it).
+2. **Why not Mongoose's `sanitizeFilter` (the guide's plan)?** It wraps **every** operator in a filter, our own included: `{ expiresAt: { $gt: now } }` would stop working. There are 74 places in our code that use operators on purpose, and each would need `mongoose.trusted(...)`. Refusing `$` keys at the door protects the same queries in one place, and doesn't touch the code that's already right.
+3. **Decision 5 kept:** unknown fields are still dropped silently (no `forbidNonWhitelisted`). The `$` keys are the exception: they're refused, because no honest app ever sends one.
 

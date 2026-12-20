@@ -1,3 +1,4 @@
+import { IsTextMap } from '../../common/validators/is-text-map';
 import { Type } from 'class-transformer';
 import {
   Allow,
@@ -8,7 +9,6 @@ import {
   IsBoolean,
   IsEnum,
   IsInt,
-  IsObject,
   IsOptional,
   IsString,
   Min,
@@ -28,7 +28,7 @@ export class CreateVariantDto {
   barcode?: string;
 
   @IsOptional()
-  @IsObject()
+  @IsTextMap()
   options?: Record<string, string>;
 
   @Type(() => Number)

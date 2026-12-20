@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AuthModule } from '../auth/auth.module';
 import { Session, SessionSchema } from '../auth/schemas/session.schema';
 import { User, UserSchema } from './schemas/user.schema';
+import { MeController } from './me.controller';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 
@@ -15,7 +16,8 @@ import { UsersService } from './users.service';
     ]),
     forwardRef(() => AuthModule),
   ],
-  controllers: [UsersController],
+  // MeController FIRST: /users/me must not be taken for /users/:id.
+  controllers: [MeController, UsersController],
   providers: [UsersService],
   exports: [UsersService],
 })

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface';
 import type { Express } from 'express';
 import helmet from 'helmet';
+import { RejectOperatorsPipe } from './common/pipes/reject-operators.pipe';
 
 const LOCALHOST = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
@@ -60,6 +61,8 @@ export function configureApp(app: INestApplication): void {
   app.use(securityHeaders());
   app.enableCors(buildCorsOptions(config));
   app.useGlobalPipes(
+    // Runs first: no MongoDB operator keys ("$ne", "$where"...) get in.
+    new RejectOperatorsPipe(),
     new ValidationPipe({
       whitelist: true,
       transform: true,

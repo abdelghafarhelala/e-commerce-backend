@@ -42,7 +42,7 @@ Controller class level:
 @Roles(Role.Admin)
 ```
 
-**All user CRUD requires a valid JWT and `role: admin`.**  
+**All user CRUD requires a valid JWT and `role: admin`.** The one exception is `/users/me` (any logged-in user, its own controller: [`me.controller.ts`](../src/users/me.controller.ts), registered first so `me` isn't read as an `:id`).  
 Public user creation for signup goes through `POST /auth/register`, not `/users`.
 
 ## Routes
@@ -51,10 +51,12 @@ Base path: `/users`
 
 | Method | Path | Auth | Body / query |
 |--------|------|------|----------------|
+| GET | `/users/me` | logged in | — (my own profile) |
+| PATCH | `/users/me` | logged in | UpdateMeDto: `name`, `phone`, `gender` only; anything else is dropped (Phase 8) |
 | POST | `/users` | admin | CreateUserDto |
 | GET | `/users` | admin | `?page=&limit=` (defaults 1, 10) |
 | GET | `/users/:id` | admin | — |
-| PATCH | `/users/:id` | admin | UpdateUserDto (partial) |
+| PATCH | `/users/:id` | admin | UpdateUserDto (partial). A new role or password ends the user's current access tokens (Phase 8, Step 4) |
 | DELETE | `/users/:id` | admin | — |
 
 ### CreateUserDto
