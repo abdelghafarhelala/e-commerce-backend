@@ -406,7 +406,7 @@ A migration of the old links (download each one, run it through the job) is poss
 
 - [x] MinIO in docker-compose (API + console), dev and test buckets created; settings validated with defaults; tests forced to the `-test` bucket
 - [ ] `FileStorage` port with an S3 adapter (works with MinIO, S3, R2) and an in-memory fake
-- [ ] `uploads` collection and its state machine (`pending → processing → ready | rejected`, `expired`)
+- [x] `uploads` collection and its state machine (`pending → processing → ready | rejected`, `expired`)
 - [ ] `POST /admin/uploads`: allowed types, max size, rate limit, our own key; signed `PUT` that MinIO really enforces (tested)
 - [ ] `POST /admin/uploads/:id/complete`: checks the file is there, owner only, safe to call twice
 - [ ] Background job: real type check with sharp, pixel limit, rotation, EXIF removed, 3 WebP sizes, original deleted, safe to run twice
@@ -463,3 +463,25 @@ This section is filled in **while** we build the phase: what we did, the real nu
 1. **MinIO no longer publishes its free Docker images.** `docker pull minio/minio` and `minio/mc` were refused ("access denied"), on Docker Hub and on quay.io. MinIO stopped publishing them in late 2025. We use **`chainguard/minio:latest-dev`**: Chainguard (a company that rebuilds open-source software) builds the same open-source MinIO code. The `-dev` version includes a shell and the `mc` tool, so one image does everything. Our app doesn't care: it only speaks S3.
 2. **A one-time setup container broke `npm run db:up`.** The plan was a second container that creates the buckets and then stops. But `docker compose up --wait` treats a stopped container as a failure (exit code 1), even when it stopped successfully. So the bucket setup moved **into** the MinIO container's start script, and the healthcheck waits for the test bucket.
 3. **Reading an empty file with a "Range" fails.** S3 answers `416 InvalidRange` when you ask for "bytes 0 to N" of a 0-byte file. The adapter turns that into an empty result, and the contract has a test for it.
+
+### Step 1: the `uploads` collection
+
+**What we built:**
+- The schema [`src/uploads/schemas/upload.schema.ts`](../src/uploads/schemas/upload.schema.ts), with the fields from this guide. A new upload starts `pending`, with every "later" field empty (`sizes`, `width`, `height`, `attachedTo`, `rejectedReason`, `orphanedAt` are `null`). An unknown `purpose` or `status` is refused by the database layer.
+- The state machine [`src/uploads/upload-state.ts`](../src/uploads/upload-state.ts), as a table, like payments in Phase 4. `ready`, `rejected` and `expired` are final: nothing moves out of them.
+- [`src/uploads/upload-keys.ts`](../src/uploads/upload-keys.ts): the only place that chooses file names (`incoming/<id>`, `images/<id>/200|600|1200.webp`).
+- `UploadsService.move(id, to, fields)`: **one** database update whose filter holds the allowed "from" statuses. So the database itself refuses a wrong move, and if 5 processes try the same move at the same moment, exactly 1 wins. It returns `null` when the move isn't allowed.
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 11 unit (8 state machine, 3 keys), 7 e2e (the collection on the real MongoDB) |
+| Full suites | 89 unit, 280 e2e, all passing |
+| Broken on purpose | The status filter removed from `move()`: 3 tests went red ("pending → ready is refused", "only one wins", "a final status never moves"). Put back: green |
+
+**Surprises:**
+
+1. **A TypeScript number `enum` has twice as many values as you think.** We first wrote the widths as `enum ImageSize { Small = 200, ... }`. Our test `Object.values(ImageSize)` expected `[200, 600, 1200]`, but got 6 values: `['Small', 'Medium', 'Large', 200, 600, 1200]`. A number enum also stores the way back, from the value to the name. Text enums (like `UploadStatus`) don't do this. We use a plain object (`IMAGE_WIDTHS`) instead.
+2. **The state machine test alone isn't enough.** `canMoveUpload()` says which moves are allowed, but code could still write `status: 'ready'` directly. That's why every move goes through `move()`, and the e2e tests check that the **database** refuses wrong moves, not only the table.
+
