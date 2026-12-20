@@ -1,0 +1,363 @@
+# Phase 8: Security hardening
+
+> Part of the [Backend Learning Roadmap](./ROADMAP.md). Needs [Phase 7](./phase-7-files-images.md) merged.
+
+This guide is written for someone **learning** backend. Every new word is explained the first time it appears, and there is a **word list** right below. If a sentence still doesn't make sense, that's a bug in this guide: ask, and we fix the guide.
+
+---
+
+## Words you will meet (read this first)
+
+| Word | What it means, in plain words |
+|---|---|
+| **Attacker** | Anyone who uses our API in a way we didn't intend: a bored teenager, a script that tries a million passwords, a competitor scraping prices. Most attacks are **automated**, not a genius typing. |
+| **Brute force** | Trying passwords one after another until one works. A script can try thousands per minute. |
+| **Credential stuffing** | Taking email + password pairs leaked from **another** website, and trying them on ours. It works because people reuse passwords. |
+| **Rate limit** | "At most N requests per minute from you." Past that, the answer is `429 Too Many Requests`. We built a small one in Phase 5 (forgot-password); this phase does it everywhere it matters. |
+| **Account enumeration** | Finding out **which emails have an account**, for example because login says "wrong password" for real accounts and "no such user" for the others. That list is the first step of credential stuffing. |
+| **Timing attack** | Learning a secret from **how long** an answer takes. If login answers in 2 ms for unknown emails and 80 ms for real ones (checking a password is slow), the clock reveals which emails exist, even when the message is the same. |
+| **Security headers** | Extra lines in every HTTP answer that tell the **browser** to be careful: "don't show this page inside another site", "never load this over plain http". `helmet` adds a good set in one line. |
+| **IDOR / BOLA** | "Insecure Direct Object Reference" / "Broken Object Level Authorization": user B reads user A's order just by changing the id in the URL. Phase 3 fixed it for orders; this phase checks **every** resource. |
+| **BFLA** | "Broken Function Level Authorization": a shopper calls an **admin** endpoint and it works because someone forgot the guard. |
+| **Mass assignment** | The app copies the request body into the database, and the attacker adds a field we didn't expect, like `"role": "admin"`. |
+| **NoSQL injection** | Sending a MongoDB **operator** instead of a value: `{ "email": { "$ne": null } }` means "any email that isn't null", i.e. *the first user*. |
+| **One-time token** | A long random code sent by email (a "magic link"). It works **once**, expires, and we store only its **hash** (like a password), so a stolen database can't use it. Phase 5 built one for password reset. |
+| **Hash** | A one-way fingerprint of a value. From the hash you can check a value, but not get it back. |
+| **Access token / JWT** | The short-lived "ticket" the app sends with each request (Phase 1). It's **signed**, so we can trust it without asking the database. The catch: we can't easily take it back before it expires. |
+| **Key rotation** | Replacing a secret (like the JWT signing key) with a new one, **without** logging everybody out. |
+| **Audit log** | A diary of important actions: *who* changed *what*, *when*, from *what* to *what*. "Who set this price to 1 EGP?" becomes a database query instead of a mystery. |
+| **OWASP API Security Top 10** | A famous list of the 10 most common API security mistakes, written by security experts. It's the shared vocabulary of every security review. |
+
+---
+
+## Why this phase exists
+
+The API works, it's fast, and it handles money and files. But we mostly tested that it does the right thing for **honest** users. This phase asks: *what does it do for a dishonest one?*
+
+Here is what an attacker can do **today** (checked in the code before writing this guide):
+
+| Problem | What happens today | Where |
+|---|---|---|
+| Unlimited login attempts | A script can try passwords forever on `/auth/login`. Only forgot-password and uploads have a limit | `auth.controller.ts` |
+| Weak passwords accepted | `register` accepts a **4-character** password (`MinLength(4)`). Reset already needs 8 | `create-user.dto.ts` |
+| The clock tells which emails exist | Login skips the slow password check when the email is unknown, so unknown emails answer much faster | `auth.service.ts` `login()` |
+| Registration tells which emails exist | `409` "email already exists" | `users.service.ts` |
+| No email verification | Anyone can register with **someone else's** email | — |
+| No security headers | No `helmet` | `main.ts` |
+| A demoted or deleted admin keeps admin powers | The role is **inside** the access token, which lives 90 minutes and is never checked again | `jwt.strategy.ts` |
+| Unexpected errors are silent | The global error filter turns any crash into `500` but **logs nothing**, so we'd never know | `all-exceptions.filter.ts` |
+| No audit log | "Who changed this price?" has no answer (orders have a status history; nothing else does) | — |
+| One JWT secret, forever | Changing it logs every user out at once, so in practice nobody ever changes it | `env.validation.ts` |
+
+What is **already good** (we keep it, and add tests that prove it):
+- `ValidationPipe` with `whitelist: true`: unknown fields are dropped, so `"role": "admin"` on register never reaches the service (and `register()` forces `role: user` anyway).
+- DTO types: `LoginDto.email` has `@IsEmail()`, so `{ "$ne": null }` is refused with `400`. We'll understand **why** that matters, and look for places without such a check.
+- Orders, addresses and uploads already answer `404` to other users (Phases 3 and 7).
+- Password reset tokens are one-time, hashed, and expire (Phase 5).
+- Refresh tokens are opaque, hashed, rotated, and reuse is detected (Phase 1).
+
+**The goal of this phase:** make the dangerous things **expensive** (rate limits), **invisible** (no enumeration), **impossible** (tests for injection, mass assignment, IDOR, missing guards), and **traceable** (audit log).
+
+Same rule as every phase: **write the test first, watch it fail, then make it pass.** For security, that rule matters even more: a security fix without a test that attacks it is a guess.
+
+---
+
+## The steps
+
+```
+Step 0   Safer defaults: security headers, the real client IP, logging crashes
+Step 1   Rate limiting everywhere it matters (one shared counter in Redis)
+Step 2   Login and passwords: no timing leak, stronger passwords
+Step 3   Email verification (one-time tokens, like password reset)
+Step 4   Taking access back: role changes and deleted users take effect quickly
+Step 5   Injection and mass assignment: attack our own DTOs
+Step 6   Ownership everywhere: an automatic check of every route
+Step 7   The audit log: who changed what, when
+Step 8   Secrets: rotating the JWT key without logging everyone out
+Step 9   The OWASP API Top 10, one by one, against our code
+```
+
+Each step is one commit, with its own tests.
+
+---
+
+## Step 0: Safer defaults
+
+### 0.1 Security headers (`helmet`)
+
+`helmet` is a small middleware that adds about a dozen headers to every answer. For an API used by a mobile app, most of them protect the **browser** pages we do serve: Swagger (`/docs`), the queue dashboard (`/admin/queues`), and the admin web app if it's ever opened from our domain.
+
+| Header | What it tells the browser |
+|---|---|
+| `Strict-Transport-Security` | "Only ever talk to me over https" (matters in production, Phase 11) |
+| `X-Content-Type-Options: nosniff` | "Trust my `Content-Type`, don't guess" |
+| `X-Frame-Options` / `frame-ancestors` | "Don't show me inside another site's page" (stops "clickjacking") |
+| `Content-Security-Policy` | "Only run scripts from these places" |
+| (removes) `X-Powered-By: Express` | Stops telling attackers which framework we use |
+
+**The trap:** Swagger UI and Bull Board run inline scripts. A strict `Content-Security-Policy` breaks them. We'll test that `/docs` still loads, and relax the policy **only for those pages** if needed.
+
+### 0.2 The real client IP (`trust proxy`)
+
+Rate limits count "per IP". In production our app sits behind a load balancer (Phase 11), so every request seems to come from the **load balancer's** IP: one counter for the whole world, and one attacker blocks everyone. The real IP is in the `X-Forwarded-For` header, but that header can be **faked** by anyone when there is no proxy. So: a new setting `TRUST_PROXY` (default: off), and the app trusts the header only when it's set. A test proves a faked header is ignored by default.
+
+### 0.3 Crashes are logged, never shown
+
+Today a crash becomes `500 Internal server error` (good: no stack trace leaks to the attacker) but **nothing is logged** (bad: we'd never know). The filter will log unexpected errors with the method, the path and the stack, and keep answering the same short message.
+
+**Tests:** the headers are present; `X-Powered-By` is gone; `/docs` still works outside production; a faked `X-Forwarded-For` doesn't change `req.ip` by default; a crashing route answers a short `500` and writes one log line.
+
+---
+
+## Step 1: Rate limiting
+
+### 1.1 Which limit, where
+
+A limit must be **per something**. Per IP alone doesn't stop credential stuffing (attackers rent thousands of IPs). Per account alone lets an attacker **lock a real user out** by failing on purpose. So, for login, we use both, and neither locks anyone out for long:
+
+| Endpoint | Limit (proposal) | Counted per |
+|---|---|---|
+| `POST /auth/login` | 5 failures / 15 min | IP + email |
+| `POST /auth/login` | 50 / 15 min | IP |
+| `POST /auth/login` | 20 failures / hour | email (slows down an attack spread over many IPs) |
+| `POST /auth/register` | 10 / hour | IP |
+| `POST /auth/refresh` | 60 / min | IP |
+| `POST /auth/forgot-password` | already: 10 / hour per IP, 3 / hour per email | (Phase 5) |
+| `POST /auth/verify-email/resend` (Step 3) | 3 / hour | user |
+| Everything else | 300 / min | IP (or user when logged in) |
+
+Over the limit: `429 TOO_MANY_REQUESTS` with a **`Retry-After`** header (seconds to wait), so the app can show "try again in 4 minutes".
+
+**Only failures count** for the per-email login limit: a user who logs in correctly 10 times isn't slowed down.
+
+### 1.2 How
+
+The roadmap names `@nestjs/throttler`: NestJS's official rate-limit guard. You put `@Throttle({ ... })` on a route, it counts and answers `429`. By default it counts **in memory**, so 3 API servers would each give the attacker 3× the limit. It lets us plug in a **storage**: we write a small one (about 30 lines) on top of our Redis, so every server shares the same counters. Our Phase 5 `RateLimiterService` becomes the storage's core (or is replaced by it).
+
+The per-email "failures only" counter doesn't fit a decorator (the route doesn't know the email is wrong before running), so `AuthService.login()` counts it itself, like forgot-password does.
+
+**Tests:** the 6th wrong password from the same IP for the same email → `429` with `Retry-After`; the right password still works for **another** email from that IP; two app instances (like the Phase 5 schedules test) share one counter; after the window, it works again (moved clock, not a real 15-minute wait); a correct login doesn't count toward the per-email limit.
+
+---
+
+## Step 2: Login and passwords
+
+### 2.1 No timing leak
+
+Checking a password with bcrypt takes about 50–100 ms **on purpose** (that's what makes stolen hashes slow to crack). Today, an unknown email skips it and answers in a few ms. Fix: when the user doesn't exist, compare against a **dummy hash** anyway, so both cases take the same time.
+
+**Test:** measure 20 logins with an unknown email and 20 with a real email and a wrong password; the averages must be within ~20% (we'll print the real numbers before and after).
+
+### 2.2 Registration doesn't reveal accounts (decision 3)
+
+Today `register` with a used email answers `409`. Options:
+- **Keep the `409`** (simple; most shops do this, and the rate limit makes listing slow).
+- **Always answer the same**, and send the existing user an email: "someone tried to register with your address". This needs email verification (Step 3) to make sense.
+
+### 2.3 Stronger passwords
+
+- Minimum **8** characters (today 4), maximum **72 bytes** (bcrypt silently ignores everything after 72 bytes: a 100-character password and its first 72 characters would be the same password).
+- Refuse a password equal to the email or the name.
+- Refuse the most common passwords (a small list of a few thousand, shipped as a file: `123456789`, `password1`, `qwerty123`...).
+- No "must contain a symbol" rules: they make passwords harder to remember, not harder to guess (this is current NIST advice).
+
+Existing users keep their passwords; the new rules apply on register, reset, and admin-created users.
+
+**Tests:** each rule refused with `400 WEAK_PASSWORD` and a reason; the 72-byte limit counts **bytes**, not characters (Arabic letters are 2 bytes each in UTF-8).
+
+---
+
+## Step 3: Email verification
+
+Without it, anyone can register `ahmed@gmail.com` without owning it: receipts and reset links then go to the real Ahmed, or he can't register himself.
+
+**How**, reusing Phase 5's password-reset pattern:
+1. `register` creates the user with `emailVerifiedAt: null` and sends a link with a one-time token (random, **hashed** in the database, valid 24 hours, one use).
+2. `POST /auth/verify-email { token }` → sets `emailVerifiedAt`. Used, expired or unknown → `400 VERIFY_TOKEN_INVALID`.
+3. `POST /auth/verify-email/resend` (logged in) → a new link; the old one stops working. Rate limited.
+4. Changing the email (admin `PATCH /users/:id`) clears `emailVerifiedAt`.
+
+The password-reset tokens and these tokens are the same idea, so we'll make **one** small "one-time token" helper used by both (with a `purpose` field so a reset token can't verify an email).
+
+**What does an unverified user lose?** That's decision 2. The recommendation: they can browse, use the cart and log in, but **checkout** answers `403 EMAIL_NOT_VERIFIED`.
+
+Existing users (and the seed's users) are marked verified by a migration, so nobody is suddenly blocked.
+
+**Tests:** register → one email in the outbox/queue with a link; the link works once; a second use, an expired link, a reset token used here → `400`; checkout before/after verifying; the token is stored hashed (the database never contains the link's token).
+
+---
+
+## Step 4: Taking access back
+
+The access token says `role: admin` and is valid for **90 minutes**. If we demote that admin, or delete a user, or the user presses "log out of all devices", the token keeps working until it expires. Three ways to fix it:
+
+| Option | How | Cost |
+|---|---|---|
+| A. Shorter tokens | 15 minutes instead of 90; the app refreshes more often (it already knows how) | Up to 15 min of "old" access; more refresh calls |
+| B. Check on every request | The guard checks the session (and the user's current role) in Redis on each request | One Redis read per request (~0.2 ms); the token is no longer "self-contained" |
+| C. A "valid after" date | On demote / delete / logout-all, store "tokens issued before now are invalid" for that user (in Redis), checked by the guard | One Redis read per request, but only a tiny key |
+
+The recommendation (decision 4) is **A + C**: 15-minute tokens, and a per-user "valid after" date set on role change, delete, password change and logout-all. Refresh already reads the database, so a demoted admin's next refresh gets a `user` token.
+
+**Tests:** demote an admin → their **existing** token gets `401` on the next admin request; delete a user → `401`; `logout-all` → the other devices' access tokens get `401` (today they keep working until expiry); a normal token is unaffected.
+
+---
+
+## Step 5: Injection and mass assignment
+
+### 5.1 Why `{ "$ne": null }` doesn't work on us (and where it could)
+
+MongoDB queries are **objects**. If code does `findOne({ email: body.email })` and the body is `{ "email": { "$ne": null } }`, the query becomes "email not null": the first user in the database. In SQL, injection means *building a string*; in MongoDB, it means *passing an object where a value was expected*.
+
+We are protected by **types**: `@IsEmail()`, `@IsMongoId()`, `@IsString()` refuse objects. The danger is any field **without** such a check, or a query built from `req.query` / `req.body` directly. We'll:
+- write a test that sends `{ "$ne": null }`, `{ "$gt": "" }` and `{ "$regex": ".*" }` to every field of login, reset, the storefront filters, the admin order search, and checkout, and expects `400` (never `200` with data);
+- grep for queries built from raw input and fix any we find;
+- turn on Mongoose's `sanitizeFilter` (it wraps operators that come from values) as a **second** guard;
+- decide (decision 5) whether to turn on `forbidNonWhitelisted`: unknown fields answer `400` instead of being silently dropped. Safer and clearer for the app developer, but any old app sending an extra field breaks.
+
+### 5.2 Mass assignment
+
+- `register` can't set `role` (tested again, and `emailVerifiedAt` added to the test).
+- `PATCH /users/:id` (admins only) can set anything in `UpdateUserDto`, including `role` and `password`. That's intended, but every such change goes to the audit log (Step 7) and revokes access (Step 4).
+- A future "edit my profile" endpoint must use its **own** small DTO (name, phone, gender), never `UpdateUserDto`. We'll add `PATCH /users/me` now with that DTO, and a test that `role`, `email`, `password`, `emailVerifiedAt` sent there change nothing.
+- Products, orders: the same test pattern for fields like `minPrice`, `inStock`, `status` of an order, `total`: computed or protected fields must never be writable from the body.
+
+---
+
+## Step 6: Ownership everywhere
+
+Phases 3 and 7 tested IDOR **resource by resource**. The risk is the **next** route someone adds and forgets. So we add two automatic tests:
+
+1. **Every route is listed and classified.** A test walks all the app's routes (Nest can list them) and checks each one is either public (on a short, explicit allow-list), or has the JWT guard; every route under `/admin` or with `@Roles(Admin)` refuses a shopper (`403`). A new route that isn't classified **fails the test**. This catches BFLA.
+2. **The ownership matrix.** For each user-owned thing (order, address, cart, session, upload, payment), user B tries to read, change and delete user A's: all `404`. (`404`, not `403`: "it exists but isn't yours" would itself leak that it exists.)
+
+---
+
+## Step 7: The audit log
+
+A new collection `audit_logs`:
+
+```
+{ at, actor: { userId, role, ip }, action: 'product.update', target: { kind: 'product', id },
+  changes: { price: { from: 19999, to: 100 } }, requestId }
+```
+
+- Written **in the same transaction** as the change it describes (like the outbox): if the change rolls back, so does the log line, and there's never a change without its line.
+- **What** is logged: admin actions on products, variants (price, stock adjustments, discounts), categories, users (role, email, password reset by an admin), orders (status, refunds), uploads cleanup runs. Not shopper actions (that's normal traffic, not "who did this?").
+- **Never** logged: passwords, tokens, card data. A test checks a password change logs `password: changed`, never the value.
+- **Append-only:** no update or delete endpoint; the app's code never updates it. (A database user that can only insert is Phase 11.)
+- Kept for a time limit (decision 6), with a TTL index.
+- `GET /admin/audit?targetKind=product&targetId=...` and `?actor=...`, newest first, cursor paging (Phase 6).
+
+How to write it: explicit calls (`audit.record(...)` in each service method, inside the transaction) versus an interceptor that guesses from the route. Explicit is more code, but it knows the **before** and **after** values, which is the whole point. We'll use explicit calls.
+
+**Tests:** changing a price writes one line with `from`/`to`; a failed change writes nothing; the actor is the admin from the token, never a field in the body; shoppers get `403` on `/admin/audit`.
+
+---
+
+## Step 8: Secrets
+
+### 8.1 Rotating the JWT key
+
+Today: one `JWT_ACCESS_SECRET`. Changing it makes every access token invalid at once (every user gets `401` and must refresh). The usual fix: each token carries a **key id** (`kid`) in its header. We keep **two** secrets:
+
+- `JWT_ACCESS_SECRET` (current: signs new tokens, `kid` = a short fingerprint of it),
+- `JWT_ACCESS_SECRET_PREVIOUS` (optional: still **accepted** for verification).
+
+Rotation = move current to previous, set a new current, wait one token lifetime (15 min), remove previous. Nobody notices. We also pin the algorithm (`HS256`), so a token can never choose its own.
+
+### 8.2 Keeping secrets out of git
+
+- `.env` is already ignored. A test (or a CI step, Phase 10) fails if a file named `.env*` (other than `.env.example`) is tracked.
+- We scan the git history once for anything that looks like a key, with a free tool (`gitleaks`), and write down the result.
+- Production refuses to start with the **example** secrets (for example `minioadmin`, or a JWT secret copied from `.env.example`).
+
+**Tests:** a token signed with the previous secret still works; one signed with an unknown secret → `401`; `alg: none` → `401`; the app refuses to start in production with a default secret.
+
+---
+
+## Step 9: The OWASP API Security Top 10 (2023)
+
+We read the list together and fill this table with **evidence** (a test name or a file), not feelings:
+
+| # | Name, in plain words | Our answer |
+|---|---|---|
+| API1 | **Object level authorization**: can I see someone else's thing? | Step 6 matrix; Phases 3, 7 |
+| API2 | **Authentication**: can I guess or steal my way in? | Steps 1–4, 8; Phase 1 sessions |
+| API3 | **Object property level authorization**: can I read or write a field I shouldn't? (mass assignment, leaking `password`) | Step 5; `select: false` on password |
+| API4 | **Unrestricted resource consumption**: can I make the server work too hard? | Step 1; Phase 6 page limits; Phase 7 upload size and pixel limits |
+| API5 | **Function level authorization**: can a shopper call an admin route? | Step 6 route test |
+| API6 | **Sensitive business flows**: can a bot abuse a normal feature? (buying all the stock, mass sign-ups) | Rate limits, checkout reservation (Phase 4); discuss the rest |
+| API7 | **Server-side request forgery**: can I make the server fetch a URL I choose? | Phase 7: we stopped accepting image URLs; payment webhooks don't fetch |
+| API8 | **Security misconfiguration**: headers, CORS, debug pages | Step 0; Phase 1 CORS; Swagger off in production |
+| API9 | **Improper inventory**: old or forgotten endpoints still running | Step 6 route list |
+| API10 | **Unsafe consumption of APIs**: trusting what a partner API sends | Phase 4 webhook signatures and reconciliation |
+
+Then: `docs/13-security.md` (the reference), and the module map / env table in `00-overview.md`.
+
+---
+
+## When something goes wrong
+
+| What you see | Why it happens | What to do |
+|---|---|---|
+| Everyone gets `429` at once in production | `TRUST_PROXY` is off behind a load balancer: one IP for everybody | Set `TRUST_PROXY` to the number of proxies in front of the app |
+| Rate limits stop working with 2 servers | The counter is in memory, not Redis | Check the Redis storage is registered |
+| Tests fail with `429` | Tests share counters | Tests reset Redis db 15 between files (already done), or use a fresh IP/email per test |
+| `/docs` is a blank page | The Content-Security-Policy blocks Swagger's scripts | Relax CSP for `/docs` only |
+| An admin "still has access" after being demoted | Old token, Step 4 not applied | Check the "valid after" key is written on role change |
+| Users logged out after a deploy | The JWT secret changed without keeping the previous one | Step 8 rotation order |
+| Login slow for everyone | bcrypt cost too high for the server | The dummy-hash compare doubles nothing; check the cost factor (10) |
+
+---
+
+## Decisions for you (before we start)
+
+1. **Login limits:** the numbers in Step 1 (5 failures per IP + email per 15 min, 20 failures per email per hour, 50 per IP per 15 min). Recommended: as written. Stricter numbers annoy real users who forgot their password; looser ones help attackers.
+2. **Unverified email:** what can't an unverified user do? Recommended: **checkout only** is blocked (`403 EMAIL_NOT_VERIFIED`); browsing, cart and login work. Alternatives: block login entirely (stricter, more support requests), or block nothing and only show a banner.
+3. **Registration with a used email:** keep `409` (recommended for now: simple, and rate limited), or always answer "check your email" and notify the owner?
+4. **Taking access back:** recommended **A + C** (15-minute access tokens + a per-user "valid after" date). Alternative: B (check the session on every request).
+5. **Unknown fields:** keep silently dropping them (recommended, like today), or answer `400` (`forbidNonWhitelisted`)?
+6. **Audit log retention:** recommended **1 year** (TTL index). Forever is possible but grows without limit.
+
+---
+
+## Done checklist
+
+- [ ] `helmet` headers; `/docs` still works; `X-Powered-By` gone
+- [ ] `TRUST_PROXY` setting; a faked `X-Forwarded-For` is ignored by default
+- [ ] Unexpected errors are logged, never shown
+- [ ] Rate limits in Redis (shared by every server) on login, register, refresh, resend, and a global default; `429` + `Retry-After`
+- [ ] Login: no timing difference between unknown and known emails
+- [ ] Password rules: 8 to 72 bytes, not the email/name, not a common password
+- [ ] Email verification with one-time hashed tokens; checkout needs a verified email (per decision 2); migration marks existing users verified
+- [ ] Demote / delete / logout-all / password change take effect within seconds
+- [ ] Injection tests on every input that reaches a query; `sanitizeFilter` on
+- [ ] Mass assignment tests; `PATCH /users/me` with its own small DTO
+- [ ] Route classification test (every route public, logged-in, or admin) and the ownership matrix
+- [ ] Audit log in the same transaction; no secrets in it; `GET /admin/audit`
+- [ ] JWT key rotation with `kid`; algorithm pinned; production refuses default secrets
+- [ ] Git history scanned for secrets
+- [ ] OWASP Top 10 table filled with evidence
+- [ ] `docs/13-security.md` written; Flutter changes shared
+- [ ] PR merged into `master`
+
+---
+
+## After this phase, you should be able to explain (in your own words)
+
+- Why a rate limit is counted per IP **and** per account, and why we don't lock accounts.
+- How a clock can leak which emails have an account, and how a dummy hash fixes it.
+- Why a signed token can't be "taken back", and two ways to live with that.
+- What NoSQL injection is, why our DTOs stop it, and where they wouldn't.
+- What mass assignment is, and why each endpoint should have its own DTO.
+- The difference between IDOR/BOLA and BFLA, and how one test can catch the next forgotten guard.
+- Why the audit log is written in the same transaction, and what must never be in it.
+- How to change a signing secret without logging anybody out.
+- At least 5 of the OWASP API Top 10, with an example from our own code.
+
+---
+
+## What actually happened
+
+(Filled in step by step while we build it: the numbers, the surprises, the mistakes.)
