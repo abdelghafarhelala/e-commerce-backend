@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types } from 'mongoose';
+import { assertStrongPassword } from '../auth/password-policy';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { User, UserDocument } from './schemas/user.schema';
@@ -16,7 +17,9 @@ export class UsersService {
     private readonly userModel: Model<UserDocument>,
   ) {}
 
+  /** Register and admin-made users: the password rules apply to both. */
   async create(createUserDto: CreateUserDto): Promise<User> {
+    assertStrongPassword(createUserDto.password, createUserDto);
     try {
       const user = new this.userModel(createUserDto);
       return await user.save();
@@ -51,6 +54,14 @@ export class UsersService {
   }
 
   async update(id: string, updateUserDto: UpdateUserDto): Promise<User> {
+    if (updateUserDto.password !== undefined) {
+      // Compared with the name/email the user WILL have after this change.
+      const current = await this.findOne(id);
+      assertStrongPassword(updateUserDto.password, {
+        email: updateUserDto.email ?? current.email,
+        name: updateUserDto.name ?? current.name,
+      });
+    }
     try {
       const user = await this.userModel
         .findByIdAndUpdate(id, updateUserDto, {

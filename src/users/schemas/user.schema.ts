@@ -6,7 +6,8 @@ import { Role } from '../enums/role.enum';
 
 export type UserDocument = HydratedDocument<User>;
 
-const SALT_ROUNDS = 10;
+/** bcrypt cost: 2^10 rounds, about 70 ms per hash on an M1. */
+export const SALT_ROUNDS = 10;
 
 function hidePassword(
   _doc: unknown,

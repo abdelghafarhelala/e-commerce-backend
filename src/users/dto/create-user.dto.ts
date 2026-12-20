@@ -4,7 +4,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
-  MinLength,
+  MaxLength,
 } from 'class-validator';
 import { Gender } from '../enums/gender.enum';
 import { Role } from '../enums/role.enum';
@@ -28,7 +28,11 @@ export class CreateUserDto {
   @IsEnum(Gender)
   gender!: Gender;
 
+  /**
+   * Length and strength are checked by the password policy (400
+   * WEAK_PASSWORD with a reason). The cap here only refuses absurd bodies.
+   */
   @IsString()
-  @MinLength(4)
+  @MaxLength(1000)
   password!: string;
 }

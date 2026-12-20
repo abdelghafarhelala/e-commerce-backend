@@ -45,7 +45,7 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 
 ## Local infrastructure and tooling
 
-- **Tests:** `npm run test:e2e` runs e2e tests ([`test/`](../test)) against the Docker Mongo, database `ecommerce_test` (set in `test/setup-env.ts`; the helper refuses any db not ending in `_test`), and the Docker MinIO, bucket `ecommerce-test` (same rule: it must end in `-test`). Jest runs with `--experimental-vm-modules` because `@nestjs/*` v12 packages are ESM-only.
+- **Tests:** `npm run test:e2e` runs e2e tests ([`test/`](../test)) against the Docker Mongo, database `ecommerce_test` (set in `test/setup-env.ts`; the helper refuses any db not ending in `_test`), and the Docker MinIO, bucket `ecommerce-test` (same rule: it must end in `-test`). Jest runs with `--experimental-vm-modules` because `@nestjs/*` v12 packages are ESM-only, and with a 4 GB heap (`--max-old-space-size=4096`): each test file loads the app again in one process, and past ~50 files Node's default 2 GB isn't enough.
 - **Schemas:** reference fields must use `MongooseSchema.Types.ObjectId` (`import { Schema as MongooseSchema } from 'mongoose'`). `Types.ObjectId` silently becomes `Mixed` with `@nestjs/mongoose` v12. Money fields use the `integerMinorUnits` validator ([`src/common/validators/money.ts`](../src/common/validators/money.ts)).
 - **Raw body:** the app is created with `{ rawBody: true }` in `main.ts` **and** in `test/utils/test-app.ts` (webhook signatures are checked over the exact bytes).
 - **Migrations:** [`src/database/migrations/`](../src/database/migrations), run via npm scripts (e.g. `npm run migrate:string-refs`).

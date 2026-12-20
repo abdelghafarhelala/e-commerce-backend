@@ -11,9 +11,8 @@ export class ResetPasswordDto {
   @MaxLength(100)
   token!: string;
 
-  /** 72 bytes is bcrypt's limit: anything longer is silently ignored by it. */
+  /** Checked by the password policy (400 WEAK_PASSWORD with a reason). */
   @IsString()
-  @MinLength(8)
-  @MaxLength(72)
+  @MaxLength(1000)
   newPassword!: string;
 }

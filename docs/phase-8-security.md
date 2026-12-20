@@ -337,8 +337,8 @@ Then: `docs/13-security.md` (the reference), and the module map / env table in `
 - [x] `TRUST_PROXY` setting; a faked `X-Forwarded-For` is ignored by default
 - [x] Unexpected errors are logged, never shown
 - [x] Rate limits in Redis (shared by every server) on login, register, refresh, and a global default; `429` + `Retry-After` (resend comes with Step 3)
-- [ ] Login: no timing difference between unknown and known emails
-- [ ] Password rules: 8 to 72 bytes, not the email/name, not a common password
+- [x] Login: no timing difference between unknown and known emails
+- [x] Password rules: 8 to 72 bytes, not the email/name, not a common password
 - [ ] Email verification with one-time hashed tokens; checkout needs a verified email (per decision 2); migration marks existing users verified
 - [ ] Demote / delete / logout-all / password change take effect within seconds
 - [ ] Injection tests on every input that reaches a query; `sanitizeFilter` on
@@ -425,4 +425,40 @@ This section is filled in **while** we build the phase: what we did, the real nu
 3. **The default limit is per IP only, never per user.** The guide said "per user when logged in". But this guard runs **before** the login check (global guards run first), so it doesn't know the user yet. Reading the user id from the token without checking its signature would let an attacker invent a new user id for every request and never be limited. So it stays per IP. 300 per minute is generous enough for an office or a family sharing one IP.
 4. **"Check, then count" lets a burst through.** The wrong-password limit reads the counter before bcrypt and adds to it after. 100 wrong passwords sent at the **same instant** would all pass the check. The per-IP route limit (50 per 15 min, counted at the very start) caps that. A perfect fix needs one atomic Redis script; not worth it here.
 5. **We can't move Redis's clock.** To test "it works again after 15 minutes", the test shortens every counter's life to 1 ms (`PEXPIRE`), waits 20 ms, and tries again.
+
+### Step 2: Login and passwords
+
+**What we built:**
+- **No timing leak:** `AuthService.login()` **always** runs bcrypt. For an unknown email, it compares with a "dummy hash": the hash of a random password nobody knows, made once when the app starts. Same work, same time, same answer.
+- **Password rules** in [`src/auth/password-policy.ts`](../src/auth/password-policy.ts), one small function with no database or framework inside, so it's easy to unit test:
+  - at least **8 characters** (counted as letters: 8 Arabic letters are enough);
+  - at most **72 bytes** (bcrypt's limit; an Arabic letter is 2 bytes, so 36 Arabic letters);
+  - not the **email**, the part of the email before `@`, or the **name** (any upper/lower case or spaces);
+  - not a **common password**: a list of 220 in [`common-passwords.ts`](../src/auth/common-passwords.ts), plus "one key held down" (`aaaaaaaa`) and simple runs (`12345678`, `abcdefgh`, `98765432`).
+- Refused: `400`, `code: WEAK_PASSWORD`, `data: { reason }`, where `reason` is `TOO_SHORT`, `TOO_LONG`, `SAME_AS_PERSONAL_INFO` or `COMMON_PASSWORD`. The app can show its own translated message per reason.
+- The rules apply on **register**, **admin-made users** (`POST /users`), an admin **changing a password** (`PATCH /users/:id`, compared with the name and email the user will have **after** the change), and **reset**. The DTOs no longer check the length themselves (they only refuse absurd bodies over 1,000 characters): otherwise "too short" would come back as a plain validation error without the code.
+- **Old users keep their passwords.** Login doesn't check the rules, so someone with an old 4-character password still logs in (tested). The seed and test helpers write users straight to the database, so they aren't checked either.
+- Registering with a used email still answers `409` (decision 3, tested).
+
+**Numbers:**
+
+| | |
+|---|---|
+| Login, real email + wrong password | **74.1 ms** before, 70–78 ms after |
+| Login, unknown email | **3.3 ms** before (22 times faster: easy to notice from outside), 70–73 ms after |
+| Ratio unknown / real (3 runs) | 0.04 before; **1.00, 0.93, 1.00** after. The test wants 0.8 to 1.25 |
+| New tests | 9 unit (the rules), 12 e2e (11 rules on the routes, 1 timing) |
+| Red first | Before the code: the unit file didn't compile, and 9 of 12 e2e failed. The 3 green ones were already true (a used email gets `409`, an old short password still logs in, `PATCH` without a password works) |
+| Full suites | 110 unit, 420 e2e (52 files), all passing |
+
+**Broken on purpose, twice:**
+1. **Dummy hash removed:** the timing test went red, ratio **0.04** (70.1 ms against 2.8 ms).
+2. **Rules removed from `UsersService.create()`:** 6 tests went red (every register case and `POST /users`). The reset and `PATCH` tests stayed green, as they should: they call the rules from their own place.
+
+**Surprises:**
+1. **A weak password must not use up the reset link.** The rules run **inside** the reset transaction. When they throw, the transaction rolls back, and the "used" mark on the link goes with it. The test proves the user can try again with the same link and a better password.
+2. **A test hit a rule we didn't expect.** "72 bytes is fine" used `'x'.repeat(72)`, which the "one key held down" rule refuses. The rules are checked in order (length first), so the test now uses a varied string. A good reminder that rules interact.
+3. **The common-password list is short on purpose.** We wrote it by hand (220 entries of 8+ characters, from the top of public leaked-password lists) instead of downloading a big file. That's enough to stop the passwords scripts try first. A 10,000-entry list can replace the text later without changing any code.
+4. **The dummy hash costs nothing at login, and a little at startup:** one bcrypt hash (about 70 ms) when the app starts, done in the background.
+5. **The full e2e suite ran out of memory.** With 2 more test files (52 in all), Node stopped near the end of the run: `JavaScript heap out of memory`, at its default limit of about 2 GB. It came at the very end, so the memory grows slowly over the run. That fits how Jest works with `--experimental-vm-modules`: every test file loads the whole app again, and the memory isn't fully given back. With a 4 GB limit, all 52 files pass. So `npm run test:e2e` now has `--max-old-space-size=4096`. This is the **test runner** only: the real app doesn't load itself 52 times. If the suite keeps growing, the next fix is to run the files in a few separate processes instead of one.
 

@@ -63,7 +63,7 @@ Base path: `/users`
 - `phone`, `name` (non-empty strings)
 - `role` optional enum
 - `gender` required enum
-- `password` string, `@MinLength(4)` (or current min in DTO)
+- `password` string. Checked by the password policy (Phase 8, `src/auth/password-policy.ts`): 8 characters to 72 bytes, not the email or name, not a common password; otherwise `400 WEAK_PASSWORD` with `data.reason`
 
 ### List response shape (after interceptor)
 

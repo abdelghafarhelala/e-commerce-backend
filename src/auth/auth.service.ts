@@ -9,7 +9,7 @@ import { TooManyRequestsException } from '../common/errors/too-many-requests.exc
 import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
 import { RATE_LIMITS } from '../common/rate-limit/rate-limits';
 import { Role } from '../users/enums/role.enum';
-import { UserDocument } from '../users/schemas/user.schema';
+import { SALT_ROUNDS, UserDocument } from '../users/schemas/user.schema';
 import { UsersService } from '../users/users.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -31,6 +31,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 @Injectable()
 export class AuthService {
   private readonly refreshTtlMs: number;
+  /**
+   * A hash of a random password nobody knows, made once at startup. Unknown
+   * emails are compared with it, so they take as long as real ones.
+   */
+  private readonly dummyHash = bcrypt.hash(
+    randomBytes(16).toString('hex'),
+    SALT_ROUNDS,
+  );
 
   constructor(
     private readonly usersService: UsersService,
@@ -72,10 +80,14 @@ export class AuthService {
     }
 
     const user = await this.usersService.findByEmail(loginDto.email);
-    const passwordMatches =
-      user?.password != null &&
-      (await bcrypt.compare(loginDto.password, user.password));
-    if (!user || !passwordMatches) {
+    // ALWAYS run bcrypt (about 70 ms), even for an unknown email. Skipping it
+    // made unknown emails answer in 3 ms instead of 74 ms: the clock told
+    // attackers which emails have accounts, even with the same message.
+    const passwordMatches = await bcrypt.compare(
+      loginDto.password,
+      user?.password ?? (await this.dummyHash),
+    );
+    if (!user?.password || !passwordMatches) {
       await Promise.all(
         failures.map((f) =>
           this.rateLimiter.consume(f.name, f.id, f.limit, f.seconds),

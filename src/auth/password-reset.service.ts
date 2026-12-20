@@ -9,6 +9,7 @@ import { ApiException } from '../common/errors/api-exception';
 import { TooManyRequestsException } from '../common/errors/too-many-requests.exception';
 import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
 import { RATE_LIMITS } from '../common/rate-limit/rate-limits';
+import { assertStrongPassword } from './password-policy';
 import { EVENTS_QUEUE } from '../jobs/queues';
 import { OutboxService } from '../outbox/outbox.service';
 import { User, UserDocument } from '../users/schemas/user.schema';
@@ -137,6 +138,9 @@ export class PasswordResetService {
           'This link is invalid or has expired. Request a new one.',
         );
       }
+      // Throwing here rolls the transaction back: the link is NOT used up,
+      // and the user can try again with a better password.
+      assertStrongPassword(newPassword, user);
       user.password = newPassword; // hashed by the pre-save hook
       await user.save({ session });
       // Whoever knew the old password is logged out everywhere.
