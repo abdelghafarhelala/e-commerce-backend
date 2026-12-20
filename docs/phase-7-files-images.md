@@ -413,7 +413,7 @@ A migration of the old links (download each one, run it through the job) is poss
 - [x] Products, variants and categories take `imageIds`; checked in the same transaction; responses keep `coverImage`/`images` and add `imageSet`
 - [x] Public `images/`, private `incoming/`; long `Cache-Control` on images
 - [x] Cleanup: lifecycle rule on `incoming/`; nightly mark (checks products, variants, categories **and orders**) and sweep after 7 days; dry run
-- [ ] Seed uses real uploaded sample images
+- [x] Seed uses real uploaded sample images (drawn locally, through the real upload pipeline)
 - [ ] `docs/12-files.md` written; Flutter flow shared
 - [ ] PR merged into `master`
 
@@ -666,4 +666,31 @@ The long cache header was already set by the job in Step 4; this step proves it 
 1. **A bug only the real storage could catch.** The first sweep sent the files' keys from `gone.sizes`. `gone` is a full Mongoose document, so `Object.values(gone.sizes)` gave Mongoose's internal objects, not the 3 key strings. The AWS library refused to build the request. The in-memory fake would have happily "deleted" nothing. Now the keys are always built from the id (`imageKeys(id)`), never read from stored data.
 2. **`createdAt` can't be changed with Mongoose.** To make an upload "2 days old" in a test, `updateOne({ createdAt })` did nothing, silently: with `timestamps: true`, Mongoose protects `createdAt`. The test writes it on the collection directly (`Model.collection.updateOne`).
 3. **An old order is a user too.** Without the orders check, all other tests still pass: the product doesn't show the image any more, so it looks unused. Only the "order only" test proves we don't delete what an old order still shows.
+
+### Step 8: the old image links
+
+**What we built:**
+- **Writing a link is refused.** `coverImage` / `images` on products, `images` on variants (also inside `POST /products { variants: [...] }`) and `image` on categories now answer `400 USE_IMAGE_IDS`, with the fields that were sent: `{ "fields": ["variants.0.images"] }`. Any value counts, even `[]`: the field itself is the old way. Nothing is saved. ([`src/uploads/image-links.ts`](../src/uploads/image-links.ts))
+- **Reading is unchanged.** Old links already in the database still show (the Step 5 test "an old product with typed URLs still works" keeps passing).
+- **The seed makes its pictures through the upload path.** [`src/database/seed-images.ts`](../src/database/seed-images.ts) draws 12 product pictures and 8 category pictures (a gradient, a circle and a number), then runs them through **the image job's own code** (`processImage`: 3 WebP sizes, EXIF removed) and writes them with the `FileStorage` port. Products get `imageIds`, `imageSet` and `coverImage` exactly as `POST /products` would write them; each parent category gets its own picture.
+
+**Numbers:**
+
+| | |
+|---|---|
+| New tests | 10 e2e for the refusal, 4 e2e for the seed pictures (they download, they differ, same ids on a second run) |
+| Full suites | 98 unit, 380 e2e, all passing |
+| Seed with 300 products (into a scratch database and the test bucket) | 4.7 s in all, 20 pictures, one cover = **2.5 KB** WebP |
+| Same data as before? | all 633 variants equal to the dev database seeded before this step; products equal too (except `brand`, see below) |
+| Broken on purpose | `@Allow()` removed from `coverImage`: the 2 `coverImage` tests went red (`201`, not `400`). Put back: green |
+
+**Surprises:**
+
+1. **A field you delete is silently ignored.** Our `ValidationPipe` uses `whitelist`: fields that aren't in the DTO are removed **without an error**. If we had just deleted `coverImage` from the DTO, an old app would send a link, get `201`, and think its picture was saved. So the fields stay in the DTOs with `@Allow()` (keep, don't check), and the services refuse them. The on-purpose break proves this.
+2. **The order of random calls is part of the data.** The seed used `faker.image.urlPicsumPhotos()` for each cover. Removing that call shifts every random value after it, so every product would change (and Phase 6 measured this exact data). The call stays, its result unused, at the same place.
+3. **Brand names are NOT the same on two runs** (older issue, not from this step). The brand list is made when the file loads, before `faker.seed(42)`. Prices, names, stock and statuses are identical; only the brand names change.
+4. **Drawn, not photographed.** The sample pictures are drawn locally instead of downloaded: the seed works offline, everyone gets the same files, and nothing from the internet goes through sharp. They are real JPEG files going through the real pipeline, just not photos.
+5. **One image, one owner, but 1,000 products share 12 pictures.** Each picture's `attachedTo` is the **first** product that uses it. The others list it in `imageIds`, so the cleanup (Step 7) never deletes it. On dev data, an admin who re-uses a seed picture on another product gets `409 IMAGE_IN_USE`: upload a new one instead.
+
+**To try it:** `npm run seed` (it wipes and refills the dev database, as before; the pictures go to the `ecommerce` bucket).
 

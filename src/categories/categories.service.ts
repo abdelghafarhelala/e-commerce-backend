@@ -4,6 +4,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import {
+  CATEGORY_LINK_FIELDS,
+  refuseImageLinks,
+  throwIfImageLinks,
+} from '../uploads/image-links';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import {
   ClientSession,
@@ -65,6 +70,9 @@ export class CategoriesService {
   }
 
   async create(createCategoryDto: CreateCategoryDto): Promise<Category> {
+    throwIfImageLinks(
+      refuseImageLinks(createCategoryDto, CATEGORY_LINK_FIELDS),
+    );
     const parent = createCategoryDto.parent ?? null;
     if (parent) {
       await this.ensureParentExists(parent);
@@ -176,6 +184,9 @@ export class CategoriesService {
     id: string,
     updateCategoryDto: UpdateCategoryDto,
   ): Promise<Category> {
+    throwIfImageLinks(
+      refuseImageLinks(updateCategoryDto, CATEGORY_LINK_FIELDS),
+    );
     if (!isValidObjectId(id)) {
       throw new NotFoundException(`Category ${id} not found`);
     }

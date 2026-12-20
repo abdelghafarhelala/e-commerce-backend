@@ -1,8 +1,8 @@
 import {
+  Allow,
   IsMongoId,
   IsOptional,
   IsString,
-  IsUrl,
   MinLength,
   ValidateIf,
 } from 'class-validator';
@@ -16,8 +16,8 @@ export class CreateCategoryDto {
   @IsString()
   description?: string;
 
-  @IsOptional()
-  @IsUrl({ require_tld: false })
+  /** Old way (before Phase 7, Step 8): refused with 400 USE_IMAGE_IDS. */
+  @Allow()
   image?: string;
 
   /** A "ready" category-image upload. null removes the image. */

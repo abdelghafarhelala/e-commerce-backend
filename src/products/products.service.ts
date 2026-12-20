@@ -5,6 +5,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import {
+  PRODUCT_LINK_FIELDS,
+  refuseImageLinks,
+  throwIfImageLinks,
+  VARIANT_LINK_FIELDS,
+} from '../uploads/image-links';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import {
   ClientSession,
@@ -129,10 +135,23 @@ export class ProductsService {
     };
   }
 
+  /** Step 8: links in the product or any of its variants → 400 USE_IMAGE_IDS. */
+  private refuseProductLinks(dto: CreateProductDto | UpdateProductDto) {
+    const variants: object[] =
+      'variants' in dto && Array.isArray(dto.variants) ? dto.variants : [];
+    throwIfImageLinks([
+      ...refuseImageLinks(dto, PRODUCT_LINK_FIELDS),
+      ...variants.flatMap((v, i) =>
+        refuseImageLinks(v, VARIANT_LINK_FIELDS, `variants.${i}.`),
+      ),
+    ]);
+  }
+
   async create(
     dto: CreateProductDto,
     createdBy?: string,
   ): Promise<Record<string, unknown>> {
+    this.refuseProductLinks(dto);
     await this.ensureCategoryExists(dto.category);
     this.assertDiscountPair(dto.discountType, dto.discountValue, 'product');
 
@@ -456,6 +475,7 @@ export class ProductsService {
     id: string,
     dto: UpdateProductDto,
   ): Promise<Record<string, unknown>> {
+    this.refuseProductLinks(dto);
     if (dto.category) {
       await this.ensureCategoryExists(dto.category);
     }
@@ -583,6 +603,7 @@ export class ProductsService {
     dto: CreateVariantDto,
     createdBy?: string,
   ): Promise<Record<string, unknown>> {
+    throwIfImageLinks(refuseImageLinks(dto, VARIANT_LINK_FIELDS));
     const product = await this.findProductOrThrow(productId);
     this.assertDiscountPair(dto.discountType, dto.discountValue, 'variant');
     this.assertVariantDiscountVsPrice(dto);
@@ -613,6 +634,7 @@ export class ProductsService {
     variantId: string,
     dto: UpdateVariantDto,
   ): Promise<Record<string, unknown>> {
+    throwIfImageLinks(refuseImageLinks(dto, VARIANT_LINK_FIELDS));
     const product = await this.findProductOrThrow(productId);
     const variant = await this.findVariantForProduct(productId, variantId);
 

@@ -1,4 +1,5 @@
 import {
+  Allow,
   ArrayMaxSize,
   ArrayMinSize,
   ArrayUnique,
@@ -8,7 +9,6 @@ import {
   IsMongoId,
   IsOptional,
   IsString,
-  IsUrl,
   Min,
   MinLength,
   ValidateIf,
@@ -32,13 +32,12 @@ export class CreateProductDto {
   @IsString()
   description?: string;
 
-  @IsOptional()
-  @IsUrl({ require_tld: false })
+  /** Old way (before Phase 7, Step 8): refused with 400 USE_IMAGE_IDS. */
+  @Allow()
   coverImage?: string;
 
-  @IsOptional()
-  @IsArray()
-  @IsUrl({ require_tld: false }, { each: true })
+  /** Old way (before Phase 7, Step 8): refused with 400 USE_IMAGE_IDS. */
+  @Allow()
   images?: string[];
 
   /**

@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  Allow,
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
@@ -10,7 +11,6 @@ import {
   IsObject,
   IsOptional,
   IsString,
-  IsUrl,
   Min,
   MinLength,
   ValidateIf,
@@ -58,9 +58,8 @@ export class CreateVariantDto {
   @IsBoolean()
   isActive?: boolean;
 
-  @IsOptional()
-  @IsArray()
-  @IsUrl({ require_tld: false }, { each: true })
+  /** Old way (before Phase 7, Step 8): refused with 400 USE_IMAGE_IDS. */
+  @Allow()
   images?: string[];
 
   /**
