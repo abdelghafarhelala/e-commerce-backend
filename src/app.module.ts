@@ -10,6 +10,7 @@ import { AuthModule } from './auth/auth.module';
 import { CartModule } from './cart/cart.module';
 import { CouponsModule } from './coupons/coupons.module';
 import { ReviewsModule } from './reviews/reviews.module';
+import { WishlistModule } from './wishlist/wishlist.module';
 import { CategoriesModule } from './categories/categories.module';
 import { EmailsModule } from './emails/emails.module';
 import { FilesModule } from './files/files.module';
@@ -70,6 +71,7 @@ import { UsersModule } from './users/users.module';
     CartModule,
     CouponsModule,
     ReviewsModule,
+    WishlistModule,
     AddressesModule,
     OrdersModule,
     PaymentsModule,

@@ -69,6 +69,9 @@ const EXPECTED: Record<string, Access> = {
   'PATCH /reviews/:id': 'user', // the author only
   'DELETE /reviews/:id': 'user',
   'GET /users/me/reviews': 'user',
+  'GET /users/me/wishlist': 'user',
+  'PUT /users/me/wishlist/:productId': 'user',
+  'DELETE /users/me/wishlist/:productId': 'user',
   // The admin catalog API. Before Phase 8 any logged-in user could read it,
   // drafts included (GET /products?status=draft). Shoppers use /store.
   'GET /attributes': 'admin',
