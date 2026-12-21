@@ -1,9 +1,13 @@
 // Runs before every e2e test file (jest "setupFiles").
 // Real environment variables win over .env (dotenv never overrides them),
-// so tests always use the separate `ecommerce_test` database.
+// so tests always use their own `_test` databases.
+import { testWorld } from './utils/test-world';
+
+// Phase 10, Step 4: one database and Redis prefix per Jest worker, so test
+// files can run in parallel.
+const world = testWorld(process.env.JEST_WORKER_ID);
 process.env.NODE_ENV = 'test';
-process.env.MONGO_URI =
-  'mongodb://localhost:27018/ecommerce_test?replicaSet=rs0';
+process.env.MONGO_URI = `mongodb://localhost:27018/${world.database}?replicaSet=rs0`;
 // Cron jobs off: tests call the jobs directly, with a moved clock.
 process.env.JOBS_ENABLED = 'false';
 // Tests never call a real payment provider, whatever the developer's .env says.
@@ -11,7 +15,7 @@ process.env.PAYMENT_PROVIDER = 'fake';
 // Queues: Redis database 15 with its own prefix (dev data is never touched),
 // emails kept in memory, API + worker in the test process, fast retries.
 process.env.REDIS_URL = 'redis://localhost:6379/15';
-process.env.QUEUE_PREFIX = 'test';
+process.env.QUEUE_PREFIX = world.redisPrefix;
 process.env.EMAIL_TRANSPORT = 'fake';
 process.env.APP_ROLE = 'all';
 // Access tokens as in production (Phase 8, decision 4), whatever .env says.

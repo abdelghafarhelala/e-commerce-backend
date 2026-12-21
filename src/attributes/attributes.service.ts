@@ -1,8 +1,10 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { slugify } from '../common/text/slug';
 import { InjectModel } from '@nestjs/mongoose';
 import { isValidObjectId, Model } from 'mongoose';
 import { CreateAttributeDto } from './dto/create-attribute.dto';
@@ -17,13 +19,9 @@ export class AttributesService {
   ) {}
 
   async create(dto: CreateAttributeDto): Promise<Attribute> {
-    const slug =
-      dto.slug?.trim().toLowerCase() || this.slugify(dto.name);
+    const slug = this.slugFrom(dto.slug ?? dto.name);
     try {
-      return await this.attributeModel.create({
-        name: dto.name.trim(),
-        slug,
-      });
+      return await this.attributeModel.create({ name: dto.name, slug });
     } catch (error) {
       this.throwIfDuplicate(error);
       throw error;
@@ -37,9 +35,7 @@ export class AttributesService {
   ): Promise<{ data: Attribute[]; page: number; totalPages: number }> {
     const filter: Record<string, unknown> = {};
     if (search?.trim()) {
-      const escaped = search
-        .trim()
-        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.$or = [
         { name: { $regex: escaped, $options: 'i' } },
         { slug: { $regex: escaped, $options: 'i' } },
@@ -75,23 +71,16 @@ export class AttributesService {
     return attribute;
   }
 
-  async update(
-    id: string,
-    dto: UpdateAttributeDto,
-  ): Promise<Attribute> {
+  async update(id: string, dto: UpdateAttributeDto): Promise<Attribute> {
     if (!isValidObjectId(id)) {
       throw new NotFoundException(`Attribute ${id} not found`);
     }
 
-    const payload: UpdateAttributeDto & { slug?: string; name?: string } =
-      { ...dto };
-    if (dto.name) {
-      payload.name = dto.name.trim();
-    }
-    if (dto.slug) {
-      payload.slug = dto.slug.trim().toLowerCase();
-    } else if (dto.name && dto.slug === undefined) {
-      // keep existing slug unless explicitly sent
+    // A new name keeps the old slug (links to it stay valid); a new slug
+    // is cleaned like on create.
+    const payload: UpdateAttributeDto = { ...dto };
+    if (dto.slug !== undefined) {
+      payload.slug = this.slugFrom(dto.slug);
     }
 
     try {
@@ -118,21 +107,22 @@ export class AttributesService {
     if (!isValidObjectId(id)) {
       throw new NotFoundException(`Attribute ${id} not found`);
     }
-    const attribute = await this.attributeModel
-      .findByIdAndDelete(id)
-      .exec();
+    const attribute = await this.attributeModel.findByIdAndDelete(id).exec();
     if (!attribute) {
       throw new NotFoundException(`Attribute ${id} not found`);
     }
     return attribute;
   }
 
-  private slugify(value: string): string {
-    return value
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '');
+  /** "Big Size!" -> "big-size"; nothing usable left ("!!!") is a 400. */
+  private slugFrom(value: string): string {
+    const slug = slugify(value);
+    if (!slug) {
+      throw new BadRequestException(
+        'The name or slug needs at least one letter or digit',
+      );
+    }
+    return slug;
   }
 
   private throwIfDuplicate(error: unknown): void {

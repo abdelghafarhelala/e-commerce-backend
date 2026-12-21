@@ -3,13 +3,17 @@ import {
   IsMongoId,
   IsOptional,
   IsString,
+  MaxLength,
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import { Trim } from '../../common/validators/trim';
 
 export class CreateCategoryDto {
+  @Trim()
   @IsString()
   @MinLength(1)
+  @MaxLength(80)
   name!: string;
 
   @IsOptional()
@@ -26,8 +30,12 @@ export class CreateCategoryDto {
   @IsMongoId()
   imageId?: string | null;
 
+  /** Cleaned like a name (slugify): "Running Shoes!" -> "running-shoes". */
   @IsOptional()
+  @Trim()
   @IsString()
+  @MinLength(1)
+  @MaxLength(80)
   slug?: string;
 
   @IsOptional()

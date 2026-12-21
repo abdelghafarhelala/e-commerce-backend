@@ -33,6 +33,7 @@ npm run start:dev
 | `npm run start:dev` | Run the API with hot reload |
 | `npm run build` | Compile to `dist/` |
 | `npm test` / `npm run test:e2e` | Unit / end-to-end tests |
+| `npm run test:cov:all` | Unit + e2e with one coverage report (fails under the floor); more in [docs/15-testing.md](docs/15-testing.md) |
 | `npm run lint` | ESLint (with auto-fix) |
 
 ## Configuration

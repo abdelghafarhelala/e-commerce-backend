@@ -37,8 +37,9 @@ interface ProfileEntry {
 
 /**
  * Runs `fn` with MongoDB's profiler on, and returns every database question
- * it caused, in order. Works because e2e tests run one at a time
- * (--runInBand): nothing else talks to the test database meanwhile.
+ * it caused, in order. Works because each Jest worker has its OWN test
+ * database (Phase 10, Step 4) and runs one file at a time: nothing else
+ * talks to this database meanwhile.
  *
  * Why the profiler and not explain()? explain() needs a COPY of the query,
  * and a copy can drift from what the code really sends. The profiler records
@@ -65,6 +66,7 @@ export async function captureQueries(
   } finally {
     await db.command({ profile: 0 });
   }
+  await profileSettled(db);
 
   const entries = await db
     .collection<ProfileEntry>('system.profile')
@@ -102,6 +104,27 @@ export async function captureQueries(
         q.collection !== '$cmd' &&
         [...READS, ...WRITES].includes(q.kind),
     );
+}
+
+/**
+ * Phase 10, Step 3: the flaky-test hunt (5 full parallel runs) found these
+ * captures missing ONE entry, once in 5 runs: never an extra one, and not
+ * always the same query. The likely reason: MongoDB can write a profile
+ * entry a moment AFTER the answer reached us, and on a busy computer (4 test
+ * workers) we read the log too early. So wait until the log stops growing:
+ * a wait for a condition, not a fixed sleep (at most 2 seconds).
+ */
+async function profileSettled(db: NonNullable<Connection['db']>) {
+  const profile = db.collection('system.profile');
+  const deadline = Date.now() + 2000;
+  let last = -1;
+  let stableReads = 0;
+  while (stableReads < 3 && Date.now() < deadline) {
+    const now = await profile.estimatedDocumentCount();
+    stableReads = now === last ? stableReads + 1 : 0;
+    last = now;
+    await new Promise((r) => setTimeout(r, 15));
+  }
 }
 
 const READS = ['find', 'aggregate', 'count', 'distinct'];

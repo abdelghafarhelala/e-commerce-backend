@@ -40,6 +40,9 @@ export function computeEffectivePrice(
   price: number,
   discount: ResolvedDiscount,
 ): number {
+  // Stryker disable next-line ConditionalExpression: an "equivalent mutant".
+  // Dropping only the `discountValue == null` half changes nothing: with no
+  // value, both formulas below treat null as 0 and return the full price.
   if (discount.discountType == null || discount.discountValue == null) {
     return price;
   }
