@@ -121,6 +121,19 @@ export const envValidationSchema = Joi.object({
   LOG_LEVEL: Joi.string()
     .valid('fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent')
     .default('info'),
+  // Phase 11, Step 4: on SIGTERM, say "not ready" and keep answering this
+  // long (requests already on their way still arrive), then close...
+  SHUTDOWN_DRAIN_MS: Joi.number()
+    .integer()
+    .min(0)
+    .when('NODE_ENV', {
+      is: 'production',
+      then: Joi.number().default(5000),
+      otherwise: Joi.number().default(0),
+    }),
+  // ...and give up after this long (the platform kills us soon after:
+  // Docker after 10 s by default, so its stop timeout must be raised).
+  SHUTDOWN_TIMEOUT_MS: Joi.number().integer().min(1000).default(25_000),
   // Phase 11, Step 2: crash reports. Empty: Sentry is off.
   SENTRY_DSN: Joi.string().uri().allow('').optional(),
   // "staging" or "production": which copy a crash came from.

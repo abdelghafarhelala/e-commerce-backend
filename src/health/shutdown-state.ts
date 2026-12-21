@@ -1,9 +1,9 @@
 import { BeforeApplicationShutdown, Injectable } from '@nestjs/common';
 
 /**
- * "Are we closing?" Set as soon as shutdown starts (SIGTERM), before the
- * connections close, so /health/ready says 503 at once and the load
- * balancer stops sending new shoppers (Phase 11, Steps 1 and 4).
+ * "Are we closing?" /health/ready answers 503 as soon as this is true, so
+ * the load balancer stops sending new shoppers (Phase 11, Steps 1 and 4).
+ * gracefulShutdown() sets it FIRST, before anything starts closing.
  */
 @Injectable()
 export class ShutdownState implements BeforeApplicationShutdown {
@@ -13,7 +13,12 @@ export class ShutdownState implements BeforeApplicationShutdown {
     return this.closing;
   }
 
-  beforeApplicationShutdown(): void {
+  begin(): void {
     this.closing = true;
+  }
+
+  /** In case the app is closed another way (a test, a script). */
+  beforeApplicationShutdown(): void {
+    this.begin();
   }
 }
