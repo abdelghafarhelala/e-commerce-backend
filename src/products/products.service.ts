@@ -1039,7 +1039,19 @@ export class ProductsService {
         delete visible.isActive;
         return visible;
       });
-    return { ...product, variants };
+    // Ratings (Phase 9): the average from the copied sum and count, 1 decimal.
+    const ratingCount = Number(product.ratingCount ?? 0);
+    const ratingSum = Number(product.ratingSum ?? 0);
+    const shown: Record<string, unknown> = {
+      ...product,
+      variants,
+      ratingCount,
+      ratingAverage: ratingCount
+        ? Math.round((ratingSum / ratingCount) * 10) / 10
+        : null,
+    };
+    delete shown.ratingSum;
+    return shown;
   }
 
   private toProductResponse(

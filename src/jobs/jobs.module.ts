@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ReviewsModule } from '../reviews/reviews.module';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AuthModule } from '../auth/auth.module';
 import { EmailsModule } from '../emails/emails.module';
@@ -28,6 +29,7 @@ import { SchedulesService } from './schedules.service';
     ReportsModule,
     ProductSummaryModule,
     UploadsModule,
+    ReviewsModule,
   ],
   controllers: [AdminJobsController],
   providers: [EventsProcessor, MaintenanceProcessor, SchedulesService],

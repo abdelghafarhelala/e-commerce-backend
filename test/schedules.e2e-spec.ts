@@ -49,6 +49,7 @@ describe('Scheduled jobs on many servers (e2e)', () => {
       'outbox-relay',
       'reconcile-payments',
       'release-expired-payments',
+      'repair-ratings',
     ]);
     // 02:00 Cairo time, whatever time zone the server runs in.
     const report = schedulers.find((s) => s.key === 'daily-sales-report');

@@ -114,6 +114,17 @@ export class Product {
    */
   @Prop({ type: String, default: null })
   brandKey!: string | null;
+
+  // ---- Ratings (Phase 9, Step 2). A COPY of the visible reviews, changed
+  // only by ReviewsService with $inc, in the same transaction as the review.
+  // A sum and a count (not an average): $inc never rounds, works in any
+  // order, and the average is ratingSum / ratingCount when shown.
+
+  @Prop({ type: Number, default: 0, min: 0 })
+  ratingSum!: number;
+
+  @Prop({ type: Number, default: 0, min: 0 })
+  ratingCount!: number;
 }
 
 export const ProductSchema = SchemaFactory.createForClass(Product);
