@@ -293,7 +293,13 @@ Run it, write down the score, then add checks until every surviving mutant is ki
 4. **Mutation testing** with Stryker on the money code: yes, run by hand (recommended: `npm run test:mutation`, a few minutes, not in every run) or skip it?
 5. **Parallel e2e:** how many workers? Recommended: Jest's default (CPU cores − 1), capped at 4, so the Docker services aren't overloaded.
 
-**Your answers:** *(fill in before we start)*
+**Your answers:** you chose every recommended answer:
+
+1. A coverage floor, set just under what we measure after Step 1.
+2. Keep the real MongoDB in Docker.
+3. Property-based tests with `fast-check` for the money rules.
+4. Mutation testing with Stryker on the money code, run by hand (`npm run test:mutation`).
+5. Parallel e2e: Jest's default number of workers, capped at 4.
 
 ---
 
