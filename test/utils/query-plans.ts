@@ -1,3 +1,4 @@
+import type { CommandStartedEvent } from 'mongodb';
 import { Connection } from 'mongoose';
 
 /**
@@ -133,6 +134,22 @@ const WRITES = ['insert', 'update', 'remove', 'findAndModify'];
 /**
  * How many database questions `fn` asked, split into reads and writes, and
  * per collection (Phase 6, Step 7: proving there is no N+1).
+ *
+ * Counted on OUR side, not from the profiler. The
+ * MongoDB driver can announce every command it sends ("command monitoring":
+ * a `commandStarted` event per command). We listen while `fn` runs.
+ *
+ * Why not the profiler, like captureQueries? Under load (4 test workers) the
+ * profiler sometimes DROPS an entry: MongoDB does not promise to log them all.
+ * A test that compared 5 product lines with 1 then saw 8 reads instead of 9,
+ * about once in 7 full runs. Seen side by side, the driver had sent the 9th
+ * read and the profiler log never got it, however long we waited. The
+ * driver's events have no such gap and no timing: a command is counted the
+ * moment it is sent. (captureQueries keeps the profiler: only MongoDB knows
+ * which index a query used.)
+ *
+ * Needs `monitorCommands=true` in MONGO_URI (test/setup-env.ts does that):
+ * the driver decides it once, when it opens each connection.
  */
 export async function countQueries(
   connection: Connection,
@@ -142,17 +159,66 @@ export async function countQueries(
   writes: number;
   byCollection: Record<string, number>;
 }> {
-  const queries = await captureQueries(connection, fn);
-  const byCollection: Record<string, number> = {};
-  for (const q of queries) {
-    byCollection[q.collection] = (byCollection[q.collection] ?? 0) + 1;
+  const db = connection.db;
+  if (!db || !db.databaseName.endsWith('_test')) {
+    throw new Error('countQueries only runs on a *_test database');
   }
-  return {
-    reads: queries.filter((q) => READS.includes(q.kind)).length,
-    writes: queries.filter((q) => WRITES.includes(q.kind)).length,
-    byCollection,
+  const client = connection.getClient();
+  if (!client.options.monitorCommands) {
+    throw new Error(
+      'countQueries needs monitorCommands=true in MONGO_URI (see test/setup-env.ts)',
+    );
+  }
+
+  const counts = { reads: 0, writes: 0 };
+  const byCollection: Record<string, number> = {};
+  const onCommand = (event: CommandStartedEvent) => {
+    if (event.databaseName !== db.databaseName) {
+      return;
+    }
+    const kind = KIND_OF_COMMAND[event.commandName];
+    const collection: unknown = event.command[event.commandName];
+    if (
+      !kind ||
+      typeof collection !== 'string' ||
+      collection.startsWith('system.')
+    ) {
+      return;
+    }
+    // Same unit as the profiler (and as before): ONE question per update or
+    // delete statement. A bulkWrite with 3 updates is 1 command, 3 questions.
+    const statements = event.command[STATEMENTS_OF[event.commandName] ?? ''];
+    const questions = Array.isArray(statements) ? statements.length : 1;
+    counts[kind] += questions;
+    byCollection[collection] = (byCollection[collection] ?? 0) + questions;
   };
+
+  client.on('commandStarted', onCommand);
+  try {
+    await fn();
+  } finally {
+    client.off('commandStarted', onCommand);
+  }
+  return { ...counts, byCollection };
 }
+
+/** Driver command name -> read or write. Anything else is not counted. */
+const KIND_OF_COMMAND: Record<string, 'reads' | 'writes'> = {
+  find: 'reads',
+  aggregate: 'reads',
+  count: 'reads',
+  distinct: 'reads',
+  insert: 'writes',
+  update: 'writes',
+  delete: 'writes',
+  findAndModify: 'writes',
+};
+
+/** Commands that carry several statements: where the list is. */
+const STATEMENTS_OF: Record<string, string> = {
+  update: 'updates',
+  delete: 'deletes',
+};
 
 /** The one `find` on `collection` in a capture (fails loudly if not exactly one). */
 export function onlyFind(

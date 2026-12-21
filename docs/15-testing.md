@@ -106,7 +106,7 @@ Rules that keep the suite fast and not flaky:
 | `users.ts` | `shopperSignUp()`, `registerShopper()`, `bearer(token)`, `validAddress()` |
 | `payments.ts` | `paymentHelpers(t, shop)`: `cardOrder()`, `deliver()` (a signed webhook, like the provider), `order()`, `payment()`, `outbox()`, `event()` |
 | `jobs.ts` | `queueOf()`, `fakeEmails()`, `resetQueues()`, `drainQueues()` (wait until every queue is idle) |
-| `query-plans.ts` | `captureQueries()` (MongoDB's profiler), `countQueries()` (proving no N+1), `onlyFind()` |
+| `query-plans.ts` | `captureQueries()` (MongoDB's profiler), `countQueries()` (proving no N+1, counted from the driver's own command events), `onlyFind()` |
 | `storage.ts` | `assertTestBucket()`, `readyUpload()`, `imageUrls()` |
 | `test-world.ts` | `testWorld(workerId)`: this worker's database and Redis prefix |
 | `trust-one-proxy.ts`, `two-jwt-keys.ts` | Settings that must exist before the app module is imported: import them first |
