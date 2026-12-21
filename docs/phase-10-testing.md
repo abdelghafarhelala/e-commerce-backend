@@ -313,22 +313,23 @@ Run it, write down the score, then add checks until every surviving mutant is ki
 | `Refusing to run tests against "ecommerce"` | `MONGO_URI` points at the dev database | Good: the safety check worked. Tests always use a `_test` database |
 | Parallel run: random `E11000` or missing data | Two workers share a database or a Redis prefix | Check each worker's names (Step 4's test) |
 | Coverage went down, run fails | New code with no tests | Add the tests; don't lower the floor |
+| Every test fails with `Exceeded timeout of 30000 ms for a hook` | Docker (MongoDB, Redis) isn't running | `docker ps`; start OrbStack, then `npm run db:up` |
 | Stryker runs for an hour | It's mutating too much code, or running e2e tests | Limit it to the money files and unit tests |
 
 ---
 
 ## Done checklist
 
-- [ ] `test:cov`, `test:watch`, `test:debug` work; `test:cov:all` gives one merged report; a coverage floor
-- [ ] Unit tables for totals, coupon discount and coupon checks; every new table seen failing once
-- [ ] Attributes service tested (from 22 % of lines)
-- [ ] (if chosen) property-based tests for the money rules
-- [ ] `test/journey.e2e-spec.ts`: sign up → buy → pay → deliver → review, HTTP only
-- [ ] No real-time waits left without a reason; `test:e2e:repeat` passes 5 runs in a row
-- [ ] Parallel e2e: one database and Redis prefix per worker; time before and after written down
-- [ ] One shared contract test list for fake, Paymob and XPay
-- [ ] (if chosen) Stryker on the money code; score written down; survivors killed or explained
-- [ ] Reference doc `docs/15-testing.md` (how to run each kind of test, the fake/real rule, how to write a new test, the helpers in `test/utils`)
+- [x] `test:cov`, `test:watch`, `test:debug` work; `test:cov:all` gives one merged report; a coverage floor
+- [x] Unit tables for totals, coupon discount and coupon checks; every new table seen failing once
+- [x] Attributes service tested (from 22 % of lines)
+- [x] (if chosen) property-based tests for the money rules
+- [x] `test/journey.e2e-spec.ts`: sign up → buy → pay → deliver → review, HTTP only
+- [x] No real-time waits left without a reason; `test:e2e:repeat` passes 5 runs in a row
+- [x] Parallel e2e: one database and Redis prefix per worker; time before and after written down
+- [x] One shared contract test list for fake, Paymob and XPay
+- [x] (if chosen) Stryker on the money code; score written down; survivors killed or explained
+- [x] Reference doc `docs/15-testing.md` (how to run each kind of test, the fake/real rule, how to write a new test, the helpers in `test/utils`)
 - [ ] PR merged into `master`
 
 ---
@@ -347,4 +348,76 @@ Run it, write down the score, then add checks until every surviving mutant is ki
 
 ## What actually happened
 
-*(Filled in step by step while building: real numbers, surprises, what broke.)*
+### The numbers
+
+| What | Before Phase 10 | After |
+|---|---|---|
+| Unit tests | 131, 15 % of lines | 226 (unit tests alone still cover little: most code is checked by e2e) |
+| E2E tests | 581 | 600 |
+| Coverage, unit + e2e merged (lines / branches) | could not be measured together | 90.8 % / 75.7 % (floor: 90 / 75) |
+| `attributes.service.ts` lines covered | 22 % | 96 % |
+| Full e2e run | about 300 s, one file at a time | about 95–140 s, 4 workers |
+| Mutation score, money code | not measured | 80.7 % on the first run, then 100 % |
+| `test:cov`, `test:watch`, `test:debug` | broken (missing Node flag) | work, and a unit test checks every Jest script has the flag |
+
+### Step 0: the scripts and merged coverage
+
+- Three scripts were broken since Phase 1: they ran Jest without `--experimental-vm-modules`. Now every Jest script has it, and `src/testing/test-scripts.spec.ts` fails if a new one forgets it.
+- `npm run test:cov:all` runs unit and e2e tests as two Jest "projects" and merges their coverage into one report.
+- Two surprises while setting it up:
+  - Coverage from e2e tests first came out as 0. Jest only counts files inside a project's `rootDir`, and the e2e project's root was `test/`. Fix: both projects use the repository root.
+  - `testTimeout` is ignored inside a project (it is a global setting), so slow tests died at 5 s. Fix: set it at the top level.
+- The login timing test (Phase 8: a wrong email and a wrong password must take the same time) failed under coverage. Coverage adds counting code everywhere, which changes timings. Plain runs gave ratios of 0.98–1.01, so there was no real leak. The coverage scripts set `MEASURING_COVERAGE=1`, and that test skips its timing check then.
+
+### Step 1: filling the gaps; 3 real bugs
+
+- Money rules got tables (`it.each`): order totals, coupon discount, and the coupon checks (moved into a pure function, `src/coupons/coupon-rules.ts`, so they can be tested without a database).
+- `fast-check` properties: "a discounted price is a whole number between 0 and the price", "a bigger percentage never gives a higher price", "a coupon never takes more than the subtotal", "a total is never negative". When I removed the `Math.max(0, …)` guard on purpose, fast-check found the smallest breaking case by itself: a 1-piaster discount on a price of 0.
+- Writing tests for attributes and categories found **3 real bugs**:
+  1. An Arabic name (for example «مقاس») gave a **500**. The slug was made with an English-only rule, came out empty, and MongoDB refused the empty required field. Now slugs keep any letter or digit, in any language (`src/common/text/slug.ts`).
+  2. A name of only spaces gave a **500** too. Names are now trimmed before validation, so "   " is a clear 400.
+  3. A slug typed by the admin was saved as typed ("Big Size!"). Now it is cleaned the same way.
+- The coverage floor was set just under the measured numbers: 90 / 75 / 91 / 90 %. Running only the unit tests now fails (15 %), which shows the floor works.
+
+### Step 2: the smoke test
+
+`test/journey.e2e-spec.ts` does what a real shopper does, only through HTTP: sign up, open the email link, log in, browse, add 2 mugs and a plate, use the coupon `WELCOME10`, pay by card (a signed fake webhook), the admin delivers the order, the shopper reviews the mug. At the end it checks the stock (8 and 9), the rating (5) and the coupon's use count (1). It passed on its first run; breaking the expected rating made it fail at the right line.
+
+### Step 3: no fixed waits; the flaky hunt
+
+- Three tests waited for real time to pass. Now none do:
+  - The "expired upload link" test signs the link 60 seconds **in the past** with a 1 second life, instead of waiting for it to expire. A second link, also signed in the past but still valid, must work, so the test proves it is the expiry that refuses it.
+  - The rate-limit test deletes the counters instead of waiting 20 ms for them to expire.
+  - The migration lock race uses two promises as "gates" (one says "the first run has the lock", one lets it finish) instead of a 200 ms timer.
+- `npm run test:e2e:repeat` runs the whole suite N times and lists every test that failed even once.
+- The first 5-run hunt: 598 of 600 tests passed every time. **Two tests failed once each**: the query-count and query-plans tests, which read MongoDB's profiler (its log of every query). Each time, the log was missing exactly one query, never had an extra one, and it was not always the same query. The likely cause: MongoDB writes a log entry a moment after the answer reaches us, and on a busy computer (4 workers) the test read the log too early. Fix: after the request, wait until the log stops growing (a wait for a condition, at most 2 seconds), then read it.
+- Checking the fix: 5 more full runs, **600 of 600 passed every time** (94–111 s each).
+
+### Step 4: parallel e2e
+
+- Each worker gets its own world: database `ecommerce_w<n>_test` and Redis prefix `test<n>` (`test/utils/test-world.ts`, used by `test/setup-env.ts`). A test checks that 4 workers get 4 different names, all ending in `_test`.
+- The tests that cleaned Redis with the fixed pattern `test:rate:*` now use the worker's own prefix.
+- The file bucket did **not** need one per worker: every uploaded file's key already contains a unique id, so workers never collide there.
+- Time: about **300 s → about 124 s** (later runs 110–140 s) on this 8-core Mac, with 4 workers.
+
+### Step 5: the contract test
+
+`src/payments/providers/provider-contract.spec.ts` is one list of 6 promises, run against the fake, Paymob and XPay (18 tests). Each provider gets a small "harness" that builds a webhook in that provider's own format and signs it its own way. All 18 passed on the first run: the fake already behaved like the real ones. To see the contract catch a bad fake, I made the fake report pounds instead of piasters for a moment: the "amount in piasters" promise failed. Then I put it back.
+
+### Step 6: mutation testing
+
+- `npm run test:mutation` runs Stryker on `pricing.ts`, `discount.ts`, `totals.ts` and `coupon-rules.ts`, with only the unit tests that check them. It takes about 35 seconds.
+- It also needed the `--experimental-vm-modules` flag (same problem as Step 0).
+- **First score: 80.7 %.** What survived:
+  - `discount.ts` (the stored discount from Phase 9): 15 changes that **no unit test even reached**, because only e2e tests used it.
+  - `pricing.ts`: removing the "no discount → full price" check, or changing `||` to `&&`, went unnoticed. No test tried a half-filled discount (a type with no value, or a value with no type).
+- New tables, `src/products/pricing.spec.ts` and `src/products/discount.spec.ts`, killed them. **Final score: 100 %.**
+- One mutant was "equivalent": it changes the code but not the result (dropping the `discountValue == null` half of the check gives the same full price, because both formulas then subtract 0). It is marked in `pricing.ts` with a comment saying why, so Stryker skips it.
+- The run now fails under 95 %.
+
+### Surprises
+
+- The biggest win was not speed or numbers: writing tests for code nobody had tested (attributes, categories) found 3 bugs that gave a 500 to real input.
+- Mutation testing found holes that 90 % coverage hid. Coverage said `discount.ts` was covered; it was, but only by e2e tests that never checked its edge cases.
+- Timing tests and coverage don't mix: measuring code changes how fast it runs.
+- Mid-phase, Docker stopped (OrbStack had quit), and a 5-run hunt reported all 600 tests failing. Every test timed out in its setup, even unrelated ones, which pointed to the environment, not the code. If everything fails at once, check `docker ps` first.

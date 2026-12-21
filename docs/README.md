@@ -31,6 +31,7 @@
 | [12-files.md](./12-files.md) | Files and images: object storage port (MinIO/S3/R2), pre-signed uploads, the image job (sharp, WebP sizes, EXIF removal), `imageIds` on products/variants/categories, public `images/`, orphan cleanup, error codes, Flutter contract |
 | [13-security.md](./13-security.md) | Security: headers, rate limits table, passwords, email verification, taking access back, JWT keys and rotation, `$` operator refusal, route classification, audit log, checkout limits, production secrets, error codes, Flutter contract |
 | [14-data-modeling.md](./14-data-modeling.md) | Data modeling: migration runner, coupons (last uses, once per customer, order snapshot), reviews with a copied rating, wishlist, deleting users and categories, expand → migrate → contract, error codes, Flutter contract |
+| [15-testing.md](./15-testing.md) | Testing: the commands, coverage and mutation floors, which kind of test to write, what we fake, one database per worker, how to write an e2e test, the helpers in `test/utils` |
 
 ## Learning roadmap
 
