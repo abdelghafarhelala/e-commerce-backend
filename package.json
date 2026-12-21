@@ -34,7 +34,8 @@
     "migrate:drop-unused-indexes": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only drop-unused-indexes",
     "migrate:product-brand-key": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only product-brand-key",
     "migrate:mark-users-verified": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only mark-users-verified",
-    "migrate:count-dangling-references": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only count-dangling-references"
+    "migrate:count-dangling-references": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only count-dangling-references",
+    "migrate:fill-discount-object": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only fill-discount-object"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1194.0",

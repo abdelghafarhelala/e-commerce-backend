@@ -1,6 +1,7 @@
 import { getConnectionToken } from '@nestjs/mongoose';
 import type { Db } from 'mongodb';
 import { Connection, Types } from 'mongoose';
+import { migration as fillDiscount } from '../src/database/migrations/2026-12-21-fill-discount-object';
 import { ProductSummaryService } from '../src/products/product-summary.service';
 import { shopHelpers } from './utils/shop';
 import { createTestApp, TestContext } from './utils/test-app';
@@ -175,6 +176,88 @@ describe('Reshaping the discount fields (e2e)', () => {
         discountValue: 10,
       });
       expect(order!.items[0].discount).toBeUndefined();
+    });
+  });
+
+  describe('5.2 migrate: fill `discount` on every old document', () => {
+    /** Turns a product and its variant into "saved before the expand deploy". */
+    async function makeOld(p: { productId: string; variantId: string }) {
+      await db
+        .collection('products')
+        .updateOne(
+          { _id: new Types.ObjectId(p.productId) },
+          { $unset: { discount: '' } },
+        );
+      await db.collection('product_variants').updateOne(
+        { _id: new Types.ObjectId(p.variantId) },
+        {
+          $unset: { discount: '' },
+          $set: { discountType: 'amount', discountValue: 1000 },
+        },
+      );
+    }
+
+    const run = async () => {
+      const lines: string[] = [];
+      await fillDiscount.up({ db, log: (l) => lines.push(l) });
+      return lines.join('\n');
+    };
+
+    it('converts old documents, leaves new ones alone, and a second run changes nothing', async () => {
+      const old = await discounted();
+      await makeOld(old);
+      const plain = await shop.product(); // no discount at all
+      await db
+        .collection('products')
+        .updateOne(
+          { _id: new Types.ObjectId(plain.productId) },
+          { $unset: { discount: '' } },
+        );
+      const fresh = await discounted(); // already has both shapes
+      const before = await raw('products', fresh.productId);
+
+      const first = await run();
+      expect(await raw('products', old.productId)).toMatchObject({
+        discount: { type: 'percentage', value: 10 },
+      });
+      expect(await raw('product_variants', old.variantId)).toMatchObject({
+        discount: { type: 'amount', value: 1000 },
+      });
+      expect((await raw('products', plain.productId))!.discount).toBeNull();
+      expect(await raw('products', fresh.productId)).toEqual(before);
+      expect(first).toContain('products: 2 filled');
+      expect(first).toContain('product_variants: 1 filled');
+
+      const second = await run();
+      expect(second).toContain('products: 0 filled');
+      expect(second).toContain('product_variants: 0 filled');
+    });
+
+    it('works in batches: more documents than one batch', async () => {
+      const p = await discounted();
+      const productId = new Types.ObjectId(p.productId);
+      const docs = Array.from({ length: 2500 }, (_, i) => ({
+        product: productId,
+        sku: `OLD-${i}`,
+        price: 1000,
+        stock: 1,
+        isActive: false,
+        discountType: i % 2 ? 'percentage' : null,
+        discountValue: i % 2 ? 5 : null,
+      }));
+      await db.collection('product_variants').insertMany(docs);
+
+      expect(await run()).toContain('product_variants: 2500 filled');
+      expect(
+        await db
+          .collection('product_variants')
+          .countDocuments({ discount: { $exists: false } }),
+      ).toBe(0);
+      expect(
+        await db
+          .collection('product_variants')
+          .countDocuments({ 'discount.type': 'percentage' }),
+      ).toBe(1250);
     });
   });
 });

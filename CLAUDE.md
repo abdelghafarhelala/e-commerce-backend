@@ -22,6 +22,7 @@ The list, in the order `npm run migrate` runs them (each also has its own script
 | 5 | `npm run migrate:product-brand-key` | Fills `brandKey` (the cleaned brand, for the brand filter) | Phase 6 follow-up |
 | 6 | `npm run migrate:mark-users-verified` | Marks users made before email verification as verified (`emailVerifiedAt` = their sign-up date) | Phase 8, Step 3 |
 | 7 | `npm run migrate:count-dangling-references` | Counts orders of missing/deleted users and products of missing categories; changes nothing (fix products by hand) | Phase 9, Step 4 |
+| 8 | `npm run migrate:fill-discount-object` | Fills `discount: { type, value }` from `discountType`/`discountValue` on products and variants. Run only when every server runs the "expand" code | Phase 9, Step 5 (deploy 2) |
 
 Notes:
 - New indexes are created by the app on start (Mongoose), but old ones are **never** dropped automatically: that's why #2 exists.

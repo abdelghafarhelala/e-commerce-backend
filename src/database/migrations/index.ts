@@ -6,6 +6,7 @@ import { migration as productSummary } from './2026-12-15-product-summary';
 import { migration as productBrandKey } from './2026-12-16-product-brand-key';
 import { migration as markUsersVerified } from './2026-12-20-mark-users-verified';
 import { migration as countDanglingReferences } from './2026-12-21-count-dangling-references';
+import { migration as fillDiscountObject } from './2026-12-21-fill-discount-object';
 
 /**
  * Every migration, in the order they run (by id; the runner sorts them too).
@@ -20,4 +21,5 @@ export const MIGRATIONS: Migration[] = [
   productBrandKey,
   markUsersVerified,
   countDanglingReferences,
+  fillDiscountObject,
 ];
