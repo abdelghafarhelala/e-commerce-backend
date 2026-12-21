@@ -99,6 +99,9 @@ The app refuses to start with a live XPay key on staging, a test XPay key in pro
 
 ### Deploy
 
+Staging on free services, click by click: [17-staging-free.md](./17-staging-free.md) (there, the app runs its own migrations as it starts: `MIGRATE_ON_START=true`).
+
+
 1. CI is green on `master`.
 2. Build the image from that commit (the platform usually does this from the Dockerfile).
 3. **Migrations first**: `npm run migrate:prod` in the new image, against this stage's database. Safe to run twice. Old and new code run side by side for a moment, so changes to stored data follow "expand → migrate → contract" (Phase 9).

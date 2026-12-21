@@ -30,6 +30,7 @@
     "db:down": "docker compose down",
     "db:reset": "docker compose down -v && docker compose up -d --wait",
     "seed": "ts-node -r tsconfig-paths/register src/database/seed.ts",
+    "seed:staging": "node --env-file=.env.staging -r ts-node/register -r tsconfig-paths/register src/database/seed.ts",
     "migrate": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts",
     "migrate:status": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts status",
     "migrate:prod": "APP_ROLE=api JOBS_ENABLED=false node dist/database/migrate",
