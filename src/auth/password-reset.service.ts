@@ -12,7 +12,7 @@ import { RATE_LIMITS } from '../common/rate-limit/rate-limits';
 import { assertStrongPassword } from './password-policy';
 import { EVENTS_QUEUE } from '../jobs/queues';
 import { OutboxService } from '../outbox/outbox.service';
-import { User, UserDocument } from '../users/schemas/user.schema';
+import { User, UserDocument, NOT_DELETED } from '../users/schemas/user.schema';
 import { AccessRevocationService } from './access-revocation.service';
 import { OneTimeTokensService } from './one-time-tokens.service';
 import { TokenPurpose } from './schemas/one-time-token.schema';
@@ -87,7 +87,10 @@ export class PasswordResetService {
   async issue(
     email: string,
   ): Promise<{ to: string; name: string; resetUrl: string } | null> {
-    const user = await this.userModel.findOne({ email }).lean().exec();
+    const user = await this.userModel
+      .findOne({ email, ...NOT_DELETED })
+      .lean()
+      .exec();
     if (!user) {
       return null;
     }

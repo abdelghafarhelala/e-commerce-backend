@@ -55,6 +55,7 @@ const EXPECTED: Record<string, Access> = {
   'POST /cart/merge': 'user',
   'GET /users/me': 'user',
   'PATCH /users/me': 'user',
+  'DELETE /users/me': 'user', // needs the password again
   'GET /addresses': 'user',
   'POST /addresses': 'user',
   'PATCH /addresses/:id': 'user',

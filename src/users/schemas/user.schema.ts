@@ -61,7 +61,20 @@ export class User {
    */
   @Prop({ type: Date, default: null })
   emailVerifiedAt!: Date | null;
+
+  /**
+   * Phase 9, Step 4: a deleted user is NOT removed (orders, reviews and the
+   * audit log point to them). The row stays, anonymized; the app treats it
+   * as gone. Old rows have no field at all: `{ deletedAt: null }` matches
+   * them too (null matches "missing" in a MongoDB query).
+   */
+  @Prop({ type: Date, default: null })
+  deletedAt!: Date | null;
 }
+
+/** Every query for "real" users adds this (UsersService.notDeleted). */
+export const NOT_DELETED = { deletedAt: null } as const;
+export const DELETED_USER_NAME = 'Deleted user';
 
 export const UserSchema = SchemaFactory.createForClass(User);
 
