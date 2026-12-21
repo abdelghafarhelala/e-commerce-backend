@@ -36,6 +36,8 @@ import { OrderNumberService } from './order-number.service';
 import { OrderStatus, PaymentMethod } from './order-state';
 import { Order, OrderDocument, OrderItem } from './schemas/order.schema';
 import { ProductSummaryService } from '../products/product-summary.service';
+import { CouponsService, type LeanCoupon } from '../coupons/coupons.service';
+import { computeTotals } from './totals';
 
 /** Decision 8: open cash-on-delivery orders one account may have at once. */
 export const MAX_OPEN_COD_ORDERS = 3;
@@ -62,8 +64,6 @@ export interface CheckoutResult {
 
 @Injectable()
 export class CheckoutService {
-  private readonly shippingFee: number;
-  private readonly freeShippingThreshold: number;
   private readonly paymentDeadlineMs: number;
 
   constructor(
@@ -83,12 +83,9 @@ export class CheckoutService {
     private readonly outbox: OutboxService,
     private readonly summaries: ProductSummaryService,
     private readonly rateLimiter: RateLimiterService,
+    private readonly coupons: CouponsService,
     config: ConfigService,
   ) {
-    this.shippingFee = Number(config.getOrThrow('SHIPPING_FEE'));
-    this.freeShippingThreshold = Number(
-      config.getOrThrow('FREE_SHIPPING_THRESHOLD'),
-    );
     this.paymentDeadlineMs =
       Number(config.getOrThrow('PAYMENT_DEADLINE_MINUTES')) * 60_000;
   }
@@ -170,15 +167,30 @@ export class CheckoutService {
       })),
     );
     const subtotal = items.reduce((sum, i) => sum + i.lineTotal, 0);
-    const shippingFee =
-      subtotal >= this.freeShippingThreshold ? 0 : this.shippingFee;
-    const total = subtotal + shippingFee;
+
+    // ---- 4b. The coupon (Phase 9). A READ check here (400 with the reason);
+    // the real guarantee is the conditional update in the transaction.
+    let applied: { coupon: LeanCoupon; discount: number } | null = null;
+    if (dto.couponCode) {
+      applied = await this.coupons.check(dto.couponCode, subtotal, user.userId);
+    }
+    const { couponDiscount, shippingFee, total } = computeTotals(
+      subtotal,
+      applied?.discount ?? 0,
+      this.coupons.shipping,
+    );
     if (total !== dto.expectedTotal) {
       throw new ApiException(
         HttpStatus.CONFLICT,
         'TOTAL_CHANGED',
         'The total has changed. Please review your order.',
-        { expectedTotal: dto.expectedTotal, subtotal, shippingFee, total },
+        {
+          expectedTotal: dto.expectedTotal,
+          subtotal,
+          couponDiscount,
+          shippingFee,
+          total,
+        },
       );
     }
 
@@ -194,9 +206,23 @@ export class CheckoutService {
       ? InventoryMovementType.Reservation
       : InventoryMovementType.Sale;
 
-    // ---- 6. The transaction: stock + ledger + order + empty cart, or nothing.
+    // Known before the insert: the coupon's redemption row points to it.
+    const orderId = new Types.ObjectId();
+
+    // ---- 6. The transaction: coupon + stock + ledger + order + empty cart,
+    // or nothing.
     try {
       const order = await this.connection.transaction(async (session) => {
+        // The coupon first: of 500 checkouts racing for the last uses, the
+        // losers stop here, before touching any stock.
+        if (applied) {
+          await this.coupons.redeemInTransaction(
+            applied.coupon,
+            userId,
+            orderId,
+            session,
+          );
+        }
         // Same order for everyone (sorted by id): two checkouts with the same
         // items never wait on each other in opposite orders (deadlock rule).
         const sorted = [...items].sort((a, b) =>
@@ -272,6 +298,7 @@ export class CheckoutService {
         const [created] = await this.orderModel.create(
           [
             {
+              _id: orderId,
               orderNumber,
               user: userId,
               items,
@@ -287,6 +314,16 @@ export class CheckoutService {
                 landmark: address.landmark,
               },
               subtotal,
+              couponDiscount,
+              coupon: applied
+                ? {
+                    coupon: applied.coupon._id,
+                    code: applied.coupon.code,
+                    type: applied.coupon.type,
+                    value: applied.coupon.value,
+                    discount: applied.discount,
+                  }
+                : null,
               shippingFee,
               total,
               currency: view.currency,
@@ -519,6 +556,11 @@ export class CheckoutService {
       paymentMethod: dto.paymentMethod,
       expectedTotal: dto.expectedTotal,
       notes: dto.notes ?? null,
+      // Only when there is one: orders placed before coupons existed keep
+      // the same fingerprint, so their retries still replay (no 422).
+      ...(dto.couponCode
+        ? { couponCode: CouponsService.normalizeCode(dto.couponCode) }
+        : {}),
     });
     return createHash('sha256').update(fingerprint).digest('hex');
   }

@@ -23,6 +23,8 @@ export const RATE_LIMITS = {
   // Decision 8 (OWASP API6): placed orders per account. Only orders that were
   // really placed count (a 409 "total changed" doesn't).
   checkoutUser: { limit: 10, seconds: HOUR },
+  /** POST /cart/coupon/preview (Phase 9): enough to type a code, too few to guess one. */
+  couponPreview: { limit: 30, seconds: MINUTE },
 } as const;
 
 /** For @Throttle(): our table in the shape @nestjs/throttler wants (ms). */

@@ -45,6 +45,7 @@ const EXPECTED: Record<string, Access> = {
   'PATCH /cart/items/:variantId': 'guest-or-user',
   'DELETE /cart/items/:variantId': 'guest-or-user',
   'DELETE /cart': 'guest-or-user',
+  'POST /cart/coupon/preview': 'guest-or-user', // rate limited: 30 a minute
 
   'POST /auth/verify-email/resend': 'user',
   'POST /auth/logout': 'user',
@@ -106,6 +107,11 @@ const EXPECTED: Record<string, Access> = {
   'POST /admin/uploads/cleanup': 'admin',
   'POST /admin/uploads/:id/complete': 'admin',
   'GET /admin/uploads/:id': 'admin',
+  'POST /admin/coupons': 'admin',
+  'GET /admin/coupons': 'admin',
+  'GET /admin/coupons/:id': 'admin',
+  'PATCH /admin/coupons/:id': 'admin',
+  'POST /admin/coupons/:id/deactivate': 'admin',
 };
 
 interface Route {

@@ -29,6 +29,7 @@ import {
 } from './order-state';
 import { Order, OrderDocument } from './schemas/order.schema';
 import { ProductSummaryService } from '../products/product-summary.service';
+import { CouponsService } from '../coupons/coupons.service';
 
 type Paginated<T> = { data: T[]; page: number; totalPages: number };
 
@@ -60,6 +61,7 @@ export class OrdersService {
     private readonly paymentAttempts: PaymentAttemptsService,
     private readonly summaries: ProductSummaryService,
     private readonly audit: AuditService,
+    private readonly coupons: CouponsService,
   ) {}
 
   // ===================================================================== read
@@ -293,6 +295,8 @@ export class OrdersService {
     if (movements.length) {
       await this.movementModel.insertMany(movements, { session });
     }
+    // The coupon use comes back (Phase 9): usedCount - 1, its row removed.
+    await this.coupons.releaseInTransaction(order, session);
     // No more money for this order: close attempts still open.
     await this.paymentAttempts.expireOpen(order._id, session);
     return updated;

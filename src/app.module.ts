@@ -8,6 +8,7 @@ import { AttributesModule } from './attributes/attributes.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { CartModule } from './cart/cart.module';
+import { CouponsModule } from './coupons/coupons.module';
 import { CategoriesModule } from './categories/categories.module';
 import { EmailsModule } from './emails/emails.module';
 import { FilesModule } from './files/files.module';
@@ -66,6 +67,7 @@ import { UsersModule } from './users/users.module';
     AttributesModule,
     StorefrontModule,
     CartModule,
+    CouponsModule,
     AddressesModule,
     OrdersModule,
     PaymentsModule,
