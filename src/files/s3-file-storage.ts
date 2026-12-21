@@ -60,6 +60,7 @@ export class S3FileStorage implements FileStorage {
     contentType: string,
     size: number,
     expiresInSeconds: number,
+    signedAt: Date = new Date(),
   ): Promise<string> {
     return getSignedUrl(
       this.client,
@@ -71,6 +72,7 @@ export class S3FileStorage implements FileStorage {
       }),
       {
         expiresIn: expiresInSeconds,
+        signingDate: signedAt,
         // Signed headers: the phone must send exactly these values, or the
         // signature doesn't match and the storage answers 403. (The SDK
         // signs content-length by default, but NOT content-type.)

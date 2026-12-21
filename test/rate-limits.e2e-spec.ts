@@ -91,10 +91,11 @@ describe('Rate limits (e2e)', () => {
         await login(email, 'wrong-password').expect(401);
       }
       expectLimited(await login(email, PASSWORD));
-      // "Move the clock": end every window now instead of waiting 15 minutes.
+      // "Move the clock": end every window now instead of waiting 15
+      // minutes. A window that is over is a counter that is gone, so delete
+      // them (no need to wait even 20 ms for them to expire).
       const keys = await redis.keys('test:rate:*');
-      await Promise.all(keys.map((key) => redis.pexpire(key, 1)));
-      await new Promise((r) => setTimeout(r, 20));
+      await redis.del(...keys);
       await login(email, PASSWORD).expect(200);
     });
   });

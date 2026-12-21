@@ -105,17 +105,26 @@ describe('Migration runner (e2e)', () => {
   });
 
   it('two runs at the same time: each migration runs once, the other run stops with a clear message', async () => {
-    const slow = fake(
-      '2026-01-01-slow',
-      () => new Promise((r) => setTimeout(r, 200)),
-    );
+    // A gate instead of a timer (Phase 10, Step 3): the slow migration
+    // stays "running" until the test opens the gate, so the second run
+    // surely starts while the first holds the lock. No guessing a delay.
+    let started!: () => void;
+    const isRunning = new Promise<void>((r) => (started = r));
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const slow = fake('2026-01-01-slow', () => {
+      started();
+      return gate;
+    });
     const other = fake('2026-02-01-other');
     const list: Migration[] = [slow, other];
 
-    const results = await Promise.allSettled([
-      new MigrationRunner(db, list, quiet).run(),
-      new MigrationRunner(db, list, quiet).run(),
-    ]);
+    const first = new MigrationRunner(db, list, quiet).run();
+    await isRunning;
+    const second = new MigrationRunner(db, list, quiet).run();
+    await second.catch(() => undefined); // refused at once: the lock is taken
+    open();
+    const results = await Promise.allSettled([first, second]);
 
     expect(slow.runs).toBe(1);
     expect(other.runs).toBe(1);

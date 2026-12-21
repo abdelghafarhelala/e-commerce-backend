@@ -20,12 +20,15 @@ export interface FileStorage {
   /**
    * A link that allows ONE upload (HTTP PUT) of exactly this key, type and
    * size, for `expiresInSeconds`. The storage itself refuses anything else.
+   * `signedAt` (default: now) lets a test sign a link in the past, so it is
+   * already expired, instead of waiting for it (Phase 10, Step 3).
    */
   presignUpload(
     key: string,
     contentType: string,
     size: number,
     expiresInSeconds: number,
+    signedAt?: Date,
   ): Promise<string>;
   /** Size and type of a stored file, or null if it doesn't exist. */
   head(key: string): Promise<StoredFileInfo | null>;

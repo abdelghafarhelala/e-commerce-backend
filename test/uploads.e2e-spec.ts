@@ -182,18 +182,34 @@ describe('POST /admin/uploads (e2e)', () => {
     });
 
     it('refuses an expired link → 403', async () => {
+      // Signed a minute ago, valid for 1 second: already expired. (Before
+      // Phase 10 the test signed it now and waited 2.1 real seconds.)
       const url = await storage.presignUpload(
         'incoming/expiry-test',
         'image/jpeg',
         1000,
         1,
+        new Date(Date.now() - 60_000),
       );
-      await new Promise((r) => setTimeout(r, 2100));
       const res = await put(url, jpegBytes(1000), {
         'Content-Type': 'image/jpeg',
         'Content-Length': '1000',
       });
       expect(res.status).toBe(403);
+      // The control: signed at the same moment but valid for 2 minutes, it
+      // works. So the 403 above is the expiry, not a broken signature.
+      const fresh = await storage.presignUpload(
+        'incoming/expiry-test',
+        'image/jpeg',
+        1000,
+        120,
+        new Date(Date.now() - 60_000),
+      );
+      const ok = await put(fresh, jpegBytes(1000), {
+        'Content-Type': 'image/jpeg',
+        'Content-Length': '1000',
+      });
+      expect(ok.status).toBe(200);
     });
   });
 
