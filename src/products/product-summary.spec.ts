@@ -6,7 +6,7 @@ import { computeProductSummary } from './product-summary';
  * so the price / stock / discount filters don't need to read variants.
  */
 describe('computeProductSummary', () => {
-  const noDiscount = { discountType: null, discountValue: null };
+  const noDiscount = { discount: null };
   const variant = (
     price: number,
     stock: number,
@@ -31,14 +31,12 @@ describe('computeProductSummary', () => {
 
   it('applies the product discount, and a variant discount wins over it', () => {
     const product = {
-      discountType: DiscountType.Percentage,
-      discountValue: 10,
+      discount: { type: DiscountType.Percentage, value: 10 },
     };
     const summary = computeProductSummary(product, [
       variant(10000, 1), // 10% off -> 9000
       variant(20000, 1, {
-        discountType: DiscountType.Amount,
-        discountValue: 15000,
+        discount: { type: DiscountType.Amount, value: 15000 },
       }), // own discount -> 5000
     ]);
     expect(summary.minPrice).toBe(5000);
@@ -50,8 +48,7 @@ describe('computeProductSummary', () => {
     const summary = computeProductSummary(noDiscount, [
       variant(10000, 1),
       variant(10000, 1, {
-        discountType: DiscountType.Percentage,
-        discountValue: 5,
+        discount: { type: DiscountType.Percentage, value: 5 },
       }),
     ]);
     expect(summary.hasDiscount).toBe(true);
@@ -62,8 +59,7 @@ describe('computeProductSummary', () => {
       variant(10000, 1),
       variant(10000, 1, {
         isActive: false,
-        discountType: DiscountType.Percentage,
-        discountValue: 5,
+        discount: { type: DiscountType.Percentage, value: 5 },
       }),
     ]);
     expect(summary.hasDiscount).toBe(false);

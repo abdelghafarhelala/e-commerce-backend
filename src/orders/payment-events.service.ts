@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { ClientSession, Connection, Model } from 'mongoose';
+import { CouponsService } from '../coupons/coupons.service';
 import { OutboxService } from '../outbox/outbox.service';
 import { PaymentAttemptsService } from '../payments/payment-attempts.service';
 import type { PaymentEvent, ProviderName } from '../payments/payment-provider';
@@ -90,6 +91,7 @@ export class PaymentEventsService {
     private readonly paymentAttempts: PaymentAttemptsService,
     private readonly ordersService: OrdersService,
     private readonly outbox: OutboxService,
+    private readonly coupons: CouponsService,
     private readonly summaries: ProductSummaryService,
   ) {}
 
@@ -340,6 +342,8 @@ export class PaymentEventsService {
       if (!revived) {
         throw new Error('order changed while processing a late payment');
       }
+      // The cancel gave its coupon use back: it's used after all (Phase 9).
+      await this.coupons.reapplyInTransaction(order, session);
       await this.outbox.add(
         'order.paid',
         { orderNumber: order.orderNumber },

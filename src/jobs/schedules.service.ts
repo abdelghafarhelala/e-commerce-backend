@@ -44,6 +44,11 @@ export class SchedulesService implements OnApplicationBootstrap {
         pattern: '30 3 * * *',
         tz: this.config.getOrThrow<string>('REPORT_TIMEZONE'),
       },
+      // 03:45 shop time: rating copies vs the reviews (Phase 9, Step 2).
+      'repair-ratings': {
+        pattern: '45 3 * * *',
+        tz: this.config.getOrThrow<string>('REPORT_TIMEZONE'),
+      },
       // 04:00 shop time: unused uploads (Phase 7). Mark, then sweep 7 days later.
       'clean-uploads': {
         pattern: '0 4 * * *',

@@ -30,6 +30,7 @@
 | [11-performance.md](./11-performance.md) | Performance: product indexes (and the query each serves), cursor paging, price/stock copies, search + suggestions (Arabic), Redis cache + invalidation, speed goals, load test and explain scripts, Flutter contract |
 | [12-files.md](./12-files.md) | Files and images: object storage port (MinIO/S3/R2), pre-signed uploads, the image job (sharp, WebP sizes, EXIF removal), `imageIds` on products/variants/categories, public `images/`, orphan cleanup, error codes, Flutter contract |
 | [13-security.md](./13-security.md) | Security: headers, rate limits table, passwords, email verification, taking access back, JWT keys and rotation, `$` operator refusal, route classification, audit log, checkout limits, production secrets, error codes, Flutter contract |
+| [14-data-modeling.md](./14-data-modeling.md) | Data modeling: migration runner, coupons (last uses, once per customer, order snapshot), reviews with a copied rating, wishlist, deleting users and categories, expand → migrate → contract, error codes, Flutter contract |
 
 ## Learning roadmap
 
@@ -45,6 +46,7 @@
 | [phase-6-performance.md](./phase-6-performance.md) | Phase 6: big seed and load testing, explain plans, ESR indexes, keyset pagination, denormalized price/stock, search (incl. Arabic), N+1 hunting, Redis cache + invalidation, index write cost |
 | [phase-7-files-images.md](./phase-7-files-images.md) | Phase 7: object storage (MinIO/S3/R2), pre-signed uploads, checking real file content, WebP sizes in a background job, EXIF removal, immutable public images, orphan cleanup |
 | [phase-8-security.md](./phase-8-security.md) | Phase 8: helmet, trusted proxy IP, Redis rate limits (login per IP + email), timing-safe login, password rules, email verification, revoking access tokens, NoSQL injection and mass assignment tests, route/ownership checks, audit log, JWT key rotation, OWASP API Top 10 |
+| [phase-9-data-modeling.md](./phase-9-data-modeling.md) | Phase 9: migration runner, coupons (race on the last use, once per customer), reviews with a copied rating and nightly repair, wishlist without N+1, soft delete and anonymized users, expand → migrate → contract |
 
 ## Related frontend
 

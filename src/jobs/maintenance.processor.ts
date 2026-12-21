@@ -3,6 +3,7 @@ import { Job, UnrecoverableError } from 'bullmq';
 import { PaymentJobsService } from '../orders/payment-jobs.service';
 import { ProductSummaryService } from '../products/product-summary.service';
 import { ReportsService } from '../reports/reports.service';
+import { ReviewsService } from '../reviews/reviews.service';
 import { OutboxRelayService } from '../outbox/outbox-relay.service';
 import { UploadCleanupService } from '../uploads/upload-cleanup.service';
 import { JobProcessor } from './job-processor';
@@ -28,6 +29,8 @@ export class MaintenanceProcessor extends JobProcessor {
     'check-product-summaries': () => this.summaries.checkAll(),
     // Unused uploads: mark, then delete 7 days later (data.dryRun: count only).
     'clean-uploads': ({ dryRun }) => this.uploads.run({ dryRun }),
+    // Recompute every product's rating copy from its reviews (Phase 9).
+    'repair-ratings': () => this.reviews.repairRatings(),
   };
 
   constructor(
@@ -36,6 +39,7 @@ export class MaintenanceProcessor extends JobProcessor {
     private readonly reports: ReportsService,
     private readonly summaries: ProductSummaryService,
     private readonly uploads: UploadCleanupService,
+    private readonly reviews: ReviewsService,
   ) {
     super();
   }

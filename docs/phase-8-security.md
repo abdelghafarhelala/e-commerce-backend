@@ -352,7 +352,7 @@ Then: `docs/13-security.md` (the reference), and the module map / env table in `
 - [x] Git history scanned for secrets (our own scan; `gitleaks` not run: see Step 8 notes)
 - [x] OWASP Top 10 table filled with evidence
 - [x] `docs/13-security.md` written; Flutter changes shared (its "Flutter contract" section)
-- [ ] PR merged into `master`
+- [x] PR merged into `master` (#14)
 
 ---
 

@@ -1,3 +1,4 @@
+import { discountOf } from './discount';
 import {
   computeEffectivePrice,
   DiscountSource,
@@ -44,8 +45,7 @@ export function computeProductSummary(
     maxPrice: prices.length ? Math.max(...prices) : null,
     inStock: active.some((v) => v.stock > 0),
     hasDiscount:
-      product.discountType != null ||
-      active.some((v) => v.discountType != null),
+      discountOf(product) != null || active.some((v) => discountOf(v) != null),
   };
 }
 

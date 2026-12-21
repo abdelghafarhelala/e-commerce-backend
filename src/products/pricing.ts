@@ -1,3 +1,4 @@
+import { discountOf, type StoredDiscount } from './discount';
 import { DiscountType } from './enums/discount-type.enum';
 
 /**
@@ -6,23 +7,20 @@ import { DiscountType } from './enums/discount-type.enum';
  * All amounts are integers in minor units (piasters).
  */
 
-export type DiscountSource = {
-  discountType?: DiscountType | null;
-  discountValue?: number | null;
-};
+/** A product or variant, with its discount stored in either shape. */
+export type DiscountSource = StoredDiscount;
 
+/** The API shape of a discount (also what an order snapshot keeps). */
 export type ResolvedDiscount = {
   discountType: DiscountType | null;
   discountValue: number | null;
 };
 
 export function resolveDiscount(source: DiscountSource): ResolvedDiscount {
-  if (source.discountType == null || source.discountValue == null) {
-    return { discountType: null, discountValue: null };
-  }
+  const discount = discountOf(source);
   return {
-    discountType: source.discountType,
-    discountValue: source.discountValue,
+    discountType: discount?.type ?? null,
+    discountValue: discount?.value ?? null,
   };
 }
 
@@ -31,7 +29,7 @@ export function effectiveDiscountFor(
   variant: DiscountSource,
   product: DiscountSource,
 ): ResolvedDiscount {
-  return resolveDiscount(variant.discountType != null ? variant : product);
+  return resolveDiscount(discountOf(variant) ? variant : product);
 }
 
 /**

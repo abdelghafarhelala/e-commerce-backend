@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Patch, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Patch,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiProperty } from '@nestjs/swagger';
+import { IsString, Length } from 'class-validator';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -8,6 +18,13 @@ import { UpdateMeDto } from './dto/update-me.dto';
 import { UsersService } from './users.service';
 
 type AuthRequest = Request & { user: AuthenticatedUser };
+
+export class DeleteMeDto {
+  @ApiProperty({ description: 'The current password, typed again' })
+  @IsString()
+  @Length(1, 72)
+  password!: string;
+}
 
 /**
  * The logged-in user's own profile, for any role. A separate controller from
@@ -30,5 +47,12 @@ export class MeController {
   @ResponseMessage('profile updated')
   updateMe(@Req() req: AuthRequest, @Body() dto: UpdateMeDto) {
     return this.usersService.updateProfile(req.user.userId, dto);
+  }
+
+  /** "Delete my account" (Phase 9). Orders and reviews stay, anonymized. */
+  @Delete()
+  @ResponseMessage('account deleted')
+  deleteMe(@Req() req: AuthRequest, @Body() dto: DeleteMeDto) {
+    return this.usersService.removeMe(req.user.userId, dto.password);
   }
 }

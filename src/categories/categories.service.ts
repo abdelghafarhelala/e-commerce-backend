@@ -1,9 +1,11 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ApiException } from '../common/errors/api-exception';
 import {
   CATEGORY_LINK_FIELDS,
   refuseImageLinks,
@@ -274,16 +276,26 @@ export class CategoriesService {
       throw new NotFoundException(`Category ${id} not found`);
     }
 
-    const childCount = await this.categoryModel
-      .countDocuments({ parent: id })
-      .exec();
-    if (childCount > 0) {
-      throw new BadRequestException(
-        'Cannot delete a category that still has subcategories',
-      );
-    }
-
     const category = await this.connection.transaction(async (session) => {
+      // Phase 9 (decision 6): refused while anything points to it. Before,
+      // products were left pointing at a category that no longer existed.
+      // Archived products count too: they still point here.
+      // One after the other: a transaction runs one operation at a time.
+      const subcategories = await this.categoryModel
+        .countDocuments({ parent: id })
+        .session(session)
+        .exec();
+      const products = await this.connection
+        .db!.collection('products')
+        .countDocuments({ category: new Types.ObjectId(id) }, { session });
+      if (subcategories > 0 || products > 0) {
+        throw new ApiException(
+          HttpStatus.CONFLICT,
+          'CATEGORY_IN_USE',
+          'Move its products and subcategories elsewhere first',
+          { products, subcategories },
+        );
+      }
       const deleted = await this.categoryModel
         .findByIdAndDelete(id, { session })
         .exec();

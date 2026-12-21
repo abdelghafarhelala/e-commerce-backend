@@ -17,7 +17,11 @@ import {
   ProductVariantDocument,
 } from '../products/schemas/product-variant.schema';
 import { Role } from '../users/enums/role.enum';
-import { User, UserDocument } from '../users/schemas/user.schema';
+import {
+  DELETED_USER_NAME,
+  User,
+  UserDocument,
+} from '../users/schemas/user.schema';
 import { AdminOrderQueryDto, OrderListQueryDto } from './dto/order-query.dto';
 import {
   canTransition,
@@ -29,6 +33,7 @@ import {
 } from './order-state';
 import { Order, OrderDocument } from './schemas/order.schema';
 import { ProductSummaryService } from '../products/product-summary.service';
+import { CouponsService } from '../coupons/coupons.service';
 
 type Paginated<T> = { data: T[]; page: number; totalPages: number };
 
@@ -60,6 +65,7 @@ export class OrdersService {
     private readonly paymentAttempts: PaymentAttemptsService,
     private readonly summaries: ProductSummaryService,
     private readonly audit: AuditService,
+    private readonly coupons: CouponsService,
   ) {}
 
   // ===================================================================== read
@@ -104,8 +110,35 @@ export class OrdersService {
     return this.paginate(filter, query);
   }
 
-  adminFind(orderNumber: string): Promise<OrderDocument> {
-    return this.findOrThrow(this.scope(orderNumber));
+  /**
+   * The admin's order view, with who ordered it. A deleted (or, in old
+   * data, removed) user shows as "Deleted user": the order and its totals
+   * are a snapshot and never change (Phase 9, Step 4).
+   */
+  async adminFind(orderNumber: string): Promise<Record<string, unknown>> {
+    const order = await this.findOrThrow(this.scope(orderNumber));
+    const user = await this.userModel
+      .findById(order.user, { name: 1, email: 1, deletedAt: 1 })
+      .lean()
+      .exec();
+    const customer =
+      user && !user.deletedAt
+        ? {
+            id: String(order.user),
+            name: user.name,
+            email: user.email,
+            deleted: false,
+          }
+        : {
+            id: String(order.user),
+            name: DELETED_USER_NAME,
+            email: null,
+            deleted: true,
+          };
+    return {
+      ...(order.toJSON() as unknown as Record<string, unknown>),
+      customer,
+    };
   }
 
   // ==================================================================== write
@@ -293,6 +326,8 @@ export class OrdersService {
     if (movements.length) {
       await this.movementModel.insertMany(movements, { session });
     }
+    // The coupon use comes back (Phase 9): usedCount - 1, its row removed.
+    await this.coupons.releaseInTransaction(order, session);
     // No more money for this order: close attempts still open.
     await this.paymentAttempts.expireOpen(order._id, session);
     return updated;

@@ -1,7 +1,8 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { DiscountSchema } from './discount.schema';
+import { discountForApi, type Discount } from '../discount';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { integerMinorUnits } from '../../common/validators/money';
-import { DiscountType } from '../enums/discount-type.enum';
 import {
   ImageSetItemSchemaDef,
   type ImageSetItem,
@@ -13,7 +14,8 @@ export type ProductVariantDocument = HydratedDocument<ProductVariant>;
 @Schema({
   timestamps: true,
   collection: 'product_variants',
-  toJSON: { virtuals: true },
+  // The API keeps discountType / discountValue (Phase 9, Step 5).
+  toJSON: { virtuals: true, transform: discountForApi },
   toObject: { virtuals: true },
 })
 export class ProductVariant {
@@ -60,16 +62,14 @@ export class ProductVariant {
   @Prop({ type: [ImageSetItemSchemaDef], default: [] })
   imageSet!: ImageSetItem[];
 
-  @Prop({
-    type: String,
-    enum: DiscountType,
-    default: null,
-  })
-  discountType?: DiscountType | null;
-
-  /** Percentage (1-100) or amount in minor units. */
-  @Prop({ type: Number, default: null, validate: integerMinorUnits })
-  discountValue?: number | null;
+  /**
+   * The discount: { type, value } (percentage 1-100, or an amount in minor
+   * units), or null. Read and written ONLY through src/products/discount.ts.
+   * Until Phase 9 it was two fields, discountType and discountValue: the
+   * API still shows them (toJSON).
+   */
+  @Prop({ type: DiscountSchema, default: null })
+  discount?: Discount | null;
 }
 
 export const ProductVariantSchema =

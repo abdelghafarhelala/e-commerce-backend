@@ -9,11 +9,10 @@
  * day (docs/phase-6-performance.md, Step 9):
  *   db.products.hideIndex('status_1')   ...   db.products.unhideIndex(...)
  *
- *   npm run migrate:drop-unused-indexes                          # MONGO_URI from .env
- *   MONGO_URI=mongodb://... npm run migrate:drop-unused-indexes  # another database
+ *   npm run migrate                       # with every other pending migration
+ *   npm run migrate:drop-unused-indexes   # only this one, by hand
  */
-import 'dotenv/config';
-import mongoose from 'mongoose';
+import type { Migration } from '../migration-runner';
 
 const UNUSED: Record<string, string[]> = {
   products: [
@@ -26,39 +25,30 @@ const UNUSED: Record<string, string[]> = {
   product_variants: ['product_1_price_1_stock_1_isActive_1'],
 };
 
-async function main() {
-  const uri = process.env.MONGO_URI;
-  if (!uri) {
-    throw new Error('MONGO_URI is not set');
-  }
-  await mongoose.connect(uri);
-  const db = mongoose.connection.db!;
+export const migration: Migration = {
+  id: '2026-12-15-drop-unused-indexes',
+  description:
+    'Create {category, createdAt, _id}, drop 6 unused indexes (Phase 6)',
+  async up({ db, log }) {
+    // The replacement must exist BEFORE the old ones go (the admin category
+    // filter would sort in memory in between). Creating an existing index
+    // does nothing.
+    await db
+      .collection('products')
+      .createIndex({ category: 1, createdAt: -1, _id: -1 });
 
-  // The replacement must exist BEFORE the old ones go (the admin category
-  // filter would sort in memory in between). The app creates it on start
-  // too; creating an existing index does nothing.
-  await db
-    .collection('products')
-    .createIndex({ category: 1, createdAt: -1, _id: -1 });
-
-  for (const [collection, names] of Object.entries(UNUSED)) {
-    const existing = new Set(
-      (await db.collection(collection).indexes()).map((i) => i.name),
-    );
-    for (const name of names) {
-      if (!existing.has(name)) {
-        console.log(`${collection}.${name}: already gone`);
-        continue;
+    for (const [collection, names] of Object.entries(UNUSED)) {
+      const existing = new Set(
+        (await db.collection(collection).indexes()).map((i) => i.name),
+      );
+      for (const name of names) {
+        if (!existing.has(name)) {
+          log(`${collection}.${name}: already gone`);
+          continue;
+        }
+        await db.collection(collection).dropIndex(name);
+        log(`${collection}.${name}: dropped`);
       }
-      await db.collection(collection).dropIndex(name);
-      console.log(`${collection}.${name}: dropped`);
     }
-  }
-  await mongoose.disconnect();
-}
-
-main().catch(async (error) => {
-  console.error(error);
-  await mongoose.disconnect();
-  process.exit(1);
-});
+  },
+};

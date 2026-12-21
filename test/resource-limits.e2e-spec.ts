@@ -16,6 +16,9 @@ const listsFor = (variantId: string) => [
   '/users',
   '/admin/orders',
   '/admin/audit',
+  '/admin/coupons',
+  '/users/me/reviews',
+  '/users/me/wishlist',
   `/products/variants/${variantId}/inventory/movements`,
 ];
 

@@ -84,8 +84,11 @@ AppModule
 ├── OutboxModule      (transactional outbox rows + relay to the events queue)
 ├── UploadsModule     (admin uploads, image job, attaching images, nightly cleanup;
 │                      used by Products, Categories and Jobs)
-└── OrdersModule      (checkout, orders, admin orders, webhooks, payment jobs, refunds;
-                       uses CartService, AddressesService, PaymentsModule, OutboxModule)
+├── OrdersModule      (checkout, orders, admin orders, webhooks, payment jobs, refunds;
+│                      uses CartService, AddressesService, PaymentsModule, OutboxModule)
+├── CouponsModule     (coupons, redemptions, preview; used by checkout and cancel; see 14-data-modeling.md)
+├── ReviewsModule     (buyers' reviews, copied rating, nightly repair-ratings)
+└── WishlistModule    (per-product wishlist)
 ```
 
 ## Request / response conventions

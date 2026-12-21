@@ -2,6 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { Governorate } from '../../addresses/governorates';
 import { integerMinorUnits } from '../../common/validators/money';
+import { CouponType } from '../../coupons/schemas/coupon.schema';
 import { DiscountType } from '../../products/enums/discount-type.enum';
 import { ProductVariant } from '../../products/schemas/product-variant.schema';
 import { Product } from '../../products/schemas/product.schema';
@@ -69,6 +70,29 @@ export class OrderItem {
   lineTotal!: number;
 }
 export const OrderItemSchema = SchemaFactory.createForClass(OrderItem);
+
+/**
+ * The coupon as it was at checkout (Phase 9). Editing or deactivating the
+ * coupon later never changes this order.
+ */
+@Schema({ _id: false })
+export class OrderCoupon {
+  /** For cancel (gives the use back) and reports. */
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Coupon', required: true })
+  coupon!: Types.ObjectId;
+
+  @Prop({ required: true }) code!: string;
+
+  @Prop({ type: String, enum: CouponType, required: true })
+  type!: CouponType;
+
+  @Prop({ required: true }) value!: number;
+
+  /** What it took off this order, minor units. */
+  @Prop({ required: true, min: 0, validate: integerMinorUnits })
+  discount!: number;
+}
+export const OrderCouponSchema = SchemaFactory.createForClass(OrderCoupon);
 
 /** Copy of the address at checkout: later edits to the address book don't matter. */
 @Schema({ _id: false })
@@ -142,6 +166,13 @@ export class Order {
 
   @Prop({ required: true, min: 0, validate: integerMinorUnits })
   subtotal!: number;
+
+  /** Taken off the subtotal by the coupon (0 = no coupon). */
+  @Prop({ default: 0, min: 0, validate: integerMinorUnits })
+  couponDiscount!: number;
+
+  @Prop({ type: OrderCouponSchema, default: null })
+  coupon!: OrderCoupon | null;
 
   @Prop({ required: true, min: 0, validate: integerMinorUnits })
   shippingFee!: number;

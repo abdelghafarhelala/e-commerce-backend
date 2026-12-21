@@ -1,8 +1,8 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { DiscountSchema } from './discount.schema';
+import { discountForApi, type Discount } from '../discount';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { Category } from '../../categories/schemas/category.schema';
-import { integerMinorUnits } from '../../common/validators/money';
-import { DiscountType } from '../enums/discount-type.enum';
 import { ProductStatus } from '../enums/product-status.enum';
 import {
   ImageSetItemSchemaDef,
@@ -14,7 +14,8 @@ export type ProductDocument = HydratedDocument<Product>;
 @Schema({
   timestamps: true,
   collection: 'products',
-  toJSON: { virtuals: true },
+  // The API keeps discountType / discountValue (Phase 9, Step 5).
+  toJSON: { virtuals: true, transform: discountForApi },
   toObject: { virtuals: true },
 })
 export class Product {
@@ -68,16 +69,14 @@ export class Product {
   })
   status!: ProductStatus;
 
-  @Prop({
-    type: String,
-    enum: DiscountType,
-    default: null,
-  })
-  discountType?: DiscountType | null;
-
-  /** Percentage (1-100) or amount in minor units. */
-  @Prop({ type: Number, default: null, validate: integerMinorUnits })
-  discountValue?: number | null;
+  /**
+   * The discount: { type, value } (percentage 1-100, or an amount in minor
+   * units), or null. Read and written ONLY through src/products/discount.ts.
+   * Until Phase 9 it was two fields, discountType and discountValue: the
+   * API still shows them (toJSON).
+   */
+  @Prop({ type: DiscountSchema, default: null })
+  discount?: Discount | null;
 
   // ---- Variant summary (Phase 6, Step 5). A COPY of the variants, kept by
   // ProductSummaryService only: never set these anywhere else.
@@ -114,6 +113,17 @@ export class Product {
    */
   @Prop({ type: String, default: null })
   brandKey!: string | null;
+
+  // ---- Ratings (Phase 9, Step 2). A COPY of the visible reviews, changed
+  // only by ReviewsService with $inc, in the same transaction as the review.
+  // A sum and a count (not an average): $inc never rounds, works in any
+  // order, and the average is ratingSum / ratingCount when shown.
+
+  @Prop({ type: Number, default: 0, min: 0 })
+  ratingSum!: number;
+
+  @Prop({ type: Number, default: 0, min: 0 })
+  ratingCount!: number;
 }
 
 export const ProductSchema = SchemaFactory.createForClass(Product);

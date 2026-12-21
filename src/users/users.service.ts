@@ -2,7 +2,9 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
+import bcrypt from 'bcrypt';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types, UpdateQuery } from 'mongoose';
 import { changesBetween } from '../audit/audit-changes';
@@ -13,7 +15,24 @@ import { Session, SessionDocument } from '../auth/schemas/session.schema';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateMeDto } from './dto/update-me.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
-import { User, UserDocument } from './schemas/user.schema';
+import {
+  DELETED_USER_NAME,
+  NOT_DELETED,
+  User,
+  UserDocument,
+} from './schemas/user.schema';
+
+/**
+ * What else belongs to a user and goes with the account (Phase 9, Step 4).
+ * Orders, reviews and audit lines are NOT here: they stay.
+ */
+const OWNED_COLLECTIONS = [
+  'sessions',
+  'addresses',
+  'carts',
+  'wishlist_items',
+  'one_time_tokens',
+];
 
 @Injectable()
 export class UsersService {
@@ -64,8 +83,8 @@ export class UsersService {
   ): Promise<{ data: User[]; page: number; totalPages: number }> {
     const skip = (page - 1) * limit;
     const [data, total] = await Promise.all([
-      this.userModel.find().skip(skip).limit(limit).exec(),
-      this.userModel.countDocuments().exec(),
+      this.userModel.find(NOT_DELETED).skip(skip).limit(limit).exec(),
+      this.userModel.countDocuments(NOT_DELETED).exec(),
     ]);
     return {
       data,
@@ -75,7 +94,9 @@ export class UsersService {
   }
 
   async findOne(id: string): Promise<User> {
-    const user = await this.userModel.findById(id).exec();
+    const user = Types.ObjectId.isValid(id)
+      ? await this.userModel.findOne({ _id: id, ...NOT_DELETED }).exec()
+      : null;
     if (!user) {
       throw new NotFoundException(`User ${id} not found`);
     }
@@ -181,7 +202,7 @@ export class UsersService {
 
   findByEmail(email: string): Promise<UserDocument | null> {
     return this.userModel
-      .findOne({ email: email.toLowerCase() })
+      .findOne({ email: email.toLowerCase(), ...NOT_DELETED })
       .select('+password')
       .exec();
   }
@@ -192,33 +213,99 @@ export class UsersService {
     session?: ClientSession,
   ): Promise<UserDocument | null> {
     return this.userModel
-      .findById(id)
+      .findOne({ _id: id, ...NOT_DELETED })
       .session(session ?? null)
       .exec();
   }
 
-  async remove(id: string): Promise<User> {
-    const user = await this.connection.transaction(async (session) => {
-      const deleted = await this.userModel
-        .findByIdAndDelete(id, { session })
+  /** DELETE /users/:id (admin). Logged in the audit log. */
+  async remove(id: string): Promise<{ id: string; deleted: true }> {
+    return this.deleteAccount(id, { byAdmin: true });
+  }
+
+  /**
+   * DELETE /users/me ("delete my account"; app stores ask for it). The
+   * password again: a phone left unlocked must not be enough.
+   */
+  async removeMe(
+    id: string,
+    password: string,
+  ): Promise<{ id: string; deleted: true }> {
+    const user = await this.userModel
+      .findOne({ _id: id, ...NOT_DELETED })
+      .select('+password')
+      .exec();
+    if (!user?.password || !(await bcrypt.compare(password, user.password))) {
+      throw new UnauthorizedException('Wrong password');
+    }
+    return this.deleteAccount(id, { byAdmin: false });
+  }
+
+  /**
+   * Soft delete + anonymize, in ONE transaction (decision 5):
+   * 1. the row stays (orders, reviews, audit lines point to it), but its
+   *    personal data is replaced: the old email can sign up again;
+   * 2. what only matters to the person goes: sessions, addresses, cart,
+   *    wishlist, pending email links;
+   * 3. their reviews stay, shown as "Deleted user".
+   * Then every token they still hold stops working.
+   */
+  private async deleteAccount(
+    id: string,
+    { byAdmin }: { byAdmin: boolean },
+  ): Promise<{ id: string; deleted: true }> {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new NotFoundException(`User ${id} not found`);
+    }
+    const _id = new Types.ObjectId(id);
+    await this.connection.transaction(async (session) => {
+      const before = await this.userModel
+        .findOneAndUpdate(
+          { _id, ...NOT_DELETED },
+          {
+            $set: {
+              deletedAt: new Date(),
+              // .invalid is reserved by the internet standards (RFC 2606):
+              // it can never receive mail. Unique, because the id is.
+              email: `deleted-${id}@deleted.invalid`,
+              name: DELETED_USER_NAME,
+              phone: null,
+              emailVerifiedAt: null,
+            },
+            $unset: { password: 1 },
+          },
+          { new: false, session },
+        )
         .exec();
-      if (!deleted) {
+      if (!before) {
         throw new NotFoundException(`User ${id} not found`);
       }
-      await this.audit.record(
-        {
-          action: 'user.delete',
-          target: { kind: 'user', id: deleted._id },
-          changes: { email: deleted.email, role: deleted.role },
-        },
-        session,
-      );
-      return deleted;
+      const db = this.connection.db!;
+      for (const name of OWNED_COLLECTIONS) {
+        await db.collection(name).deleteMany({ user: _id }, { session });
+      }
+      await db
+        .collection('reviews')
+        .updateMany(
+          { user: _id },
+          { $set: { authorName: DELETED_USER_NAME } },
+          { session },
+        );
+      if (byAdmin) {
+        await this.audit.record(
+          {
+            action: 'user.delete',
+            target: { kind: 'user', id: _id },
+            changes: { email: before.email, role: before.role },
+          },
+          session,
+        );
+      }
     });
-    // Their tokens are signed and not expired: without this, they'd keep
-    // working for up to 15 minutes. (Refresh already fails: no user.)
+    // Their access tokens are signed and not expired: without this, they'd
+    // keep working for up to 15 minutes. (Refresh fails: no sessions left.)
     await this.revocations.revokeTokensIssuedBefore(id);
-    return user;
+    return { id, deleted: true };
   }
 
   private throwIfDuplicateEmail(error: unknown): void {

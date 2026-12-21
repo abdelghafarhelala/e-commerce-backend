@@ -36,6 +36,7 @@ const EXPECTED: Record<string, Access> = {
   'GET /store/products/suggest': 'public',
   'GET /store/products/:slug': 'public',
   'GET /store/categories/tree': 'public',
+  'GET /store/products/:slug/reviews': 'public',
   // Called by the payment provider: checked by its signature (HMAC) instead.
   'POST /payments/webhooks/:provider': 'public',
   'GET /payments/return': 'public',
@@ -45,6 +46,7 @@ const EXPECTED: Record<string, Access> = {
   'PATCH /cart/items/:variantId': 'guest-or-user',
   'DELETE /cart/items/:variantId': 'guest-or-user',
   'DELETE /cart': 'guest-or-user',
+  'POST /cart/coupon/preview': 'guest-or-user', // rate limited: 30 a minute
 
   'POST /auth/verify-email/resend': 'user',
   'POST /auth/logout': 'user',
@@ -53,6 +55,7 @@ const EXPECTED: Record<string, Access> = {
   'POST /cart/merge': 'user',
   'GET /users/me': 'user',
   'PATCH /users/me': 'user',
+  'DELETE /users/me': 'user', // needs the password again
   'GET /addresses': 'user',
   'POST /addresses': 'user',
   'PATCH /addresses/:id': 'user',
@@ -63,6 +66,13 @@ const EXPECTED: Record<string, Access> = {
   'GET /orders/:orderNumber': 'user',
   'POST /orders/:orderNumber/cancel': 'user',
   'POST /orders/:orderNumber/pay': 'user',
+  'POST /products/:productId/reviews': 'user', // buyers only: checked in the service
+  'PATCH /reviews/:id': 'user', // the author only
+  'DELETE /reviews/:id': 'user',
+  'GET /users/me/reviews': 'user',
+  'GET /users/me/wishlist': 'user',
+  'PUT /users/me/wishlist/:productId': 'user',
+  'DELETE /users/me/wishlist/:productId': 'user',
   // The admin catalog API. Before Phase 8 any logged-in user could read it,
   // drafts included (GET /products?status=draft). Shoppers use /store.
   'GET /attributes': 'admin',
@@ -106,6 +116,13 @@ const EXPECTED: Record<string, Access> = {
   'POST /admin/uploads/cleanup': 'admin',
   'POST /admin/uploads/:id/complete': 'admin',
   'GET /admin/uploads/:id': 'admin',
+  'POST /admin/coupons': 'admin',
+  'GET /admin/coupons': 'admin',
+  'GET /admin/coupons/:id': 'admin',
+  'PATCH /admin/coupons/:id': 'admin',
+  'POST /admin/coupons/:id/deactivate': 'admin',
+  'POST /admin/reviews/:id/hide': 'admin',
+  'POST /admin/reviews/:id/unhide': 'admin',
 };
 
 interface Route {
