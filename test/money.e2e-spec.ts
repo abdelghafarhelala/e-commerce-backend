@@ -41,8 +41,8 @@ describe('Money as integers (e2e)', () => {
         name: 'Decimal discount',
         slug: 'decimal-discount',
         category: new Types.ObjectId(categoryId),
-        discountType: 'amount',
-        discountValue: 9.99,
+        // Stored as { type, value } since Phase 9: the rule moved with it.
+        discount: { type: 'amount', value: 9.99 },
       }),
     ).rejects.toThrow(/integer/);
   });

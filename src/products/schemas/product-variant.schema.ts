@@ -3,7 +3,6 @@ import { DiscountSchema } from './discount.schema';
 import { discountForApi, type Discount } from '../discount';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { integerMinorUnits } from '../../common/validators/money';
-import { DiscountType } from '../enums/discount-type.enum';
 import {
   ImageSetItemSchemaDef,
   type ImageSetItem,
@@ -63,27 +62,13 @@ export class ProductVariant {
   @Prop({ type: [ImageSetItemSchemaDef], default: [] })
   imageSet!: ImageSetItem[];
 
-  @Prop({
-    type: String,
-    enum: DiscountType,
-    default: null,
-  })
-  discountType?: DiscountType | null;
-
-  /** Percentage (1-100) or amount in minor units. */
-  @Prop({ type: Number, default: null, validate: integerMinorUnits })
-  discountValue?: number | null;
-
   /**
-   * The new shape (Phase 9, Step 5): { type, value } or null. Read and
-   * written ONLY through src/products/discount.ts.
-   *
-   * NO default here, on purpose: Mongoose applies defaults when it READS a
-   * document, so `default: null` made every old document look like "no
-   * discount" and hid its discountType/discountValue (full price charged).
-   * Missing must stay missing until the migration fills it.
+   * The discount: { type, value } (percentage 1-100, or an amount in minor
+   * units), or null. Read and written ONLY through src/products/discount.ts.
+   * Until Phase 9 it was two fields, discountType and discountValue: the
+   * API still shows them (toJSON).
    */
-  @Prop({ type: DiscountSchema })
+  @Prop({ type: DiscountSchema, default: null })
   discount?: Discount | null;
 }
 

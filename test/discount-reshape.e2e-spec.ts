@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { getConnectionToken } from '@nestjs/mongoose';
 import type { Db } from 'mongodb';
 import { Connection, Types } from 'mongoose';
 import { migration as fillDiscount } from '../src/database/migrations/2026-12-21-fill-discount-object';
-import { ProductSummaryService } from '../src/products/product-summary.service';
+import { migration as dropOld } from '../src/database/migrations/2026-12-22-drop-old-discount-fields';
 import { shopHelpers } from './utils/shop';
 import { createTestApp, TestContext } from './utils/test-app';
 import { bearer } from './utils/users';
@@ -62,14 +64,17 @@ describe('Reshaping the discount fields (e2e)', () => {
     };
   }
 
-  describe('5.1 expand: write both shapes, read either', () => {
-    it('the app writes BOTH shapes, on products and variants', async () => {
+  // 5.1 (expand) wrote BOTH shapes and read either; its tests were in that
+  // commit. Since 5.3 (contract) only the new shape exists: these check it.
+  describe('5.3 contract: only `discount` is written and read', () => {
+    it('products and variants store only `discount`; removing a discount stores null', async () => {
       const p = await discounted();
-      expect(await raw('products', p.productId)).toMatchObject({
+      const product = await raw('products', p.productId);
+      expect(product).toMatchObject({
         discount: { type: 'percentage', value: 10 },
-        discountType: 'percentage',
-        discountValue: 10,
       });
+      expect(product).not.toHaveProperty('discountType');
+      expect(product).not.toHaveProperty('discountValue');
 
       const v = await t
         .http()
@@ -83,60 +88,31 @@ describe('Reshaping the discount fields (e2e)', () => {
           discountValue: 5000,
         })
         .expect(201);
-      expect(
-        await raw('product_variants', v.body.data.id as string),
-      ).toMatchObject({
+      const variant = await raw('product_variants', v.body.data.id as string);
+      expect(variant).toMatchObject({
         discount: { type: 'amount', value: 5000 },
-        discountType: 'amount',
-        discountValue: 5000,
       });
+      expect(variant).not.toHaveProperty('discountType');
 
-      // Removing the discount clears both.
       await t
         .http()
         .patch(`/products/${p.productId}`)
         .set(shop.admin())
         .send({ discountType: null, discountValue: null })
         .expect(200);
+      expect((await raw('products', p.productId))!.discount).toBeNull();
+    });
+
+    it('the shop, the cart and checkout all charge the discounted price', async () => {
+      const p = await discounted(20000);
+      expect(await pricesFor(p)).toEqual({
+        page: 18000,
+        cart: 18000,
+        order: 18000,
+      });
       expect(await raw('products', p.productId)).toMatchObject({
-        discount: null,
-        discountType: null,
-        discountValue: null,
-      });
-    });
-
-    it('OLD data (only discountType/discountValue) is still priced right in the shop, the cart and checkout', async () => {
-      const p = await discounted(20000);
-      // As if saved before this deploy: no `discount` field at all.
-      await db
-        .collection('products')
-        .updateOne(
-          { _id: new Types.ObjectId(p.productId) },
-          { $unset: { discount: '' } },
-        );
-      await t.app.get(ProductSummaryService).refresh(p.productId);
-
-      expect(await pricesFor(p)).toEqual({
-        page: 18000,
-        cart: 18000,
-        order: 18000,
-      });
-      const doc = await raw('products', p.productId);
-      expect(doc).toMatchObject({ minPrice: 18000, hasDiscount: true });
-    });
-
-    it('NEW data (only `discount`) is priced right too', async () => {
-      const p = await discounted(20000);
-      await db
-        .collection('products')
-        .updateOne(
-          { _id: new Types.ObjectId(p.productId) },
-          { $unset: { discountType: '', discountValue: '' } },
-        );
-      expect(await pricesFor(p)).toEqual({
-        page: 18000,
-        cart: 18000,
-        order: 18000,
+        minPrice: 18000,
+        hasDiscount: true,
       });
     });
 
@@ -151,6 +127,7 @@ describe('Reshaping the discount fields (e2e)', () => {
         discountType: 'percentage',
         discountValue: 10,
       });
+      expect(res.body.data).not.toHaveProperty('discount');
       const store = await t.http().get(`/store/products/${p.slug}`).expect(200);
       expect(store.body.data.variants[0].effectiveDiscount).toEqual({
         discountType: 'percentage',
@@ -177,17 +154,74 @@ describe('Reshaping the discount fields (e2e)', () => {
       });
       expect(order!.items[0].discount).toBeUndefined();
     });
+
+    it('the drop migration removes the old fields, but never from a document that has no `discount` yet', async () => {
+      const done = await discounted();
+      const notFilled = await shop.product();
+      // Leftovers, as after deploy 2: both shapes on one, only the old on the other.
+      await db
+        .collection('products')
+        .updateOne(
+          { _id: new Types.ObjectId(done.productId) },
+          { $set: { discountType: 'percentage', discountValue: 10 } },
+        );
+      await db.collection('products').updateOne(
+        { _id: new Types.ObjectId(notFilled.productId) },
+        {
+          $unset: { discount: '' },
+          $set: { discountType: 'amount', discountValue: 500 },
+        },
+      );
+
+      const lines: string[] = [];
+      await dropOld.up({ db, log: (l) => lines.push(l) });
+      const text = lines.join('\n');
+      expect(text).toContain('products: 1 cleaned');
+      expect(text).toContain('products: 1 still without `discount`');
+
+      expect(await raw('products', done.productId)).not.toHaveProperty(
+        'discountType',
+      );
+      // Kept: its discount would be LOST. Run the fill migration first.
+      expect(await raw('products', notFilled.productId)).toMatchObject({
+        discountType: 'amount',
+        discountValue: 500,
+      });
+
+      lines.length = 0;
+      await dropOld.up({ db, log: (l) => lines.push(l) });
+      expect(lines.join('\n')).toContain('products: 0 cleaned');
+    });
+
+    it('the stored-data code no longer names the old fields (the API DTOs, pricing and order snapshots still do: that is the API shape)', () => {
+      const files = [
+        'src/products/schemas/product.schema.ts',
+        'src/products/schemas/product-variant.schema.ts',
+        'src/products/product-summary.ts',
+        'src/products/product-summary.service.ts',
+        'src/database/seed.ts',
+      ];
+      for (const file of files) {
+        const code = readFileSync(join(__dirname, '..', file), 'utf8');
+        const uses = code
+          .split('\n')
+          .filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line)) // comments may tell the story
+          .filter((line) => /discountType|discountValue/.test(line));
+        expect({ file, uses }).toEqual({ file, uses: [] });
+      }
+    });
   });
 
   describe('5.2 migrate: fill `discount` on every old document', () => {
     /** Turns a product and its variant into "saved before the expand deploy". */
     async function makeOld(p: { productId: string; variantId: string }) {
-      await db
-        .collection('products')
-        .updateOne(
-          { _id: new Types.ObjectId(p.productId) },
-          { $unset: { discount: '' } },
-        );
+      await db.collection('products').updateOne(
+        { _id: new Types.ObjectId(p.productId) },
+        {
+          $unset: { discount: '' },
+          $set: { discountType: 'percentage', discountValue: 10 },
+        },
+      );
       await db.collection('product_variants').updateOne(
         { _id: new Types.ObjectId(p.variantId) },
         {
