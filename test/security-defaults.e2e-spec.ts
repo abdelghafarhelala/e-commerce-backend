@@ -154,7 +154,7 @@ describe('Security defaults (e2e)', () => {
       await t.http().get('/test-probe/crash?token=abc123').expect(500);
       expect(logged).toHaveBeenCalledTimes(1);
       const [message, stack] = logged.mock.calls[0] as [string, string];
-      expect(message).toContain('GET /test-probe/crash');
+      expect(message).toContain('GET /v1/test-probe/crash');
       expect(message).toContain('secret-host');
       expect(stack).toContain('ProbeController.crash');
       // The query string can hold tokens (reset links): never logged.

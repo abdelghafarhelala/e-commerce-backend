@@ -9,6 +9,7 @@ import { CacheService } from '../../src/cache/cache.service';
 import { configureApp } from '../../src/app.setup';
 import { ConfigService } from '@nestjs/config';
 import { assertTestBucket } from './storage';
+import { API_VERSION, isUnversioned } from '../../src/common/versioning';
 import Redis from 'ioredis';
 import { APP_ROLE, REDIS_CLIENT, type AppRole } from '../../src/jobs/queues';
 import { resetQueues } from './jobs';
@@ -19,7 +20,10 @@ export const ADMIN = { email: 'admin@test.com', password: 'Admin12345' };
 
 export interface TestContext {
   app: INestApplication<App>;
+  /** Calls /v1/... (Phase 11), except the addresses that never move. */
   http: () => ReturnType<typeof request>;
+  /** Calls the path exactly as written (old addresses, Phase 11 tests). */
+  rawHttp: () => ReturnType<typeof request>;
   getModel: <T>(name: string) => Model<T>;
   resetDb: () => Promise<void>;
   loginAsAdmin: () => Promise<string>;
@@ -87,12 +91,39 @@ export async function createTestApp(
   // Same rule for files: never delete files from a real bucket.
   assertTestBucket(app.get(ConfigService).get<string>('STORAGE_BUCKET'));
 
-  const http = () => request(app.getHttpServer());
+  const rawHttp = () => request(app.getHttpServer());
+  // Phase 11, Step 3: the tests call what the Flutter app will call,
+  // /v1/products, written once here instead of in 600 tests.
+  const versioned = (path: string) =>
+    path.startsWith('/') && !isUnversioned(path.split('?')[0])
+      ? `/v${API_VERSION}${path}`
+      : path;
+  const http = () => {
+    const agent = rawHttp();
+    return new Proxy(agent, {
+      get(target, prop, receiver) {
+        const value: unknown = Reflect.get(target, prop, receiver);
+        if (
+          typeof value === 'function' &&
+          ['get', 'post', 'put', 'patch', 'delete'].includes(String(prop))
+        ) {
+          return (path: string, ...rest: unknown[]) =>
+            (value as (...args: unknown[]) => unknown).call(
+              target,
+              versioned(path),
+              ...rest,
+            );
+        }
+        return value;
+      },
+    });
+  };
   const getModel = <T>(name: string) => app.get<Model<T>>(getModelToken(name));
 
   return {
     app,
     http,
+    rawHttp,
     getModel,
     resetDb: async () => {
       await Promise.all([

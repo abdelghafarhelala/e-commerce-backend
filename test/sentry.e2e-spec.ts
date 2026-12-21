@@ -89,7 +89,7 @@ describe('Crash reports (e2e)', () => {
     expect(more).toHaveLength(0);
     expect(event.tags).toMatchObject({
       requestId: 'sentry-req-1',
-      route: 'GET /test-sentry/crash',
+      route: 'GET /v1/test-sentry/crash',
     });
     expect(event.exception?.values?.[0]?.value).toBe(
       'sentry probe: the database said no',

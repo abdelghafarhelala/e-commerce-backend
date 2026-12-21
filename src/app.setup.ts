@@ -5,6 +5,7 @@ import type { Express } from 'express';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { RejectOperatorsPipe } from './common/pipes/reject-operators.pipe';
+import { enableApiVersions } from './common/versioning';
 import { requestContext } from './common/request-context';
 
 const LOCALHOST = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
@@ -65,6 +66,8 @@ export function configureApp(app: INestApplication): void {
   // First: everything after it (guards, services) can see which request it is.
   app.use(requestContext());
   app.use(securityHeaders());
+  // /v1/... (Phase 11, Step 3). Before the routes are registered (init).
+  enableApiVersions(app);
   app.enableCors(buildCorsOptions(config));
   app.useGlobalPipes(
     // Runs first: no MongoDB operator keys ("$ne", "$where"...) get in.

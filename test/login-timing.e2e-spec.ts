@@ -50,11 +50,23 @@ describe('Login timing (e2e)', () => {
       missing.push(b.ms);
     }
 
-    const avg = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
-    const ratio = avg(missing) / avg(known);
+    // The MEDIAN (the middle value), not the average: one slow moment (a
+    // garbage-collection pause while 3 other test files run, Phase 10's
+    // parallel e2e) pulls an average far, the middle value barely moves.
+    // A real leak still shows: skipping bcrypt for unknown emails makes
+    // EVERY one of them tens of ms faster (Phase 11 made this change after
+    // two failed parallel runs; breaking the dummy hash still fails it).
+    const median = (xs: number[]) => {
+      const sorted = [...xs].sort((x, y) => x - y);
+      const mid = Math.floor(sorted.length / 2);
+      return sorted.length % 2
+        ? sorted[mid]
+        : (sorted[mid - 1] + sorted[mid]) / 2;
+    };
+    const ratio = median(missing) / median(known);
     console.log(
-      `login timing: real email ${avg(known).toFixed(1)} ms, ` +
-        `unknown email ${avg(missing).toFixed(1)} ms, ratio ${ratio.toFixed(2)}`,
+      `login timing: real email ${median(known).toFixed(1)} ms, ` +
+        `unknown email ${median(missing).toFixed(1)} ms, ratio ${ratio.toFixed(2)}`,
     );
     // Measuring coverage adds bookkeeping to every line that runs, and not
     // evenly: the ratio went to 1.47 under `test:cov:all` but is 0.98-1.01

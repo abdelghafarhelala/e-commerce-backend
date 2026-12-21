@@ -1,4 +1,4 @@
-import { Controller, Get, Inject } from '@nestjs/common';
+import { Controller, Get, Inject, VERSION_NEUTRAL } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   HealthCheck,
@@ -30,7 +30,8 @@ export const HEALTH_TIMEOUT_MS = 1000;
  */
 @ApiTags('health')
 @SkipThrottle()
-@Controller('health')
+// The platform has this address saved: it never gets a version.
+@Controller({ path: 'health', version: VERSION_NEUTRAL })
 export class HealthController {
   constructor(
     private readonly health: HealthCheckService,

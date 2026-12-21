@@ -81,7 +81,7 @@ describe('Structured logs (e2e)', () => {
     const [line] = ofRequest('support-ticket-42');
     expect(line).toMatchObject({
       level: LEVEL.info,
-      req: { method: 'GET', url: '/store/products?limit=2' },
+      req: { method: 'GET', url: '/v1/store/products?limit=2' },
       res: { statusCode: 200 },
     });
     expect(line.responseTime).toEqual(expect.any(Number));
