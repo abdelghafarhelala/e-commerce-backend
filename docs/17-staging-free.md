@@ -127,7 +127,7 @@ Values marked `sync: false` are asked only on this first creation. To change one
 
 The staging database is empty. Fill it **once**, from your Mac:
 
-1. Copy [`.env.staging.example`](../.env.staging.example) to **`.env.staging`** (never committed: `.gitignore` already covers it). Fill in `MONGO_URI`, the five `STORAGE_*` values (the same as on Render), and an admin email and a long password of yours (`SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`).
+1. Copy [`staging-seed.env.example`](../staging-seed.env.example) to **`.env.staging`** (never committed: `.gitignore` already covers it). Fill in `MONGO_URI`, the five `STORAGE_*` values (the same as on Render), and an admin email and a long password of yours (`SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`).
 2. With Docker running (`npm run db:up`):
 
    ```bash
