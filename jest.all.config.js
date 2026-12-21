@@ -8,11 +8,12 @@
 // - testTimeout is a global option: set inside a project it is ignored and
 //   the slow e2e tests time out after the default 5 seconds.
 const pkg = require('./package.json');
-const e2e = require('./test/jest-e2e.json');
+const e2e = require('./test/jest-e2e.config.js');
 
 module.exports = {
   rootDir: __dirname,
   testTimeout: e2e.testTimeout,
+  maxWorkers: e2e.maxWorkers,
   projects: [
     {
       displayName: 'unit',

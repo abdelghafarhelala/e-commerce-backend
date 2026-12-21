@@ -37,8 +37,9 @@ interface ProfileEntry {
 
 /**
  * Runs `fn` with MongoDB's profiler on, and returns every database question
- * it caused, in order. Works because e2e tests run one at a time
- * (--runInBand): nothing else talks to the test database meanwhile.
+ * it caused, in order. Works because each Jest worker has its OWN test
+ * database (Phase 10, Step 4) and runs one file at a time: nothing else
+ * talks to this database meanwhile.
  *
  * Why the profiler and not explain()? explain() needs a COPY of the query,
  * and a copy can drift from what the code really sends. The profiler records

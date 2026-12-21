@@ -32,13 +32,13 @@ export interface TestContext {
  * from 127.0.0.1, so without this they would use up each other's limits.
  */
 async function clearRateLimits(redis: Redis): Promise<void> {
-  const keys = await redis.keys('test:rate:*');
+  const keys = await redis.keys(`${process.env.QUEUE_PREFIX}:rate:*`);
   if (keys.length) {
     await redis.del(...keys);
   }
 }
 
-/** Builds the real app (same configureApp as main.ts) against ecommerce_test. */
+/** Builds the real app (same configureApp as main.ts) against this worker's _test database. */
 export async function createTestApp(
   options: {
     role?: AppRole;

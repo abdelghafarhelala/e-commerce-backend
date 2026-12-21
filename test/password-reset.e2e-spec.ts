@@ -19,7 +19,7 @@ describe('Password reset (e2e)', () => {
     await t.getModel('OneTimeToken').syncIndexes();
     fakeEmails(t.app).reset();
     const redis = t.app.get<Redis>(REDIS_CLIENT);
-    const keys = await redis.keys('test:rate:*');
+    const keys = await redis.keys(`${process.env.QUEUE_PREFIX}:rate:*`);
     if (keys.length) {
       await redis.del(...keys);
     }

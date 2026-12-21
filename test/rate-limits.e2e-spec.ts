@@ -94,7 +94,7 @@ describe('Rate limits (e2e)', () => {
       // "Move the clock": end every window now instead of waiting 15
       // minutes. A window that is over is a counter that is gone, so delete
       // them (no need to wait even 20 ms for them to expire).
-      const keys = await redis.keys('test:rate:*');
+      const keys = await redis.keys(`${process.env.QUEUE_PREFIX}:rate:*`);
       await redis.del(...keys);
       await login(email, PASSWORD).expect(200);
     });
