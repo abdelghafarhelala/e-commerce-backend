@@ -1,3 +1,4 @@
+import { DISCOUNT_PROJECTION } from './discount';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { CacheService } from '../cache/cache.service';
@@ -20,8 +21,7 @@ const VARIANT_FIELDS = {
   price: 1,
   stock: 1,
   isActive: 1,
-  discountType: 1,
-  discountValue: 1,
+  ...DISCOUNT_PROJECTION,
 } as const;
 
 type LeanSummaryVariant = SummaryVariant & { product: Types.ObjectId };
@@ -60,7 +60,7 @@ export class ProductSummaryService {
     session: ClientSession | null = null,
   ): Promise<ProductSummary | null> {
     const product = await this.productModel
-      .findById(productId, { discountType: 1, discountValue: 1, slug: 1 })
+      .findById(productId, { ...DISCOUNT_PROJECTION, slug: 1 })
       .session(session)
       .lean<LeanSummaryProduct>()
       .exec();
@@ -124,8 +124,7 @@ export class ProductSummaryService {
       const products: LeanSummaryProduct[] = await this.productModel
         .find(lastId ? { _id: { $gt: lastId } } : {}, {
           slug: 1,
-          discountType: 1,
-          discountValue: 1,
+          ...DISCOUNT_PROJECTION,
           minPrice: 1,
           maxPrice: 1,
           inStock: 1,

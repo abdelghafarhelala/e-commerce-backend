@@ -33,6 +33,7 @@ import {
   toCursorPage,
 } from '../common/pagination/cursor';
 import { CacheService } from '../cache/cache.service';
+import { discountFields, discountOf } from './discount';
 import { ApiException } from '../common/errors/api-exception';
 import {
   brandKeyOf,
@@ -212,8 +213,7 @@ export class ProductsService {
                 brand: dto.brand,
                 brandKey: brandKeyOf(dto.brand),
                 status: dto.status ?? ProductStatus.Draft,
-                discountType: dto.discountType ?? null,
-                discountValue: dto.discountValue ?? null,
+                ...discountFields(dto.discountType, dto.discountValue),
               },
             ],
             { session },
@@ -502,12 +502,11 @@ export class ProductsService {
 
     const product = await this.findProductOrThrow(id);
 
+    const current = discountOf(product);
     const nextType =
-      dto.discountType !== undefined ? dto.discountType : product.discountType;
+      dto.discountType !== undefined ? dto.discountType : current?.type;
     const nextValue =
-      dto.discountValue !== undefined
-        ? dto.discountValue
-        : product.discountValue;
+      dto.discountValue !== undefined ? dto.discountValue : current?.value;
     this.assertDiscountPair(nextType, nextValue, 'product');
 
     const payload: Record<string, unknown> = { ...dto };
@@ -521,9 +520,16 @@ export class ProductsService {
     if (dto.brand !== undefined) {
       payload.brandKey = brandKeyOf(dto.brand);
     }
-    if (dto.discountType === null) {
-      payload.discountType = null;
-      payload.discountValue = null;
+    // The discount is written only through discountFields (Phase 9, Step 5).
+    delete payload.discountType;
+    delete payload.discountValue;
+    if (dto.discountType !== undefined || dto.discountValue !== undefined) {
+      Object.assign(
+        payload,
+        dto.discountType === null
+          ? discountFields(null, null)
+          : discountFields(nextType, nextValue),
+      );
     }
 
     try {
@@ -703,12 +709,11 @@ export class ProductsService {
     const product = await this.findProductOrThrow(productId);
     const variant = await this.findVariantForProduct(productId, variantId);
 
+    const current = discountOf(variant);
     const nextType =
-      dto.discountType !== undefined ? dto.discountType : variant.discountType;
+      dto.discountType !== undefined ? dto.discountType : current?.type;
     const nextValue =
-      dto.discountValue !== undefined
-        ? dto.discountValue
-        : variant.discountValue;
+      dto.discountValue !== undefined ? dto.discountValue : current?.value;
     this.assertDiscountPair(nextType, nextValue, 'variant');
 
     const nextPrice = dto.price ?? variant.price;
@@ -730,9 +735,15 @@ export class ProductsService {
     if (dto.sku) {
       payload.sku = dto.sku.trim().toUpperCase();
     }
-    if (dto.discountType === null) {
-      payload.discountType = null;
-      payload.discountValue = null;
+    delete payload.discountType;
+    delete payload.discountValue;
+    if (dto.discountType !== undefined || dto.discountValue !== undefined) {
+      Object.assign(
+        payload,
+        dto.discountType === null
+          ? discountFields(null, null)
+          : discountFields(nextType, nextValue),
+      );
     }
 
     try {
@@ -968,8 +979,7 @@ export class ProductsService {
           lowStockThreshold: dto.lowStockThreshold ?? 5,
           isActive: dto.isActive ?? true,
           ...images,
-          discountType: dto.discountType ?? null,
-          discountValue: dto.discountValue ?? null,
+          ...discountFields(dto.discountType, dto.discountValue),
         },
       ],
       { session },

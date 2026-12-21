@@ -18,6 +18,7 @@ import { AppModule } from '../app.module';
 import { Attribute } from '../attributes/schemas/attribute.schema';
 import { Category } from '../categories/schemas/category.schema';
 import { DiscountType } from '../products/enums/discount-type.enum';
+import { discountFields } from '../products/discount';
 import { InventoryMovementType } from '../products/enums/inventory-movement-type.enum';
 import { brandKeyOf, normalizeSearchText } from '../common/text/search-text';
 import { ProductStatus } from '../products/enums/product-status.enum';
@@ -284,8 +285,10 @@ async function bootstrap() {
         { weight: 1, value: ProductStatus.Draft },
         { weight: 1, value: ProductStatus.Archived },
       ]),
-      discountType: hasDiscount ? DiscountType.Percentage : null,
-      discountValue: hasDiscount ? faker.number.int({ min: 5, max: 40 }) : null,
+      ...discountFields(
+        hasDiscount ? DiscountType.Percentage : null,
+        hasDiscount ? faker.number.int({ min: 5, max: 40 }) : null,
+      ),
       createdAt,
       updatedAt: createdAt,
     };
@@ -319,10 +322,10 @@ async function bootstrap() {
           lowStockThreshold: 5,
           isActive: faker.datatype.boolean({ probability: 0.95 }),
           images: [],
-          discountType: variantDiscount ? DiscountType.Percentage : null,
-          discountValue: variantDiscount
-            ? faker.number.int({ min: 5, max: 30 })
-            : null,
+          ...discountFields(
+            variantDiscount ? DiscountType.Percentage : null,
+            variantDiscount ? faker.number.int({ min: 5, max: 30 }) : null,
+          ),
           createdAt,
           updatedAt: createdAt,
         };
