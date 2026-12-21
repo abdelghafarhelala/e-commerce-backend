@@ -47,6 +47,7 @@
 | [phase-7-files-images.md](./phase-7-files-images.md) | Phase 7: object storage (MinIO/S3/R2), pre-signed uploads, checking real file content, WebP sizes in a background job, EXIF removal, immutable public images, orphan cleanup |
 | [phase-8-security.md](./phase-8-security.md) | Phase 8: helmet, trusted proxy IP, Redis rate limits (login per IP + email), timing-safe login, password rules, email verification, revoking access tokens, NoSQL injection and mass assignment tests, route/ownership checks, audit log, JWT key rotation, OWASP API Top 10 |
 | [phase-9-data-modeling.md](./phase-9-data-modeling.md) | Phase 9: migration runner, coupons (race on the last use, once per customer), reviews with a copied rating and nightly repair, wishlist without N+1, soft delete and anonymized users, expand → migrate → contract |
+| [phase-10-testing.md](./phase-10-testing.md) | Phase 10: fix the test scripts and measure coverage, fill the gaps (money rules, attributes), a sign-up-to-review smoke test, no real-time waits and no flaky tests, parallel e2e, contract tests for fakes, mutation testing |
 
 ## Related frontend
 
