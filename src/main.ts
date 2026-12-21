@@ -1,3 +1,5 @@
+// First: error reporting starts before the rest of the app loads (Phase 11).
+import './instrument';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';

@@ -121,6 +121,12 @@ export const envValidationSchema = Joi.object({
   LOG_LEVEL: Joi.string()
     .valid('fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent')
     .default('info'),
+  // Phase 11, Step 2: crash reports. Empty: Sentry is off.
+  SENTRY_DSN: Joi.string().uri().allow('').optional(),
+  // "staging" or "production": which copy a crash came from.
+  SENTRY_ENVIRONMENT: Joi.string().allow('').optional(),
+  // The version (for example the Git commit), set by the deploy.
+  SENTRY_RELEASE: Joi.string().allow('').optional(),
   // "pretty": readable lines for a person at a terminal; "json": for servers.
   LOG_FORMAT: Joi.string()
     .valid('json', 'pretty')

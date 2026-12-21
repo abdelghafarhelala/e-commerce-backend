@@ -1,6 +1,7 @@
 import { Inject, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { OnWorkerEvent, WorkerHost } from '@nestjs/bullmq';
 import type { Job } from 'bullmq';
+import { reportCrash } from '../common/errors/sentry';
 import { runInJobContext } from '../common/logging/job-context';
 import { APP_ROLE, type AppRole } from './queues';
 
@@ -73,6 +74,11 @@ export abstract class JobProcessor
     if (!job?.finishedOn) {
       return; // will be retried
     }
+    // A job that keeps failing is a bug nobody sees otherwise (Phase 11).
+    reportCrash(error, {
+      jobId: String(job.id),
+      job: `${job.queueName}/${job.name}`,
+    });
     this.logger.error(
       `DEAD LETTER ${job.queueName}/${job.name} id=${job.id} after ${job.attemptsMade} attempt(s): ${error.message}`,
     );
