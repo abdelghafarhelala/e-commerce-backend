@@ -405,7 +405,14 @@ Creating accounts (the hosting platform, MongoDB Atlas, Sentry, the file storage
    - (c) **Not yet**: do Steps 0–7, skip Step 8 for now.
 6. **Node version** for the image and CI: **26** (recommended: the same as your Mac, and an "LTS" version since October 2026: "long-term support", the kind servers are meant to run, with security fixes for about 2½ more years), or 24 (the previous LTS, supported for a shorter time)? Whichever you choose goes in `package.json` (`"engines"`), `.nvmrc`, the image and CI, so all four match.
 
-**Your answers:** *(to be filled in when you choose)*
+**Your answers:** you chose every recommended answer:
+
+1. `nestjs-pino` for the logs.
+2. Sentry, off unless `SENTRY_DSN` is set.
+3. `/v1`, with today's addresses kept working for a transition, marked `Deprecation`.
+4. CI runs the full e2e suite with service containers, plus gitleaks.
+5. (a) Build everything deploy-ready, then deploy staging together at the end (you create the accounts).
+6. Node 26.
 
 ---
 
