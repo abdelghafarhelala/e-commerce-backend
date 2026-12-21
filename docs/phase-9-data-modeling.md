@@ -365,14 +365,14 @@ Any of these can still change: tell us, and we adjust the step.
 
 ## Done checklist
 
-- [ ] Migration runner: `migrate`, `migrate:status`, a lock, the 6 old migrations registered, `seed` marks all as run
-- [ ] Coupons: 500 parallel checkouts never exceed `maxUses`; once-per-customer by unique index; snapshot on the order; cancel returns the use
-- [ ] Reviews: buyers only; one per product; `ratingSum`/`ratingCount` by `$inc` in the same transaction; nightly repair proven by breaking the copy
-- [ ] Wishlist: unique `{ user, product }`; add/remove idempotent; cap of 200; no N+1 (query-count test)
-- [ ] Deleting: users soft-deleted and anonymized; a category with products refuses; old dangling references counted
-- [ ] Expand → migrate → contract on the discount fields, in 3 commits; order snapshots untouched
-- [ ] New migrations in the `CLAUDE.md` table
-- [ ] Reference doc `docs/14-data-modeling.md` (coupons, reviews, wishlist, deleting, migrations, error codes, Flutter contract)
+- [x] Migration runner: `migrate`, `migrate:status`, a lock, the 6 old migrations registered, `seed` marks all as run
+- [x] Coupons: parallel checkouts never exceed `maxUses` (tested with 200, not 500: see below); once-per-customer by unique index; snapshot on the order; cancel returns the use
+- [x] Reviews: buyers only; one per product; `ratingSum`/`ratingCount` by `$inc` in the same transaction; nightly repair proven by breaking the copy
+- [x] Wishlist: unique `{ user, product }`; add/remove idempotent; cap of 200; no N+1 (query-count test)
+- [x] Deleting: users soft-deleted and anonymized; a category with products refuses; old dangling references counted
+- [x] Expand → migrate → contract on the discount fields, in 3 commits; order snapshots untouched
+- [x] New migrations in the `CLAUDE.md` table
+- [x] Reference doc `docs/14-data-modeling.md` (coupons, reviews, wishlist, deleting, migrations, error codes, Flutter contract)
 - [ ] PR merged into `master`
 
 ---
@@ -391,4 +391,42 @@ Any of these can still change: tell us, and we adjust the step.
 
 ## What actually happened
 
-*(Filled in step by step while building: real numbers, surprises, what broke.)*
+Real numbers come from the dev database (100,000 products, 224,714 variants) and the test suites.
+
+### Step 0: the migration runner
+
+- On the dev database, `migrate:status` listed all 6 old migrations as pending (the database had never recorded them). `migrate` ran them all: nothing needed changing (they had already been run by hand). A second `migrate` printed "Nothing to migrate".
+- A test proved its worth later: it checks that migrations are listed **in file-name order**. In Step 5, `drop-old-discount-fields` and `fill-discount-object` had the same date, and "d" comes before "f": the drop would have run first. We dated the drop one day later.
+
+### Step 1: coupons
+
+- The race test runs **200** parallel checkouts on a coupon with `maxUses: 100` (not the 500 the guide planned: making 500 shoppers made the test slow, and 200 already overlaps heavily). Result: exactly 100 orders (`201`) and 100 × `409 COUPON_USED_UP`, in about 3 seconds. Stock went from 1,000 to 900: the refused orders took no stock.
+- Surprise: a second use of a "once" coupon by the same shopper is usually caught **before** the transaction, by the normal check (`400 COUPON_INVALID`, reason `ALREADY_USED`). The unique index's `409 COUPON_ALREADY_USED` only shows up when two checkouts race. Both are tested.
+- Old idempotency keys still work: `couponCode` is added to the request's fingerprint only when it is sent.
+- A card payment that arrives after its order expired brings the order back, and takes the coupon use again. That can go one above `maxUses`. We accept it: the shopper paid.
+
+### Step 2: reviews
+
+- The copied rating is updated from the review **as it was** before the change (MongoDB returns it in the same atomic step), so two quick edits can't count twice.
+- The product page cache is cleared after the transaction commits: the very next request sees the new average.
+- The repair job is tested by breaking the copy on purpose (`ratingSum: 99, ratingCount: 7` on a product with one 4-star review): it fixed it. On correct data it fixes nothing.
+- 20 buyers reviewing the same product at the same moment gave `ratingCount` exactly 20, with the right sum.
+
+### Step 3: wishlist
+
+- The query-count test measured **2 reads** for a wishlist of 50 items, the same as for 1 item: no N+1.
+
+### Step 4: deleting
+
+- The counting migration on the dev database found **4 orders whose user no longer exists** (deleted before Phase 9), **0** orders of soft-deleted users, and **0** products whose category is missing. The 4 orders now show "Deleted user" in the admin view; nothing else needed fixing.
+- First try of the category check answered `500`: the two counts ran at the same time on one transaction session, which MongoDB does not allow. They now run one after the other.
+- Forgot-password still answers `200` for a deleted user (it must look the same for every email, so nobody learns which emails have accounts). The worker simply makes no link.
+
+### Step 5: expand → migrate → contract
+
+- **The surprise of the phase.** In deploy 1 the new field first had `default: null`. Mongoose fills defaults when it **reads** a document, so every old product suddenly looked like "no discount" and was charged full price. The test that inserts an old-shape product caught it before anything shipped. Lesson: during an expand, "missing" must stay missing.
+- Deploy 2 on the dev database: **100,000 products and 224,714 variants filled** in about 8 seconds (batches of 1,000).
+- Deploy 3: the same numbers cleaned in about 7 seconds; then 0 documents still had the old fields.
+- After each deploy we checked that `hasDiscount` matched the real discounts: **0 products wrong** out of 100,000.
+- In deploy 3 the type checker found every leftover use of the old shape for us (only some unit tests). A test also reads the files that handle stored data and fails if they name the old fields again.
+- Orders were not touched: they still store `discountType`/`discountValue` in each line, as a snapshot.
