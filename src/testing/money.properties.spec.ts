@@ -17,8 +17,8 @@ const money = fc.integer({ min: 0, max: 1_000_000_000 });
 const percent = fc.integer({ min: 1, max: 100 });
 
 describe('money rules always hold', () => {
-  it('a discounted price is a whole number between 0 and the price', () => {
-    fc.assert(
+  it('a discounted price is a whole number between 0 and the price', async () => {
+    await fc.assert(
       fc.property(
         money,
         fc.oneof(
@@ -40,8 +40,8 @@ describe('money rules always hold', () => {
     );
   });
 
-  it('a bigger percentage never makes the price higher', () => {
-    fc.assert(
+  it('a bigger percentage never makes the price higher', async () => {
+    await fc.assert(
       fc.property(money, percent, percent, (price, a, b) => {
         const [low, high] = a <= b ? [a, b] : [b, a];
         const at = (value: number) =>
@@ -54,8 +54,8 @@ describe('money rules always hold', () => {
     );
   });
 
-  it('a coupon takes off a whole number, never more than the subtotal or the cap', () => {
-    fc.assert(
+  it('a coupon takes off a whole number, never more than the subtotal or the cap', async () => {
+    await fc.assert(
       fc.property(
         money,
         fc.record({
@@ -84,8 +84,8 @@ describe('money rules always hold', () => {
     );
   });
 
-  it('the total is a whole number, never negative, and shipping is either 0 or the fee', () => {
-    fc.assert(
+  it('the total is a whole number, never negative, and shipping is either 0 or the fee', async () => {
+    await fc.assert(
       fc.property(
         money,
         money,
@@ -108,9 +108,9 @@ describe('money rules always hold', () => {
     );
   });
 
-  it('more coupon discount never makes the total higher, except by bringing shipping back', () => {
+  it('more coupon discount never makes the total higher, except by bringing shipping back', async () => {
     const rules = { shippingFee: 5000, freeShippingThreshold: 100000 };
-    fc.assert(
+    await fc.assert(
       fc.property(money, money, money, (subtotal, a, b) => {
         const [small, big] = [
           Math.min(a, b, subtotal),
