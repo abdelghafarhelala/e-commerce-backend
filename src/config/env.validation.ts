@@ -40,7 +40,32 @@ function xpayKeys() {
   return {
     // sk_test_... / rk_test_... (server only). The pk_ key isn't needed:
     // customers pay on XPay's hosted page.
-    XPAY_SECRET_KEY: whenXPay(Joi.string().pattern(/^(sk|rk)_(test|live)_/)),
+    // Phase 11: staging takes test-mode keys only (no real money), and
+    // production live keys only (a test key collects nothing).
+    XPAY_SECRET_KEY: whenXPay(
+      Joi.string()
+        .pattern(/^(sk|rk)_(test|live)_/)
+        .when('APP_ENV', [
+          {
+            is: 'staging',
+            then: Joi.string()
+              .pattern(/^(sk|rk)_test_/)
+              .messages({
+                'string.pattern.base':
+                  '{{#label}} must be a test-mode key (sk_test_...) on staging',
+              }),
+          },
+          {
+            is: 'production',
+            then: Joi.string()
+              .pattern(/^(sk|rk)_live_/)
+              .messages({
+                'string.pattern.base':
+                  '{{#label}} must be a live key (sk_live_...) in production',
+              }),
+          },
+        ]),
+    ),
     // whsec_... of the webhook endpoint (Developers > Webhooks).
     XPAY_WEBHOOK_SECRET: whenXPay(Joi.string().pattern(/^whsec_/)),
     XPAY_BASE_URL: Joi.string().uri().default('https://api.xpay.app'),
@@ -115,6 +140,23 @@ export const envValidationSchema = Joi.object({
   NODE_ENV: Joi.string()
     .valid('development', 'test', 'production')
     .default('development'),
+  // Phase 11, Step 8: which copy this is. Staging and production run the
+  // SAME image and the production build (NODE_ENV=production); APP_ENV
+  // tells them apart (payment keys, Sentry, logs).
+  APP_ENV: Joi.string().when('NODE_ENV', [
+    {
+      is: 'production',
+      then: Joi.valid('staging', 'production').default('production'),
+    },
+    {
+      is: 'test',
+      then: Joi.valid('test').default('test'),
+      otherwise: Joi.valid('development').default('development').messages({
+        'any.only':
+          '{{#label}} staging and production need NODE_ENV=production',
+      }),
+    },
+  ]),
   PORT: Joi.number().port().default(3001),
   // Phase 11: logs. "info" in production; tests default to "silent"
   // (LOG_LEVEL=info npm run test:e2e -- <file> to see them).

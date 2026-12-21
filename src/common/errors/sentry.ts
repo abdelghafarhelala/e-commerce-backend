@@ -20,7 +20,9 @@ export function initSentry(
   }
   Sentry.init({
     dsn: env.SENTRY_DSN,
-    environment: env.SENTRY_ENVIRONMENT ?? env.NODE_ENV ?? 'development',
+    // Which copy the crash came from (Phase 11, Step 8).
+    environment:
+      env.SENTRY_ENVIRONMENT || env.APP_ENV || env.NODE_ENV || 'development',
     release: env.SENTRY_RELEASE,
     // What Sentry may collect by itself: nothing personal or secret.
     dataCollection: {
