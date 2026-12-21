@@ -7,6 +7,8 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { currentRequest } from '../request-context';
+import { reportCrash } from '../errors/sentry';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -51,6 +53,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
       `${request.method} ${path}: ${reason}`,
       exception instanceof Error ? exception.stack : undefined,
     );
+    // Phase 11, Step 2: someone must be TOLD (does nothing without Sentry).
+    reportCrash(exception, {
+      requestId: currentRequest()?.requestId,
+      route: `${request.method} ${path}`,
+      // What JwtStrategy put there (Phase 8), if the caller was logged in.
+      userId: (request as Request & { user?: { userId?: string } }).user
+        ?.userId,
+    });
   }
 
   /** ApiException adds a machine-readable code and optional details. */

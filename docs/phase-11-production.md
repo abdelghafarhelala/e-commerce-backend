@@ -405,7 +405,14 @@ Creating accounts (the hosting platform, MongoDB Atlas, Sentry, the file storage
    - (c) **Not yet**: do Steps 0–7, skip Step 8 for now.
 6. **Node version** for the image and CI: **26** (recommended: the same as your Mac, and an "LTS" version since October 2026: "long-term support", the kind servers are meant to run, with security fixes for about 2½ more years), or 24 (the previous LTS, supported for a shorter time)? Whichever you choose goes in `package.json` (`"engines"`), `.nvmrc`, the image and CI, so all four match.
 
-**Your answers:** *(to be filled in when you choose)*
+**Your answers:** you chose every recommended answer:
+
+1. `nestjs-pino` for the logs.
+2. Sentry, off unless `SENTRY_DSN` is set.
+3. `/v1`, with today's addresses kept working for a transition, marked `Deprecation`.
+4. CI runs the full e2e suite with service containers, plus gitleaks.
+5. (a) Build everything deploy-ready, then deploy staging together at the end (you create the accounts).
+6. Node 26.
 
 ---
 
@@ -429,16 +436,16 @@ Creating accounts (the hosting platform, MongoDB Atlas, Sentry, the file storage
 
 ## Done checklist
 
-- [ ] JSON logs via the chosen logger; `requestId` on every request's lines; one line per request; tokens, passwords and `Authorization` redacted (tested)
-- [ ] `/health/live` and `/health/ready` (MongoDB, Redis, shutting down); 503 within the time limit when Redis hangs
-- [ ] A crash answers with no stack (tested); (if chosen) Sentry, off without `SENTRY_DSN`, only 500s, redacted (tested with a fake transport)
-- [ ] `/v1/...` for every endpoint; webhooks and health unversioned; (if chosen) old addresses kept with `Deprecation`
-- [ ] Graceful shutdown tested: not ready at once, a request in progress still answered, a job in progress finished once, exit before the deadline
-- [ ] Two-instance test: rate limits, cache, logout, schedules, idempotency, uploads
-- [ ] Dockerfile: multi-stage, non-root, `.dockerignore` (no `.env`), one image for api and worker; size written down; `docker stop` is graceful
+- [x] JSON logs via the chosen logger; `requestId` on every request's lines; one line per request; tokens, passwords and `Authorization` redacted (tested)
+- [x] `/health/live` and `/health/ready` (MongoDB, Redis, shutting down); 503 within the time limit when Redis hangs
+- [x] A crash answers with no stack (tested); (if chosen) Sentry, off without `SENTRY_DSN`, only 500s, redacted (tested with a fake transport)
+- [x] `/v1/...` for every endpoint; webhooks and health unversioned; (if chosen) old addresses kept with `Deprecation`
+- [x] Graceful shutdown tested: not ready at once, a request in progress still answered, a job in progress finished once, exit before the deadline
+- [x] Two-instance test: rate limits, cache, logout, schedules, idempotency, uploads
+- [x] Dockerfile: multi-stage, non-root, `.dockerignore` (no `.env`), one image for api and worker; size written down; `docker stop` is graceful
 - [ ] CI on every PR: lint, unit, e2e, build, image build; (if chosen) gitleaks; run time written down
 - [ ] (if chosen) Staging deployed: migrations before start, health check, runbook
-- [ ] Module doc `docs/16-production.md` (logs, health, errors, versioning, shutdown, Docker, CI, environments, deploy and rollback runbook)
+- [x] Module doc `docs/16-production.md` (logs, health, errors, versioning, shutdown, Docker, CI, environments, deploy and rollback runbook)
 - [ ] PR merged into `master`
 
 ---
@@ -459,4 +466,86 @@ Creating accounts (the hosting platform, MongoDB Atlas, Sentry, the file storage
 
 ## What actually happened
 
-*(Filled in step by step while building: real numbers, surprises, what broke.)*
+### The numbers
+
+| What | Before Phase 11 | After |
+|---|---|---|
+| E2E tests | 600 | 631 (logs 8, health 7, Sentry 3, versions 6, shutdown 1, two copies 6) |
+| Unit tests | 226 | 236 |
+| Coverage, unit + e2e (floor 90/75/91/90) | — | 91.0% statements, 75.7% branches, 92.0% functions, 90.8% lines (867 tests) |
+| Endpoints at `/v1/...` | 0 of 92 | all, except health (2) and the payment webhook and return page |
+| Image size | no image | about 165 MB of Node and Alpine + 230 MB of app (first build: 271 MB of app) |
+| Image build (first time, this Mac) | — | about 100 s |
+| `docker stop` | — | 2 s with a 2 s drain, exit code 0 |
+| Graceful shutdown of `node dist/main` | — | 503 during the drain, "closed cleanly in 1025 ms", exit code 0 |
+
+### Step 0: logs
+
+- `nestjs-pino`, with the request id from our own `X-Request-Id` middleware (Phase 8). Our 12 `new Logger(...)` lines didn't change.
+- First surprise: the request line had no `requestId`. pino-http puts the id **inside** `req`, and our `req` serializer (which keeps only the method and a cleaned URL) dropped it. `quietReqLogger: true` puts it on every line instead.
+- Second surprise: the job test found no job lines at all. In tests the schedules are off, so the outbox message never became a job; the test now runs the relay by hand, like the journey test (Phase 10).
+- Jobs needed their own "context" (like the request id), so the job base class now wraps every job: the processors' `process()` became `handle()`, and `process()` runs it with the job id on every line, plus one `job done` line with the time.
+- Running the real app showed `job done` every 5 seconds (the outbox relay's schedule): noise. Scheduled jobs now write it at `debug`.
+- Seen red: query values not cleaned → the "no tokens" test failed.
+
+### Step 1: health checks
+
+- `@nestjs/terminus` 12 (it supports Nest 12). Redis gets our own 1 second limit: while Redis can't be reached, `ioredis` keeps the command waiting, so without a limit the check would hang.
+- The "every route is classified" test (Phase 8) failed: the two new routes had to be put in its list on purpose. That's what it's for.
+- Seen red: with a 10 s limit instead of 1 s, the "503 quickly" test failed (10,036 ms).
+
+### Step 2: crash reports
+
+- The "no stack trace to the client" test already existed (Phase 8). This step only added Sentry.
+- Sentry 11 changed its options: `sendDefaultPii` is gone; a `dataCollection` setting now says what it may collect. Ours: no user info, no cookies, no bodies, no secret headers or query values. Our own `scrub()` runs last anyway.
+- The test starts Sentry with a fake "transport", so events stay in memory: one event per 500 (with the request id and route, no token), none for 404/400, one for a dead-letter job, none for a job that will be retried.
+- Seen red: without the report call, and with `scrub()` doing nothing.
+
+### Step 3: versions
+
+- Nest's URI versioning with `defaultVersion: ['1', VERSION_NEUTRAL]`: every route answers at `/v1/...` **and** at its old address, which adds `Deprecation: true`.
+- Besides the webhook, the payment **return** page (`/payments/return`) must not move either: its address is inside payment sessions already started. Found while marking the webhook controller.
+- The tests learned the prefix in one place: `t.http()` adds `/v1` (except for the addresses that never move), `t.rawHttp()` calls a path exactly as written. The 600 existing tests ran on `/v1` with no change; 3 tests that checked a logged path now expect `/v1/...`.
+- The login timing test (Phase 8) failed twice in full parallel runs (ratios 2.5 and 0.78), and passed every time alone. It compared **averages** of 20 tries; one slow moment pulls an average far. It now compares **medians**. Checked that a real leak still fails it: skipping bcrypt for unknown emails gives a ratio of 0.04.
+
+### Step 4: shutdown
+
+- The plan was "mark not ready in a shutdown hook". It couldn't work: Nest runs `onModuleDestroy` first, and that's where BullMQ stops its workers, so readiness would turn 503 only after the jobs were done. Now `gracefulShutdown()` (`src/shutdown.ts`) handles the signal itself: not ready, drain, then `app.close()`, with a deadline. It replaced `enableShutdownHooks()` in `main.ts` and `worker.ts`.
+- The real order inside `app.close()`, seen in the test: the job in progress finishes first (database still open), then the HTTP server stops listening and answers the request in progress, then everything closes.
+- Seen red: marking "not ready" after the drain instead of before (readiness answered 200), and a deadline that never exits.
+
+### Step 5: two copies
+
+- 6 checks, all passed the first time: the design choices of Phases 5, 6 and 8 held.
+- One check was wrong at first: "log out on A, the token fails on B". A normal logout ends one device's **session** (its refresh token); the short access token runs out by itself (Phase 8). It's "log out everywhere" that revokes access tokens at once, through Redis, so that's what the test checks.
+- Seen red: copy B with its **own** Redis (database 14) failed the rate limit and "log out everywhere" checks (the cache uses a separate connection, so it still passed: a reminder that each shared thing needs its own check).
+
+### Step 6: the image
+
+- First build: 665 MB as Docker reports it; inside, 271 MB of app. Looking at what was in it:
+  - `@sentry/node` brings plugins for **build tools** (webpack, vite, nitro): webpack, a `sentry` command-line tool and a code parser, about 45 MB, never loaded by the server;
+  - TypeScript (23 MB) came in as an optional extra of `valibot`;
+  - `sharp` brought its image library for both kinds of Linux (18 MB each); Alpine uses only one ("musl").
+  `npm prune --omit=peer` and `npm ci --libc=musl` did not remove them, so the Dockerfile deletes them by name, with the reason. After: 230 MB of app.
+- The guide's goal (under 250 MB in total) was not realistic: Node 26 alone is 141 MB. Written down instead of forced.
+- `npm ci --ignore-scripts`: no package runs its own install script. `bcrypt`, `sharp` and `msgpackr` ship ready-built files for Alpine; checked by running the image (a login uses bcrypt; `sharp` loads). It also keeps out `@scarf/scarf`, which only sends usage statistics.
+- The migration commands used `ts-node` (a dev tool, not in the image): `migrate:prod` and `migrate:status:prod` run the compiled code.
+- Checked by running it against the Docker services: healthy, `/health/ready` 200, login 401 (bcrypt works), Sentry starts with `SENTRY_DSN`, runs as `node`, no `.env` inside, `docker stop` → exit 0 after the drain, the worker role from the same image, and `migrate:status:prod`. From inside a container, MongoDB needs `directConnection=true` (the replica set's member is called `localhost:27018`, which means the container itself there).
+
+### Step 7: CI
+
+- The e2e job uses the same `docker-compose.yml` as your Mac: MongoDB's health check already starts the replica set, MinIO's start script already makes the buckets. Settings: `.env.example` copied to `.env`, so CI never needs a real secret.
+- gitleaks over the whole history (157 commits) found 2 things, both checked and accepted in `.gitleaksignore`: a test-only JWT key (Phase 8) and a badge link with `?token=` in the NestJS starter README (first commit).
+- The CI run time is written down when the PR runs it (the workflow can only run on GitHub).
+
+### Step 8: stages
+
+- `APP_ENV` says which copy this is; staging and production both use `NODE_ENV=production` (same build). Staging refuses a live XPay key, production refuses a test key. Paymob's key format isn't checked: our code has no reliable rule for it, so the runbook says to use its test mode on staging.
+- The runbook is in `docs/16-production.md`. Deploying staging needs your accounts: see the PR.
+
+### Surprises
+
+- The Node version changed under us mid-phase: after a restart, the shell found Node 22 (`/usr/local/bin`) before Node 26 (`/opt/homebrew/bin`), and every e2e file failed with `Must use import to load ES Module`. It looked like the new Sentry package had broken everything; removing it changed nothing, and `node -v` gave the answer. `"engines"` and `.nvmrc` now say which Node the project needs.
+- Docker (OrbStack) had stopped again: if every test fails at once, look at the computer first.
+- The one-off failures of a full run in Step 1 (3 uploads tests, 1 deleting test, all passing alone and in the next run) did not come back: `test:e2e:repeat 3` at the end passed 631 of 631 three times (130 s, 137 s, 124 s).
+- Still open: since this phase, a full e2e run often ends with Jest's warning "A worker process has failed to exit gracefully" (4 of 5 runs; never on `master`). Every test passes, and a full run with `--detectOpenHandles` found no open handle (and no warning), so it looks like a worker that is slow to exit, not a leak. Worth a look if it ever comes with a failure.

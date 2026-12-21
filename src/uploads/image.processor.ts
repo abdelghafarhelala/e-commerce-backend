@@ -47,7 +47,7 @@ export class ImageProcessor extends JobProcessor {
     this.maxBytes = config.getOrThrow<number>('UPLOAD_MAX_BYTES');
   }
 
-  async process(job: Job<ImageJobData>): Promise<void> {
+  async handle(job: Job<ImageJobData>): Promise<void> {
     const id = job.data.uploadId;
     const upload = isValidObjectId(id)
       ? await this.uploadModel.findById(id).lean()

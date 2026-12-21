@@ -21,7 +21,9 @@ import { RateLimiterService } from './common/rate-limit/rate-limiter.service';
 import { RATE_LIMITS, throttle } from './common/rate-limit/rate-limits';
 import { RedisThrottlerStorage } from './common/rate-limit/redis-throttler.storage';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
+import { HealthModule } from './health/health.module';
 import { JobsModule } from './jobs/jobs.module';
+import { LoggingModule } from './common/logging/logging';
 import { QueuesModule } from './jobs/queues.module';
 import { CacheModule } from './cache/cache.module';
 import { OrdersModule } from './orders/orders.module';
@@ -44,6 +46,8 @@ import { UsersModule } from './users/users.module';
         uri: configService.getOrThrow<string>('MONGO_URI'),
       }),
     }),
+    // JSON logs with the request id (Phase 11, Step 0).
+    LoggingModule,
     // Redis queues (Phase 5). Every process can add jobs; see JobProcessor.
     QueuesModule,
     // Rate limits (Phase 8): counters in Redis, shared by every API server.
@@ -58,6 +62,8 @@ import { UsersModule } from './users/users.module';
       }),
     }),
     CacheModule,
+    // /health/live and /health/ready (Phase 11, Step 1).
+    HealthModule,
     AuditModule,
     FilesModule,
     EmailsModule,

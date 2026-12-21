@@ -11,6 +11,7 @@ import {
   type RawBodyRequest,
   Req,
   UnauthorizedException,
+  VERSION_NEUTRAL,
 } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import { ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
@@ -30,7 +31,9 @@ import { PaymentEventsService } from './payment-events.service';
  * with rawBody: true; so does the test app).
  */
 @ApiTags('payments')
-@Controller('payments')
+// Saved in the Paymob and XPay dashboards (webhooks) and in payment sessions
+// already started (the return page): never versioned (Phase 11).
+@Controller({ path: 'payments', version: VERSION_NEUTRAL })
 // The provider sends bursts from a few IPs (a sale = many webhooks): a limit
 // would drop real payments. Fake ones are refused by the signature check.
 @SkipThrottle()

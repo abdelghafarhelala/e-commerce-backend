@@ -1,0 +1,86 @@
+# Phase 11, Step 7: every push to a pull request, and every merge to master,
+# is checked on a clean computer: lint, unit tests, build, e2e tests against
+# real MongoDB/Redis/MinIO, the Docker image, and a scan for secrets.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+# A new push to the same branch cancels the run that is now out of date.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# The workflow can read the code, nothing more.
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint, unit tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # No package runs its own install script (same as the Dockerfile).
+      - run: npm ci --ignore-scripts
+      # Without --fix: CI reports problems, it doesn't change the code.
+      - run: npx eslint "{src,test}/**/*.ts"
+      - run: npx prettier --check "src/**/*.ts" "test/**/*.ts"
+      - run: npm test
+      - run: npm run build
+
+  e2e:
+    name: E2E tests (MongoDB, Redis, MinIO)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # The example settings only: tests use fakes for payments and email
+      # (Phase 10), so no real secret is needed. test/setup-env.ts then
+      # points everything at the _test databases and the test bucket.
+      - run: cp .env.example .env
+      # The same services as on your computer (docker-compose.yml); --wait
+      # returns once MongoDB's replica set and MinIO's buckets are ready.
+      - run: docker compose up -d --wait mongo redis minio
+      - run: npm run test:e2e
+      - name: Service logs (only when something failed)
+        if: failure()
+        run: docker compose logs --tail=100 mongo redis minio
+
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t ecommerce-api:ci .
+      - name: Runs as a non-root user, with no .env inside
+        run: |
+          test "$(docker run --rm --entrypoint whoami ecommerce-api:ci)" = node
+          ! docker run --rm --entrypoint sh ecommerce-api:ci -c 'ls -a /app' | grep -q '^\.env'
+
+  secrets:
+    name: No secrets committed (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the whole history, not just the last commit
+      # Accepted findings are listed, with the reason, in .gitleaksignore.
+      - run: >
+          docker run --rm -v "$PWD:/repo"
+          ghcr.io/gitleaks/gitleaks:v8.30.1
+          git /repo --redact --no-banner -v

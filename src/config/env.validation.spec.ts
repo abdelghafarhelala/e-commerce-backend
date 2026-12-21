@@ -362,3 +362,76 @@ describe('env validation: secrets in production', () => {
     });
   });
 });
+
+/**
+ * Phase 11, Step 8: one image, three stages. Staging and production both run
+ * the production build (NODE_ENV=production); APP_ENV says which copy this is.
+ */
+describe('env validation: stages (APP_ENV)', () => {
+  const live = {
+    NODE_ENV: 'production',
+    MONGO_URI: 'mongodb://db:27017/shop',
+    REDIS_URL: 'redis://redis:6379',
+    CORS_ORIGINS: 'https://shop.example',
+    JWT_ACCESS_SECRET: 'k3Jq9vZ2-real-looking-secret-0123456789abcdef',
+    STORAGE_ACCESS_KEY: 'AKIAREALKEY',
+    STORAGE_SECRET_KEY: 'real-storage-secret',
+    PAYMENT_PROVIDER: 'xpay',
+    XPAY_WEBHOOK_SECRET: 'whsec_1',
+  };
+  const check = (env: Record<string, unknown>) => {
+    const { error, value } = envValidationSchema.validate(env) as {
+      error?: { details: { path: (string | number)[] }[] };
+      value: Record<string, unknown>;
+    };
+    return {
+      problems: (error?.details ?? []).map((d) => d.path[0]),
+      appEnv: value.APP_ENV,
+    };
+  };
+
+  it.each([
+    ['development', 'development'],
+    ['test', 'test'],
+    ['production', 'production'],
+  ])('without APP_ENV, NODE_ENV=%s means the %s stage', (nodeEnv, stage) => {
+    const env =
+      nodeEnv === 'production'
+        ? { ...live, XPAY_SECRET_KEY: 'sk_live_1' }
+        : { ...live, NODE_ENV: nodeEnv, XPAY_SECRET_KEY: 'sk_test_1' };
+    expect(check(env)).toEqual({ problems: [], appEnv: stage });
+  });
+
+  it('staging takes test-mode payment keys, and refuses live ones (real money)', () => {
+    const staging = { ...live, APP_ENV: 'staging' };
+    expect(
+      check({ ...staging, XPAY_SECRET_KEY: 'sk_test_1' }).problems,
+    ).toEqual([]);
+    expect(
+      check({ ...staging, XPAY_SECRET_KEY: 'rk_test_1' }).problems,
+    ).toEqual([]);
+    expect(
+      check({ ...staging, XPAY_SECRET_KEY: 'sk_live_1' }).problems,
+    ).toEqual(['XPAY_SECRET_KEY']);
+  });
+
+  it('production refuses test-mode keys (orders that collect no money)', () => {
+    expect(check({ ...live, XPAY_SECRET_KEY: 'sk_test_1' }).problems).toEqual([
+      'XPAY_SECRET_KEY',
+    ]);
+    expect(check({ ...live, XPAY_SECRET_KEY: 'sk_live_1' }).problems).toEqual(
+      [],
+    );
+  });
+
+  it('staging and production run the production build (NODE_ENV=production)', () => {
+    expect(
+      check({
+        ...live,
+        NODE_ENV: 'development',
+        APP_ENV: 'staging',
+        XPAY_SECRET_KEY: 'sk_test_1',
+      }).problems,
+    ).toEqual(['APP_ENV']);
+  });
+});
