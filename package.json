@@ -5,6 +5,9 @@
   "author": "",
   "private": true,
   "license": "UNLICENSED",
+  "engines": {
+    "node": ">=26 <27"
+  },
   "scripts": {
     "build": "nest build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
@@ -29,6 +32,8 @@
     "seed": "ts-node -r tsconfig-paths/register src/database/seed.ts",
     "migrate": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts",
     "migrate:status": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts status",
+    "migrate:prod": "APP_ROLE=api JOBS_ENABLED=false node dist/database/migrate",
+    "migrate:status:prod": "APP_ROLE=api JOBS_ENABLED=false node dist/database/migrate status",
     "migrate:string-refs": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only string-refs-to-objectid",
     "bench": "node bench/storefront.mjs",
     "bench:explain": "node bench/explain.mjs",
