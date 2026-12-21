@@ -2,29 +2,27 @@
 
 ## Database migrations
 
-Migrations live in [`src/database/migrations/`](src/database/migrations) and run with npm scripts. Each one reads `MONGO_URI` from `.env`; to target another database, prefix the command with `MONGO_URI=mongodb://...`. Every migration is safe to run more than once (a second run changes nothing).
+Migrations live in [`src/database/migrations/`](src/database/migrations), listed in [`index.ts`](src/database/migrations/index.ts). Since Phase 9 a runner remembers which ones a database already has (the `migrations` collection), so you don't have to:
 
-Run them **in this order** on any database that existed before the change (dev, staging, production). A fresh database filled by `npm run seed` needs none of them.
+```bash
+npm run migrate:status   # what ran, what's pending (changes nothing)
+npm run migrate          # runs every pending migration, in order
+```
+
+They read `MONGO_URI` from `.env`; to target another database, prefix the command with `MONGO_URI=mongodb://...`. Every migration is safe to run more than once (a second run changes nothing). A fresh database filled by `npm run seed` needs none of them: the seed marks them all as done. Only one run at a time: a lock in the `migrations` collection stops a second one (a crashed run's lock expires after 30 minutes).
+
+The list, in the order `npm run migrate` runs them (each also has its own script, to run it alone by hand):
 
 | # | Command | What it does | Added in |
 |---|---------|--------------|----------|
 | 1 | `npm run migrate:string-refs` | Turns string references into real ObjectIds | Phase 1 |
-| 2 | `npm run migrate:product-summary` | Fills `minPrice`, `maxPrice`, `inStock`, `hasDiscount` on every product | Phase 6, Step 5 |
+| 2 | `npm run migrate:drop-unused-indexes` | Creates `{category, createdAt, _id}`, then drops 6 unused product/variant indexes by name | Phase 6, Step 9 |
 | 3 | `npm run migrate:product-search-text` | Fills `searchText` (the cleaned name, for search) | Phase 6, Step 6 |
-| 4 | `npm run migrate:drop-unused-indexes` | Creates `{category, createdAt, _id}`, then drops 6 unused product/variant indexes by name | Phase 6, Step 9 |
+| 4 | `npm run migrate:product-summary` | Fills `minPrice`, `maxPrice`, `inStock`, `hasDiscount` on every product | Phase 6, Step 5 |
 | 5 | `npm run migrate:product-brand-key` | Fills `brandKey` (the cleaned brand, for the brand filter) | Phase 6 follow-up |
 | 6 | `npm run migrate:mark-users-verified` | Marks users made before email verification as verified (`emailVerifiedAt` = their sign-up date) | Phase 8, Step 3 |
 
-```bash
-npm run migrate:string-refs
-npm run migrate:product-summary
-npm run migrate:product-search-text
-npm run migrate:drop-unused-indexes
-npm run migrate:product-brand-key
-npm run migrate:mark-users-verified
-```
-
 Notes:
-- New indexes are created by the app on start (Mongoose), but old ones are **never** dropped automatically: that's why #4 exists.
-- On a real database, hide indexes before dropping them (`db.products.hideIndex('<name>')`), watch for a day, then run #4. See [docs/phase-6-performance.md](docs/phase-6-performance.md), Step 9.
-- When you add a migration: a new file `src/database/migrations/YYYY-MM-DD-<name>.ts`, a `migrate:<name>` script in `package.json`, and a new row here.
+- New indexes are created by the app on start (Mongoose), but old ones are **never** dropped automatically: that's why #2 exists.
+- On a real database, hide indexes before dropping them (`db.products.hideIndex('<name>')`), watch for a day, then run `npm run migrate` (or `migrate:drop-unused-indexes` alone). See [docs/phase-6-performance.md](docs/phase-6-performance.md), Step 9.
+- When you add a migration: a new file `src/database/migrations/YYYY-MM-DD-<name>.ts` exporting `migration` (`id` = the file name), one line in `src/database/migrations/index.ts`, a `migrate:<name>` script in `package.json`, and a new row here.

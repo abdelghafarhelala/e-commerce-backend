@@ -10,11 +10,10 @@
  * Safe to run more than once (idempotent): it only converts string values
  * that are valid 24-hex ObjectIds, and does nothing when none are left.
  *
- *   npm run migrate:string-refs                          # MONGO_URI from .env
- *   MONGO_URI=mongodb://... npm run migrate:string-refs  # any other database
+ *   npm run migrate                      # with every other pending migration
+ *   npm run migrate:string-refs          # only this one, by hand
  */
-import 'dotenv/config';
-import mongoose from 'mongoose';
+import type { Migration } from '../migration-runner';
 
 const REFS: Record<string, string[]> = {
   products: ['category'],
@@ -26,38 +25,28 @@ const REFS: Record<string, string[]> = {
 
 const OBJECT_ID_HEX = /^[0-9a-fA-F]{24}$/;
 
-async function main() {
-  const uri = process.env.MONGO_URI;
-  if (!uri) {
-    throw new Error('MONGO_URI is not set');
-  }
-  await mongoose.connect(uri);
-  const db = mongoose.connection.db!;
-  console.log(`Migrating string refs in "${db.databaseName}"...`);
-
-  for (const [collection, fields] of Object.entries(REFS)) {
-    for (const field of fields) {
-      // Pipeline update: $toObjectId converts inside MongoDB, in one pass.
-      const result = await db
-        .collection(collection)
-        .updateMany({ [field]: { $type: 'string', $regex: OBJECT_ID_HEX } }, [
-          { $set: { [field]: { $toObjectId: '$' + field } } },
-        ]);
-      const leftover = await db
-        .collection(collection)
-        .countDocuments({ [field]: { $type: 'string' } });
-      const warning = leftover
-        ? `  ⚠️ ${leftover} non-ObjectId strings left, check manually`
-        : '';
-      console.log(
-        `  ${collection}.${field}: converted ${result.modifiedCount}${warning}`,
-      );
+export const migration: Migration = {
+  id: '2026-11-29-string-refs-to-objectid',
+  description: 'Turn string references into real ObjectIds (Phase 1)',
+  async up({ db, log }) {
+    for (const [collection, fields] of Object.entries(REFS)) {
+      for (const field of fields) {
+        // Pipeline update: $toObjectId converts inside MongoDB, in one pass.
+        const result = await db
+          .collection(collection)
+          .updateMany({ [field]: { $type: 'string', $regex: OBJECT_ID_HEX } }, [
+            { $set: { [field]: { $toObjectId: '$' + field } } },
+          ]);
+        const leftover = await db
+          .collection(collection)
+          .countDocuments({ [field]: { $type: 'string' } });
+        const warning = leftover
+          ? `  ⚠️ ${leftover} non-ObjectId strings left, check manually`
+          : '';
+        log(
+          `${collection}.${field}: converted ${result.modifiedCount}${warning}`,
+        );
+      }
     }
-  }
-  await mongoose.disconnect();
-}
-
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+  },
+};

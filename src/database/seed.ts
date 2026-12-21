@@ -33,6 +33,8 @@ import { Role } from '../users/enums/role.enum';
 import { Upload } from '../uploads/schemas/upload.schema';
 import { User } from '../users/schemas/user.schema';
 import { seedSampleImages } from './seed-images';
+import { MigrationRunner } from './migration-runner';
+import { MIGRATIONS } from './migrations';
 
 const BATCH_SIZE = 500;
 const NORMAL_USERS = 20;
@@ -356,6 +358,10 @@ async function bootstrap() {
   for (const [imageId, attachedTo] of owners) {
     await uploadModel.updateOne({ _id: imageId }, { attachedTo });
   }
+
+  // A seeded database already has today's shape: every migration counts as
+  // done, so `npm run migrate` won't run old ones on it (Phase 9, Step 0).
+  await new MigrationRunner(userModel.db.db!, MIGRATIONS).markAllAsRun();
 
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   console.log(

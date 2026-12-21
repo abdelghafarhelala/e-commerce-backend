@@ -24,14 +24,16 @@
     "db:down": "docker compose down",
     "db:reset": "docker compose down -v && docker compose up -d --wait",
     "seed": "ts-node -r tsconfig-paths/register src/database/seed.ts",
-    "migrate:string-refs": "ts-node -r tsconfig-paths/register src/database/migrations/2026-11-29-string-refs-to-objectid.ts",
+    "migrate": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts",
+    "migrate:status": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts status",
+    "migrate:string-refs": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only string-refs-to-objectid",
     "bench": "node bench/storefront.mjs",
     "bench:explain": "node bench/explain.mjs",
-    "migrate:product-summary": "ts-node -r tsconfig-paths/register src/database/migrations/2026-12-15-product-summary.ts",
-    "migrate:product-search-text": "ts-node -r tsconfig-paths/register src/database/migrations/2026-12-15-product-search-text.ts",
-    "migrate:drop-unused-indexes": "ts-node -r tsconfig-paths/register src/database/migrations/2026-12-15-drop-unused-indexes.ts",
-    "migrate:product-brand-key": "ts-node -r tsconfig-paths/register src/database/migrations/2026-12-16-product-brand-key.ts",
-    "migrate:mark-users-verified": "ts-node -r tsconfig-paths/register src/database/migrations/2026-12-20-mark-users-verified.ts"
+    "migrate:product-summary": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only product-summary",
+    "migrate:product-search-text": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only product-search-text",
+    "migrate:drop-unused-indexes": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only drop-unused-indexes",
+    "migrate:product-brand-key": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only product-brand-key",
+    "migrate:mark-users-verified": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only mark-users-verified"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1194.0",

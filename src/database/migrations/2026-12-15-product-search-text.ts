@@ -5,66 +5,55 @@
  * Batches of 1,000 by _id. Only writes products whose searchText is not
  * already right, so it is safe to run more than once.
  *
- *   npm run migrate:product-search-text                          # MONGO_URI from .env
- *   MONGO_URI=mongodb://... npm run migrate:product-search-text  # another database
+ *   npm run migrate              # with every other pending migration
+ *   npm run migrate:product-search-text    # only this one, by hand
  */
-import 'dotenv/config';
-import mongoose, { Types } from 'mongoose';
+import type { Types } from 'mongoose';
 import { normalizeSearchText } from '../../common/text/search-text';
+import type { Migration } from '../migration-runner';
 
 const BATCH = 1000;
 
-async function main() {
-  const uri = process.env.MONGO_URI;
-  if (!uri) {
-    throw new Error('MONGO_URI is not set');
-  }
-  await mongoose.connect(uri);
-  const products = mongoose.connection.db!.collection<{
-    _id: Types.ObjectId;
-    name: string;
-    searchText?: string;
-  }>('products');
+export const migration: Migration = {
+  id: '2026-12-15-product-search-text',
+  description: 'Fill searchText, the cleaned name for search (Phase 6)',
+  async up({ db, log }) {
+    const products = db.collection<{
+      _id: Types.ObjectId;
+      name: string;
+      searchText?: string;
+    }>('products');
 
-  const started = Date.now();
-  let checked = 0;
-  let updated = 0;
-  let lastId: Types.ObjectId | null = null;
-  for (;;) {
-    const batch = await products
-      .find(lastId ? { _id: { $gt: lastId } } : {}, {
-        projection: { name: 1, searchText: 1 },
-      })
-      .sort({ _id: 1 })
-      .limit(BATCH)
-      .toArray();
-    if (!batch.length) break;
-    lastId = batch[batch.length - 1]._id;
-    checked += batch.length;
+    let checked = 0;
+    let updated = 0;
+    let lastId: Types.ObjectId | null = null;
+    for (;;) {
+      const batch = await products
+        .find(lastId ? { _id: { $gt: lastId } } : {}, {
+          projection: { name: 1, searchText: 1 },
+        })
+        .sort({ _id: 1 })
+        .limit(BATCH)
+        .toArray();
+      if (!batch.length) break;
+      lastId = batch[batch.length - 1]._id;
+      checked += batch.length;
 
-    const writes = batch
-      .map((p) => ({ p, clean: normalizeSearchText(p.name ?? '') }))
-      .filter(({ p, clean }) => p.searchText !== clean)
-      .map(({ p, clean }) => ({
-        updateOne: {
-          filter: { _id: p._id },
-          update: { $set: { searchText: clean } },
-        },
-      }));
-    if (writes.length) {
-      await products.bulkWrite(writes, { ordered: false });
-      updated += writes.length;
+      const writes = batch
+        .map((p) => ({ p, value: normalizeSearchText(p.name ?? '') }))
+        // undefined (field missing) must be written too.
+        .filter(({ p, value }) => p.searchText !== value)
+        .map(({ p, value }) => ({
+          updateOne: {
+            filter: { _id: p._id },
+            update: { $set: { searchText: value } },
+          },
+        }));
+      if (writes.length) {
+        await products.bulkWrite(writes, { ordered: false });
+        updated += writes.length;
+      }
     }
-  }
-  const seconds = ((Date.now() - started) / 1000).toFixed(1);
-  console.log(
-    `searchText: ${checked} products checked, ${updated} updated, in ${seconds}s`,
-  );
-  await mongoose.disconnect();
-}
-
-main().catch(async (error) => {
-  console.error(error);
-  await mongoose.disconnect();
-  process.exit(1);
-});
+    log(`${checked} products checked, ${updated} updated`);
+  },
+};
