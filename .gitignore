@@ -56,3 +56,7 @@ pids
 
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+
+# Mutation testing (Phase 10): report and working copy
+/reports/mutation
+.stryker-tmp
