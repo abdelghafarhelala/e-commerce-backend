@@ -276,6 +276,9 @@ export const envValidationSchema = Joi.object({
   // report) are registered in Redis at startup. Tests turn this off and call
   // the jobs directly.
   JOBS_ENABLED: Joi.boolean().default(true),
+  // Run pending migrations as the app starts, before requests and jobs
+  // (free staging, no "before deploy" step). Off: run `migrate:prod` first.
+  MIGRATE_ON_START: Joi.boolean().default(false),
 
   // Background jobs (Phase 5).
   // api: HTTP only (adds jobs, never runs them). worker: runs jobs, no HTTP.

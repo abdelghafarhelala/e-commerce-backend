@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { configureApp } from './app.setup';
+import { migrateOnStart } from './database/migrate-on-start';
 import { closeGracefullyOnSignals } from './shutdown';
 import { setupQueueDashboard } from './jobs/queue-dashboard';
 import { setupSwagger } from './swagger';
@@ -20,6 +21,9 @@ async function bootstrap() {
     // A worker serves no HTTP: it's started with `npm run start:worker`.
     throw new Error('APP_ROLE=worker: start src/worker.ts, not main.ts');
   }
+
+  // Before anything is served or any job runs (off unless MIGRATE_ON_START).
+  await migrateOnStart(app);
 
   configureApp(app);
   // SIGTERM (a deploy, docker stop): not ready, drain, finish what was
