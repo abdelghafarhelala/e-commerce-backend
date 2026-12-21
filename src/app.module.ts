@@ -21,6 +21,7 @@ import { RateLimiterService } from './common/rate-limit/rate-limiter.service';
 import { RATE_LIMITS, throttle } from './common/rate-limit/rate-limits';
 import { RedisThrottlerStorage } from './common/rate-limit/redis-throttler.storage';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
+import { HealthModule } from './health/health.module';
 import { JobsModule } from './jobs/jobs.module';
 import { LoggingModule } from './common/logging/logging';
 import { QueuesModule } from './jobs/queues.module';
@@ -61,6 +62,8 @@ import { UsersModule } from './users/users.module';
       }),
     }),
     CacheModule,
+    // /health/live and /health/ready (Phase 11, Step 1).
+    HealthModule,
     AuditModule,
     FilesModule,
     EmailsModule,

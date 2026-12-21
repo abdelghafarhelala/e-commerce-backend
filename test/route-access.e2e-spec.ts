@@ -26,6 +26,9 @@ type Access = 'public' | 'guest-or-user' | 'user' | 'admin' | 'BROKEN';
  */
 const EXPECTED: Record<string, Access> = {
   // Public on purpose: signing up and in, links from emails, the shop.
+  // Asked by the server platform, which has no account (Phase 11).
+  'GET /health/live': 'public',
+  'GET /health/ready': 'public',
   'POST /auth/register': 'public',
   'POST /auth/login': 'public',
   'POST /auth/refresh': 'public', // the refresh token in the body is the proof
