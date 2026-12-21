@@ -61,7 +61,7 @@ export class EventsProcessor extends JobProcessor {
     super();
   }
 
-  async process(job: Job<Payload>): Promise<void> {
+  async handle(job: Job<Payload>): Promise<void> {
     const handler = this.handlers[job.name];
     if (!handler) {
       // Retrying won't make a handler appear: fail now, keep it for a human.

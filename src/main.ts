@@ -7,7 +7,11 @@ import { setupSwagger } from './swagger';
 
 async function bootstrap() {
   // rawBody: webhook signatures are checked over the exact bytes received.
-  const app = await NestFactory.create(AppModule, { rawBody: true });
+  // bufferLogs: lines written while starting wait until Pino is ready.
+  const app = await NestFactory.create(AppModule, {
+    rawBody: true,
+    bufferLogs: true,
+  });
   const config = app.get(ConfigService);
   if (config.get('APP_ROLE') === 'worker') {
     // A worker serves no HTTP: it's started with `npm run start:worker`.

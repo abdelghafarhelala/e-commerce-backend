@@ -32,7 +32,7 @@ export class EmailProcessor extends JobProcessor {
    * an email. For money it isn't: that's why refunds pass an idempotency key
    * TO THE PROVIDER, which does this check on its side.
    */
-  async process(job: Job<EmailJob>): Promise<void> {
+  async handle(job: Job<EmailJob>): Promise<void> {
     const { key, to, template, params } = job.data;
     if (await this.emailLog.exists({ key })) {
       return;

@@ -116,6 +116,19 @@ export const envValidationSchema = Joi.object({
     .valid('development', 'test', 'production')
     .default('development'),
   PORT: Joi.number().port().default(3001),
+  // Phase 11: logs. "info" in production; tests default to "silent"
+  // (LOG_LEVEL=info npm run test:e2e -- <file> to see them).
+  LOG_LEVEL: Joi.string()
+    .valid('fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent')
+    .default('info'),
+  // "pretty": readable lines for a person at a terminal; "json": for servers.
+  LOG_FORMAT: Joi.string()
+    .valid('json', 'pretty')
+    .when('NODE_ENV', {
+      is: 'development',
+      then: Joi.string().default('pretty'),
+      otherwise: Joi.string().default('json'),
+    }),
 
   MONGO_URI: Joi.string()
     .uri({ scheme: ['mongodb', 'mongodb+srv'] })

@@ -7,6 +7,9 @@ import { testWorld } from './utils/test-world';
 // files can run in parallel.
 const world = testWorld(process.env.JEST_WORKER_ID);
 process.env.NODE_ENV = 'test';
+// Phase 11: no log lines in test output, unless asked for
+// (LOG_LEVEL=info npm run test:e2e -- <file>).
+process.env.LOG_LEVEL ??= 'silent';
 process.env.MONGO_URI = `mongodb://localhost:27018/${world.database}?replicaSet=rs0`;
 // Cron jobs off: tests call the jobs directly, with a moved clock.
 process.env.JOBS_ENABLED = 'false';

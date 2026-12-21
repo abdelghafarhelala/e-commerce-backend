@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface';
 import type { Express } from 'express';
 import helmet from 'helmet';
+import { Logger } from 'nestjs-pino';
 import { RejectOperatorsPipe } from './common/pipes/reject-operators.pipe';
 import { requestContext } from './common/request-context';
 
@@ -53,6 +54,8 @@ export const securityHeaders = () => helmet();
  */
 export function configureApp(app: INestApplication): void {
   const config = app.get(ConfigService);
+  // Every `new Logger(...)` in the code now writes through Pino (Phase 11).
+  app.useLogger(app.get(Logger));
   // Behind N proxies, req.ip comes from X-Forwarded-For. With 0, the header is
   // ignored (anyone can send it) and req.ip is the address that connected.
   const proxies = Number(config.get('TRUST_PROXY') ?? 0);

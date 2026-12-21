@@ -44,7 +44,7 @@ export class MaintenanceProcessor extends JobProcessor {
     super();
   }
 
-  async process(
+  async handle(
     job: Job<{ date?: string; dryRun?: boolean }>,
   ): Promise<unknown> {
     const task = this.tasks[job.name];

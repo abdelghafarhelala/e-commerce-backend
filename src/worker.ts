@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import { Logger as PinoLogger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 
 /**
@@ -11,7 +12,12 @@ import { AppModule } from './app.module';
  *   npm run start:worker:dev     (APP_ROLE=worker)
  */
 async function bootstrap() {
-  const app = await NestFactory.createApplicationContext(AppModule);
+  const app = await NestFactory.createApplicationContext(AppModule, {
+    bufferLogs: true,
+  });
+  // The same JSON logs as the API (Phase 11), with the job id instead of a
+  // request id.
+  app.useLogger(app.get(PinoLogger));
   // SIGTERM -> finish the jobs in progress, take no new ones, then exit.
   // The platform must allow time for it (Docker: stop_grace_period,
   // Kubernetes: terminationGracePeriodSeconds). A hard kill (-9) leaves the
