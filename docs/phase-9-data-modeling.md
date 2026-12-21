@@ -335,7 +335,17 @@ Between each deploy, every server runs the same version, so old and new code nev
 6. **Category in use:** refuse with `409` (recommended) or move the products to the parent category automatically?
 7. **Practice rename:** the discount fields (recommended: real, touches pricing, so tests matter) or something smaller (like `User.phone` → `phoneNumber`)?
 
-**Your answers:** *(filled in after you choose)*
+**Your answers:** you asked to build the whole phase, so we went with every recommended answer:
+
+1. Our own small runner (no new package).
+2. One coupon per order; "once per customer" as an option on each coupon (`perUserLimit: 1` or `null`); free shipping decided on the subtotal **after** the coupon.
+3. Reviews only after the order is **delivered**; shown at once, admins can hide; no "sort by rating" yet.
+4. Wishlist per **product**.
+5. Deleted users: soft delete + **anonymize**; shoppers get **"delete my account"**.
+6. A category in use: refuse with `409`.
+7. Practice rename: the **discount fields**.
+
+Any of these can still change: tell us, and we adjust the step.
 
 ---
 
