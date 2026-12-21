@@ -22,6 +22,7 @@ import {
   Types,
 } from 'mongoose';
 import { CacheService } from '../cache/cache.service';
+import { slugify } from '../common/text/slug';
 import { ImageAttachmentsService } from '../uploads/image-attachments.service';
 import { CreateCategoryDto } from './dto/create-category.dto';
 import { UpdateCategoryDto } from './dto/update-category.dto';
@@ -83,9 +84,9 @@ export class CategoriesService {
       await this.ensureParentExists(parent);
     }
 
-    const slug =
-      createCategoryDto.slug?.trim().toLowerCase() ||
-      this.slugify(createCategoryDto.name);
+    const slug = this.slugFrom(
+      createCategoryDto.slug ?? createCategoryDto.name,
+    );
 
     try {
       const saved = await this.connection.transaction(async (session) => {
@@ -221,8 +222,8 @@ export class CategoriesService {
     const payload: UpdateCategoryDto & { slug?: string } = {
       ...updateCategoryDto,
     };
-    if (payload.slug) {
-      payload.slug = payload.slug.trim().toLowerCase();
+    if (payload.slug !== undefined) {
+      payload.slug = this.slugFrom(payload.slug);
     }
 
     try {
@@ -340,12 +341,19 @@ export class CategoriesService {
     return json;
   }
 
-  private slugify(value: string): string {
-    return value
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '');
+  /**
+   * "Running Shoes!" -> "running-shoes"; Arabic letters stay (Phase 10:
+   * the old English-only rule turned Arabic names into "" and a 500).
+   * Nothing usable left ("!!!") is a 400.
+   */
+  private slugFrom(value: string): string {
+    const slug = slugify(value);
+    if (!slug) {
+      throw new BadRequestException(
+        'The name or slug needs at least one letter or digit',
+      );
+    }
+    return slug;
   }
 
   private throwIfDuplicateSlug(error: unknown): void {

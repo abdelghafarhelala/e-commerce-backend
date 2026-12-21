@@ -56,6 +56,12 @@ describe('Login timing (e2e)', () => {
       `login timing: real email ${avg(known).toFixed(1)} ms, ` +
         `unknown email ${avg(missing).toFixed(1)} ms, ratio ${ratio.toFixed(2)}`,
     );
+    // Measuring coverage adds bookkeeping to every line that runs, and not
+    // evenly: the ratio went to 1.47 under `test:cov:all` but is 0.98-1.01
+    // without it. A time comparison means nothing then (Phase 10, Step 1).
+    if (process.env.MEASURING_COVERAGE) {
+      return;
+    }
     expect(ratio).toBeGreaterThan(0.8);
     expect(ratio).toBeLessThan(1.25);
   });

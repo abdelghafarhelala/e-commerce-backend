@@ -35,4 +35,11 @@ module.exports = {
   collectCoverageFrom: ['src/**/*.ts', '!src/**/*.spec.ts'],
   coverageDirectory: '<rootDir>/coverage',
   coverageReporters: ['text-summary', 'html', 'json-summary'],
+  // Phase 10 (decision 1): a floor, just under what we measured after
+  // Step 1 (lines 90.8 %, branches 75.7 %, functions 92.1 %, statements
+  // 91.0 %). It doesn't make tests good; it stops coverage getting WORSE.
+  // Raise it when coverage goes up; never lower it to make a run pass.
+  coverageThreshold: {
+    global: { lines: 90, branches: 75, functions: 91, statements: 90 },
+  },
 };

@@ -17,6 +17,11 @@ import {
   type ShippingRules,
   type Totals,
 } from '../orders/totals';
+import {
+  couponDiscount,
+  couponRefusal,
+  type CouponRefusal,
+} from './coupon-rules';
 import { CouponQueryDto } from './dto/coupon-query.dto';
 import { CreateCouponDto } from './dto/create-coupon.dto';
 import { UpdateCouponDto } from './dto/update-coupon.dto';
@@ -28,15 +33,7 @@ import { Coupon, CouponDocument, CouponType } from './schemas/coupon.schema';
 
 export type LeanCoupon = Coupon & { _id: Types.ObjectId };
 
-/** Why a code can't be used. The app shows a message per reason. */
-export type CouponRefusal =
-  | 'NOT_FOUND'
-  | 'INACTIVE'
-  | 'NOT_STARTED'
-  | 'EXPIRED'
-  | 'USED_UP'
-  | 'MIN_SUBTOTAL'
-  | 'ALREADY_USED';
+export type { CouponRefusal };
 
 /** What an order remembers about its coupon (a snapshot: never updated). */
 export interface CouponSnapshot {
@@ -84,14 +81,7 @@ export class CouponsService {
 
   /** How much a coupon takes off this subtotal. Never more than the subtotal. */
   static discountFor(coupon: Coupon, subtotal: number): number {
-    let discount =
-      coupon.type === CouponType.Percent
-        ? Math.floor((subtotal * coupon.value) / 100) // whole piasters, rounded down
-        : coupon.value;
-    if (coupon.type === CouponType.Percent && coupon.maxDiscount != null) {
-      discount = Math.min(discount, coupon.maxDiscount);
-    }
-    return Math.min(discount, subtotal);
+    return couponDiscount(coupon, subtotal);
   }
 
   // ===================================================== shopper: check, preview
@@ -120,15 +110,11 @@ export class CouponsService {
         { reason, code, ...extra },
       );
     if (!coupon) throw refuse('NOT_FOUND');
-    if (!coupon.isActive) throw refuse('INACTIVE');
-    if (coupon.startsAt && coupon.startsAt > now) throw refuse('NOT_STARTED');
-    if (coupon.endsAt && coupon.endsAt <= now) throw refuse('EXPIRED');
-    if (coupon.maxUses != null && coupon.usedCount >= coupon.maxUses) {
-      throw refuse('USED_UP');
+    const broken = couponRefusal(coupon, subtotal, now);
+    if (broken === 'MIN_SUBTOTAL') {
+      throw refuse(broken, { minSubtotal: coupon.minSubtotal });
     }
-    if (subtotal < coupon.minSubtotal) {
-      throw refuse('MIN_SUBTOTAL', { minSubtotal: coupon.minSubtotal });
-    }
+    if (broken) throw refuse(broken);
     if (
       userId &&
       coupon.perUserLimit === 1 &&
