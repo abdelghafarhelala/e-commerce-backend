@@ -21,6 +21,7 @@ import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { Role } from '../users/enums/role.enum';
 import {
+  AdminReviewQueryDto,
   CreateReviewDto,
   ProductReviewQueryDto,
   ReviewListQueryDto,
@@ -91,6 +92,32 @@ export class StoreReviewsController {
 @Roles(Role.Admin)
 export class AdminReviewsController {
   constructor(private readonly reviews: ReviewsService) {}
+
+  @Get()
+  @ResponseMessage('reviews retrieved successfully')
+  list(@Query() query: AdminReviewQueryDto) {
+    return this.reviews.adminList(query);
+  }
+
+  /** Before ":id", or "totals" would be read as an id. */
+  @Get('totals')
+  @ResponseMessage('review totals retrieved successfully')
+  totals() {
+    return this.reviews.adminTotals();
+  }
+
+  /** For the tabs: the list's filters, without the status. */
+  @Get('status-counts')
+  @ResponseMessage('review counts retrieved successfully')
+  statusCounts(@Query() query: AdminReviewQueryDto) {
+    return this.reviews.adminStatusCounts(query);
+  }
+
+  @Get(':id')
+  @ResponseMessage('review retrieved successfully')
+  findOne(@Param('id') id: string) {
+    return this.reviews.adminFind(id);
+  }
 
   @Post(':id/hide')
   @HttpCode(HttpStatus.OK)

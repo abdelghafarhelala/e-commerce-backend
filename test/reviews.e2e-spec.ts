@@ -415,4 +415,121 @@ describe('Reviews and ratings (e2e)', () => {
         .expect(400);
     });
   });
+
+  describe('GET /admin/reviews (the dashboard)', () => {
+    type Row = Record<string, unknown> & { id: string; authorName: string };
+    const get = (path: string, status = 200) =>
+      t.http().get(`/admin/reviews${path}`).set(shop.admin()).expect(status);
+    const authors = async (query: string) =>
+      ((await get(query)).body.data as Row[]).map((r) => r.authorName);
+
+    /** Straight into the database: who may write one is tested above. */
+    async function written(
+      reviews: { by: string; rating: number; title?: string; body?: string }[],
+      product = new Types.ObjectId(),
+    ) {
+      const day = Date.now() - 1000 * reviews.length;
+      const docs = await t.getModel('Review').insertMany(
+        reviews.map(({ by, ...review }, i) => ({
+          ...review,
+          authorName: by,
+          product,
+          user: new Types.ObjectId(),
+          createdAt: new Date(day + 1000 * i),
+        })),
+      );
+      return docs.map((d) => String(d._id));
+    }
+    const hide = (id: string) =>
+      t.http().post(`/admin/reviews/${id}/hide`).set(shop.admin()).expect(200);
+
+    it('every review, the hidden ones too, with its product', async () => {
+      const p = await newProduct();
+      const [id] = await written(
+        [{ by: 'Mona', rating: 2, title: 'Small', body: 'Too small' }],
+        new Types.ObjectId(p.productId),
+      );
+      await hide(id);
+      const list = await get('');
+      expect(list.body).toMatchObject({ page: 1, totalPages: 1 });
+      const product = await t
+        .getModel<{ name: string }>('Product')
+        .findById(p.productId)
+        .lean();
+      const row = {
+        id,
+        authorName: 'Mona',
+        rating: 2,
+        title: 'Small',
+        body: 'Too small',
+        hidden: true,
+        product: { id: p.productId, name: product!.name, image: null },
+      };
+      expect(list.body.data).toEqual([expect.objectContaining(row)]);
+      expect(list.body.data[0].user).toBeUndefined();
+      expect((await get(`/${id}`)).body.data).toMatchObject(row);
+      await get(`/${String(new Types.ObjectId())}`, 404);
+      await get('/nonsense', 404);
+    });
+
+    it('a product that is gone: null, and the review is still there', async () => {
+      await written([{ by: 'Mona', rating: 5 }]);
+      expect((await get('')).body.data[0].product).toBeNull();
+    });
+
+    it('filters, searches, sorts, pages and counts', async () => {
+      const ids = await written([
+        { by: 'أحمد علي', rating: 5, body: 'الخامة ممتازة' },
+        { by: 'Mona Ali', rating: 1, title: 'Bad stitching' },
+        { by: 'Sara', rating: 1, body: 'Arrived late' },
+      ]);
+      await hide(ids[1]);
+
+      expect(await authors('')).toEqual(['Sara', 'Mona Ali', 'أحمد علي']);
+      expect(await authors('?sort=oldest&limit=1')).toEqual(['أحمد علي']);
+      expect(await authors('?page=2&limit=2')).toEqual(['أحمد علي']);
+      expect(await authors('?rating=1')).toEqual(['Sara', 'Mona Ali']);
+      expect(await authors('?status=hidden')).toEqual(['Mona Ali']);
+      expect(await authors('?status=shown')).toEqual(['Sara', 'أحمد علي']);
+      // The name, the title or the text; any way to write the word.
+      expect(await authors('?search=احمد')).toEqual(['أحمد علي']);
+      expect(await authors('?search=ممتازه')).toEqual(['أحمد علي']);
+      expect(await authors('?search=mona%20stitch')).toEqual(['Mona Ali']);
+      expect(await authors('?search=mona%20late')).toEqual([]);
+      expect(await authors('?search=!!!')).toEqual([]);
+
+      const counts = async (query: string) =>
+        (await get(`/status-counts${query}`)).body.data as unknown;
+      expect(await counts('')).toEqual({ total: 3, shown: 2, hidden: 1 });
+      expect(await counts('?rating=1&status=hidden')).toEqual({
+        total: 2,
+        shown: 1,
+        hidden: 1,
+      });
+      await get('?rating=6', 400);
+      await get('?status=nope', 400);
+    });
+
+    it('totals: the average and the bad ones are about what customers see', async () => {
+      expect((await get('/totals')).body.data).toEqual({
+        total: 0,
+        average: null,
+        low: 0,
+        hidden: 0,
+      });
+      const ids = await written([
+        { by: 'A', rating: 5 },
+        { by: 'B', rating: 4 },
+        { by: 'C', rating: 2 },
+        { by: 'D', rating: 1 },
+      ]);
+      await hide(ids[3]);
+      expect((await get('/totals')).body.data).toEqual({
+        total: 4,
+        average: 3.7,
+        low: 1,
+        hidden: 1,
+      });
+    });
+  });
 });

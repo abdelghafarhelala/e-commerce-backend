@@ -23,9 +23,19 @@ import { productPageCacheKey } from '../products/products.service';
 import { Product, ProductDocument } from '../products/schemas/product.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import {
+  REVIEW_SORT,
+  reviewFilter,
+  type ReviewStatusCounts,
+  reviewStatusPipeline,
+  type ReviewTotals,
+  reviewTotalsPipeline,
+} from './admin-review-list';
+import {
+  AdminReviewQueryDto,
   CreateReviewDto,
   ProductReviewQueryDto,
   ReviewListQueryDto,
+  ReviewSort,
   UpdateReviewDto,
 } from './dto/review.dto';
 import { Review, ReviewDocument } from './schemas/review.schema';
@@ -200,6 +210,88 @@ export class ReviewsService {
   }
 
   // ================================================================== admin
+
+  /** Every review of every product, the hidden ones too. */
+  async adminList(query: AdminReviewQueryDto) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const filter = reviewFilter(query);
+    const [rows, total] = await Promise.all([
+      this.reviewModel
+        .find(filter)
+        .sort(REVIEW_SORT[query.sort ?? ReviewSort.Newest])
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean<LeanReview[]>()
+        .exec(),
+      this.reviewModel.countDocuments(filter).exec(),
+    ]);
+    return {
+      data: await this.toAdminViews(rows),
+      page,
+      totalPages: Math.ceil(total / limit) || 1,
+    };
+  }
+
+  async adminFind(id: string) {
+    const review = await this.reviewModel
+      .findById(this.objectId(id))
+      .lean<LeanReview>()
+      .exec();
+    if (!review) throw this.notFound();
+    const [view] = await this.toAdminViews([review]);
+    return view;
+  }
+
+  /** The numbers on the tabs: they follow every filter except the status. */
+  async adminStatusCounts(
+    query: AdminReviewQueryDto,
+  ): Promise<ReviewStatusCounts> {
+    const [found] = await this.reviewModel
+      .aggregate<{ total: number; hidden: number }>(reviewStatusPipeline(query))
+      .exec();
+    const { total, hidden } = found ?? { total: 0, hidden: 0 };
+    return { total, shown: total - hidden, hidden };
+  }
+
+  /** About every review: the list's filters don't change them. */
+  async adminTotals(): Promise<ReviewTotals> {
+    const [found] = await this.reviewModel
+      .aggregate<ReviewTotals>(reviewTotalsPipeline())
+      .exec();
+    if (!found) return { total: 0, average: null, low: 0, hidden: 0 };
+    const { average } = found;
+    return {
+      ...found,
+      average: average === null ? null : Math.round(average * 10) / 10,
+    };
+  }
+
+  /** With the product's name and photo: one query for the whole page. */
+  private async toAdminViews(reviews: LeanReview[]) {
+    const products = await this.productModel
+      .find(
+        { _id: { $in: reviews.map((r) => r.product) } },
+        { name: 1, imageSet: 1 },
+      )
+      .lean()
+      .exec();
+    const byId = new Map(products.map((p) => [String(p._id), p]));
+    return reviews.map((r) => {
+      const product = byId.get(String(r.product));
+      return {
+        ...this.toView(r),
+        hidden: r.hiddenAt !== null,
+        product: product
+          ? {
+              id: String(product._id),
+              name: product.name,
+              image: product.imageSet?.[0]?.small ?? null,
+            }
+          : null,
+      };
+    });
+  }
 
   /** Hidden: not shown, not counted. Hiding twice changes nothing. */
   hide(id: string) {

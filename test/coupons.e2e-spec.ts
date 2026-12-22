@@ -586,4 +586,123 @@ describe('Coupons (e2e)', () => {
         .expect(403);
     });
   });
+
+  describe('the dashboard list', () => {
+    const get = (path: string) =>
+      t.http().get(`/admin/coupons${path}`).set(shop.admin()).expect(200);
+    const codes = async (query: string) =>
+      ((await get(`?page=1${query}`)).body.data as { code: string }[]).map(
+        (c) => c.code,
+      );
+    const ago = (days: number) => new Date(Date.now() - days * DAY);
+    const change = (code: string, set: object) =>
+      t.getModel('Coupon').updateOne({ code }, { $set: set });
+
+    /** One coupon in each state, and one that is two things at once. */
+    async function oneOfEach() {
+      for (const code of ['ON', 'OFF', 'LATER', 'OVER', 'EMPTY', 'OFF-OVER']) {
+        await coupon({ code });
+      }
+      await change('OFF', { isActive: false });
+      await change('LATER', { startsAt: ago(-2), endsAt: ago(-4) });
+      await change('OVER', { endsAt: ago(1) });
+      await change('EMPTY', { maxUses: 3, usedCount: 3 });
+      await change('OFF-OVER', { isActive: false, endsAt: ago(1) });
+    }
+
+    it('says in which state each one is, and filters and counts by it', async () => {
+      await oneOfEach();
+      const all = await get('?page=1&limit=100');
+      expect(
+        Object.fromEntries(
+          (all.body.data as { code: string; state: string }[]).map((c) => [
+            c.code,
+            c.state,
+          ]),
+        ),
+      ).toEqual({
+        ON: 'active',
+        OFF: 'off',
+        LATER: 'scheduled',
+        OVER: 'ended',
+        EMPTY: 'used_up',
+        'OFF-OVER': 'off',
+      });
+      // The list asks the database, one coupon asks our code: the same answer.
+      for (const c of all.body.data as { id: string; state: string }[]) {
+        expect((await get(`/${c.id}`)).body.data.state).toBe(c.state);
+      }
+      expect(await codes('&state=ended')).toEqual(['OVER']);
+      expect(await codes('&state=off')).toEqual(['OFF-OVER', 'OFF']);
+      expect((await get('/state-counts')).body.data).toEqual({
+        total: 6,
+        byState: { active: 1, scheduled: 1, ended: 1, used_up: 1, off: 2 },
+      });
+      expect(
+        (await get('/state-counts?search=ov&state=off')).body.data,
+      ).toEqual({
+        total: 2,
+        byState: { active: 0, scheduled: 0, ended: 1, used_up: 0, off: 1 },
+      });
+    });
+
+    it('searches by a part of the code, filters by type, in numbered pages', async () => {
+      await coupon({ code: 'EID_10' });
+      await coupon({ code: 'EID25', type: 'fixed', value: 2500 });
+      await coupon({ code: 'SCHOOL' });
+      expect(await codes('&search=eid')).toEqual(['EID25', 'EID_10']);
+      expect(await codes('&search=.')).toEqual([]); // a dot, not "anything"
+      expect(await codes('&type=fixed')).toEqual(['EID25']);
+
+      const second = await get('?page=2&limit=2');
+      expect(second.body).toMatchObject({ page: 2, totalPages: 2 });
+      expect(second.body.data).toHaveLength(1);
+      await t
+        .http()
+        .get('/admin/coupons?page=1&state=nope')
+        .set(shop.admin())
+        .expect(400);
+    });
+
+    it('totals: how many, how often used, and the money they took off', async () => {
+      expect((await get('/totals')).body.data).toEqual({
+        total: 0,
+        active: 0,
+        uses: 0,
+        discounts: 0,
+      });
+      const c = await coupon({ value: 10 });
+      const off = await coupon();
+      await change(off.code, { isActive: false });
+      const orders: string[] = [];
+      for (let i = 0; i < 2; i++) {
+        const s = await shopperWithCart(50000);
+        const placed = await shop
+          .checkout(s.token, {
+            addressId: s.addressId,
+            couponCode: c.code,
+            expectedTotal: 50000,
+          })
+          .expect(201);
+        orders.push(placed.body.data.orderNumber as string);
+      }
+      expect((await get('/totals')).body.data).toEqual({
+        total: 2,
+        active: 1,
+        uses: 2,
+        discounts: 10000,
+      });
+      // A cancelled order gives its use back, and took nothing off.
+      await t
+        .http()
+        .patch(`/admin/orders/${orders[0]}/status`)
+        .set(shop.admin())
+        .send({ status: 'cancelled' })
+        .expect(200);
+      expect((await get('/totals')).body.data).toMatchObject({
+        uses: 1,
+        discounts: 5000,
+      });
+    });
+  });
 });

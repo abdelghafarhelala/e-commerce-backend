@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AuthModule } from '../auth/auth.module';
 import { CartModule } from '../cart/cart.module';
+import { Order, OrderSchema } from '../orders/schemas/order.schema';
 import {
   AdminCouponsController,
   CouponPreviewController,
@@ -18,6 +19,7 @@ import { Coupon, CouponSchema } from './schemas/coupon.schema';
     MongooseModule.forFeature([
       { name: Coupon.name, schema: CouponSchema },
       { name: CouponRedemption.name, schema: CouponRedemptionSchema },
+      { name: Order.name, schema: OrderSchema },
     ]),
     AuthModule,
     CartModule,

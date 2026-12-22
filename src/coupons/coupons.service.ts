@@ -12,15 +12,25 @@ import {
   toCursorPage,
   type CursorPage,
 } from '../common/pagination/cursor';
+import { NOT_SALES } from '../orders/order-state';
+import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import {
   computeTotals,
   type ShippingRules,
   type Totals,
 } from '../orders/totals';
 import {
+  type CouponStateCounts,
+  couponsMatching,
+  type CouponTotals,
+  toStateCounts,
+} from './admin-coupon-list';
+import {
   couponDiscount,
   couponRefusal,
   type CouponRefusal,
+  CouponState,
+  couponState,
 } from './coupon-rules';
 import { CouponQueryDto } from './dto/coupon-query.dto';
 import { CreateCouponDto } from './dto/create-coupon.dto';
@@ -34,6 +44,9 @@ import { Coupon, CouponDocument, CouponType } from './schemas/coupon.schema';
 export type LeanCoupon = Coupon & { _id: Types.ObjectId };
 
 export type { CouponRefusal };
+
+type CouponView = ReturnType<CouponsService['toView']>;
+type Paginated<T> = { data: T[]; page: number; totalPages: number };
 
 /** What an order remembers about its coupon (a snapshot: never updated). */
 export interface CouponSnapshot {
@@ -64,6 +77,7 @@ export class CouponsService {
     private readonly couponModel: Model<CouponDocument>,
     @InjectModel(CouponRedemption.name)
     private readonly redemptionModel: Model<CouponRedemptionDocument>,
+    @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
     private readonly audit: AuditService,
     config: ConfigService,
   ) {
@@ -313,19 +327,82 @@ export class CouponsService {
     }
   }
 
+  /** Newest first. With `page`: numbered pages. Without: a cursor. */
   async list(
     query: CouponQueryDto,
-  ): Promise<CursorPage<ReturnType<CouponsService['toView']>>> {
+  ): Promise<CursorPage<CouponView> | Paginated<CouponView>> {
     const limit = query.limit ?? 20;
-    const filter = query.after ? cursorFilter(decodeCursor(query.after)) : {};
+    const matching = couponsMatching(query);
+    if (query.page) {
+      const [rows, [counted]] = await Promise.all([
+        this.couponModel
+          .aggregate<LeanCoupon>([
+            ...matching,
+            { $sort: NEWEST_FIRST },
+            { $skip: (query.page - 1) * limit },
+            { $limit: limit },
+          ])
+          .exec(),
+        this.couponModel
+          .aggregate<{ total: number }>([...matching, { $count: 'total' }])
+          .exec(),
+      ]);
+      return {
+        data: rows.map((c) => this.toView(c)),
+        page: query.page,
+        totalPages: Math.ceil((counted?.total ?? 0) / limit) || 1,
+      };
+    }
     const rows = await this.couponModel
-      .find(filter)
-      .sort(NEWEST_FIRST)
-      .limit(limit + 1)
-      .lean<LeanCoupon[]>()
+      .aggregate<LeanCoupon>([
+        ...(query.after
+          ? [{ $match: cursorFilter(decodeCursor(query.after)) }]
+          : []),
+        ...matching,
+        { $sort: NEWEST_FIRST },
+        { $limit: limit + 1 },
+      ])
       .exec();
     const page = toCursorPage(rows, limit);
     return { ...page, data: page.data.map((c) => this.toView(c)) };
+  }
+
+  /** The numbers on the tabs: they follow every filter except the state. */
+  async stateCounts(query: CouponQueryDto): Promise<CouponStateCounts> {
+    return toStateCounts(
+      await this.couponModel
+        .aggregate<{ _id: CouponState; count: number }>([
+          ...couponsMatching({ ...query, state: undefined }),
+          { $group: { _id: '$state', count: { $sum: 1 } } },
+        ])
+        .exec(),
+    );
+  }
+
+  /** About every coupon: the list's filters don't change them. */
+  async totals(): Promise<CouponTotals> {
+    const [{ total, byState }, [used], [taken]] = await Promise.all([
+      this.stateCounts({}),
+      this.couponModel
+        .aggregate<{ uses: number }>([
+          { $group: { _id: null, uses: { $sum: '$usedCount' } } },
+        ])
+        .exec(),
+      this.orderModel
+        .aggregate<{ discounts: number }>([
+          {
+            $match: { couponDiscount: { $gt: 0 }, status: { $nin: NOT_SALES } },
+          },
+          { $group: { _id: null, discounts: { $sum: '$couponDiscount' } } },
+        ])
+        .exec(),
+    ]);
+    return {
+      total,
+      active: byState[CouponState.Active],
+      uses: used?.uses ?? 0,
+      discounts: taken?.discounts ?? 0,
+    };
   }
 
   async findOne(id: string) {
@@ -429,6 +506,7 @@ export class CouponsService {
       startsAt: c.startsAt,
       endsAt: c.endsAt,
       isActive: c.isActive,
+      state: couponState(c, new Date()),
       createdAt: c.createdAt,
     };
   }

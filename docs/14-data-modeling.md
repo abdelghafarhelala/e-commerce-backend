@@ -70,11 +70,14 @@ The **API did not change**: requests and responses still use `discountType` and 
 |-------|-----|------|
 | `POST /cart/coupon/preview` | anyone (30 per minute) | `{ code }` → `{ code, discount, subtotal, couponDiscount, shippingFee, total, totalAfter }` |
 | `POST /checkout` | user | New optional `couponCode`; `expectedTotal` includes the coupon |
-| `POST/GET /admin/coupons`, `GET/PATCH /admin/coupons/:id`, `POST /admin/coupons/:id/deactivate` | admin | Manage coupons (list: cursor, ≤ 100) |
+| `POST/GET /admin/coupons`, `GET/PATCH /admin/coupons/:id`, `POST /admin/coupons/:id/deactivate` | admin | Manage coupons (list: cursor, ≤ 100). With `page` the list has numbered pages. Filters: `search` (part of the code), `type`, `state` |
+| `GET /admin/coupons/totals`, `/state-counts` | admin | The dashboard's number cards and tabs |
 | `POST /products/:productId/reviews` | user | `{ rating 1–5, title?, body? }` |
 | `PATCH /reviews/:id`, `DELETE /reviews/:id` | the author | Change or remove their review |
 | `GET /users/me/reviews` | user | Their reviews (cursor) |
 | `GET /store/products/:slug/reviews` | anyone | Visible reviews, newest first (cursor; `?rating=5` to filter) |
+| `GET /admin/reviews`, `/admin/reviews/:id` | admin | Every review, the hidden ones too. Filters: `search` (customer or words), `rating`, `status` (`shown`/`hidden`), `sort` |
+| `GET /admin/reviews/totals`, `/status-counts` | admin | The dashboard's number cards and tabs |
 | `POST /admin/reviews/:id/hide`, `/unhide` | admin | Hide or show again |
 | `GET /users/me/wishlist` | user | Items (cursor) |
 | `PUT /users/me/wishlist/:productId`, `DELETE …` | user | Add, remove |
