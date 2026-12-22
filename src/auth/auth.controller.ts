@@ -13,7 +13,8 @@ import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { RATE_LIMITS, throttle } from '../common/rate-limit/rate-limits';
-import { AuthService, type ClientInfo } from './auth.service';
+import { AuthService } from './auth.service';
+import { clientInfo } from './client-info';
 import { LoginDto } from './dto/login.dto';
 import {
   ForgotPasswordDto,
@@ -28,10 +29,6 @@ import { PasswordResetService } from './password-reset.service';
 import type { AuthenticatedUser } from './strategies/jwt.strategy';
 
 type AuthRequest = Request & { user: AuthenticatedUser };
-
-function clientInfo(req: Request): ClientInfo {
-  return { userAgent: req.headers['user-agent'], ip: req.ip };
-}
 
 @ApiTags('auth')
 @Controller('auth')

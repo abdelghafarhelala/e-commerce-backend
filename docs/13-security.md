@@ -48,6 +48,7 @@ All counters are in Redis, so they hold across servers. Over a limit: `429 TOO_M
 | `POST /auth/login` | 50 / 15 min | IP |
 | login **failures** | 5 / 15 min | IP + email (reset by a success) |
 | login **failures** | 20 / hour | email (no lockout: the owner can still log in from elsewhere after it ends) |
+| `POST /auth/web/login`, `POST /auth/web/refresh` | as the two routes for apps (failures are counted together) | IP |
 | `POST /auth/register` | 10 / hour | IP |
 | `POST /auth/refresh` | 60 / minute | IP |
 | `POST /auth/forgot-password` | 10 / hour per IP, 3 / hour per email | |
@@ -107,12 +108,13 @@ Every answer has an `X-Request-Id` header (the client may send its own: up to 64
 | `EMAIL_ALREADY_VERIFIED` | 409 | resend when already verified |
 | `OPERATOR_NOT_ALLOWED` | 400 | a `$` key; `data.path` |
 | `BODY_TOO_DEEP` | 400 | a body nested deeper than 32 levels |
+| `WEB_CLIENT_HEADER_REQUIRED` | 403 | `/auth/web/*` without `X-Web-Client: 1` (CSRF) |
 | `TOO_MANY_OPEN_ORDERS` | 409 | a 4th open cash-on-delivery order; `data: { open, max }` |
 | (no code) | 401 | `This session has ended, log in again`: the token was taken back (refresh, or log in) |
 
 ## Tests
 
-`security-defaults`, `trust-proxy`, `rate-limits`, `passwords`, `login-timing`, `email-verification`, `revoke-access`, `injection`, `mass-assignment`, `route-access`, `ownership-matrix`, `audit-log`, `jwt-keys`, `resource-limits`, `checkout-limits` (`.e2e-spec.ts`), and unit tests: `password-policy.spec`, `dto-type-checks.spec`, `reject-operators.pipe.spec`, `audit-changes.spec`, `secrets-in-git.spec`, `env.validation.spec`.
+`security-defaults`, `trust-proxy`, `rate-limits`, `passwords`, `login-timing`, `email-verification`, `revoke-access`, `injection`, `mass-assignment`, `route-access`, `ownership-matrix`, `audit-log`, `jwt-keys`, `resource-limits`, `checkout-limits`, `web-login` (`.e2e-spec.ts`), and unit tests: `password-policy.spec`, `dto-type-checks.spec`, `reject-operators.pipe.spec`, `audit-changes.spec`, `secrets-in-git.spec`, `env.validation.spec`.
 
 ## Flutter contract
 

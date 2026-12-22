@@ -172,6 +172,16 @@ export class AuthService {
       .exec();
   }
 
+  /** A web logout: the cookie's token says which session to end. */
+  async logoutByRefreshToken(refreshToken: string): Promise<void> {
+    await this.sessionModel
+      .updateOne(
+        { tokenHash: this.hash(refreshToken), revokedAt: null },
+        { revokedAt: new Date() },
+      )
+      .exec();
+  }
+
   /** Every device: refresh tokens (sessions) AND access tokens already out. */
   async logoutAll(userId: string): Promise<void> {
     await this.sessionModel

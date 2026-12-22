@@ -10,6 +10,8 @@ import { User, UserSchema } from '../users/schemas/user.schema';
 import { UsersModule } from '../users/users.module';
 import { AccessRevocationService } from './access-revocation.service';
 import { AuthController } from './auth.controller';
+import { RefreshCookie } from './refresh-cookie';
+import { WebAuthController } from './web-auth.controller';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
@@ -50,7 +52,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
       }),
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, WebAuthController],
   providers: [
     AuthService,
     AccessRevocationService,
@@ -60,6 +62,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     JwtStrategy,
     JwtAuthGuard,
     RolesGuard,
+    RefreshCookie,
   ],
   exports: [
     JwtAuthGuard,

@@ -32,6 +32,10 @@ const EXPECTED: Record<string, Access> = {
   'POST /auth/register': 'public',
   'POST /auth/login': 'public',
   'POST /auth/refresh': 'public', // the refresh token in the body is the proof
+  // Web pages (need the X-Web-Client header; the cookie is the proof).
+  'POST /auth/web/login': 'public',
+  'POST /auth/web/refresh': 'public',
+  'POST /auth/web/logout': 'public',
   'POST /auth/forgot-password': 'public',
   'POST /auth/reset-password': 'public', // the token from the email is the proof
   'POST /auth/verify-email': 'public', // same
@@ -290,8 +294,13 @@ describe('Every route is classified (e2e)', () => {
 
   it('the public routes really are public (no 401 without a login)', async () => {
     const wrong: string[] = [];
+    // These want a header or a cookie instead of a login, so this bare call
+    // is refused on purpose. Tested in web-login.e2e-spec.ts.
+    const webOnly = (key: string) => key.startsWith('POST /auth/web/');
     for (const route of routes.filter(
-      (r) => r.access === 'public' || r.access === 'guest-or-user',
+      (r) =>
+        (r.access === 'public' && !webOnly(r.key)) ||
+        r.access === 'guest-or-user',
     )) {
       const res = await call(t, route);
       if (res.status === 401 || res.status === 403) {
