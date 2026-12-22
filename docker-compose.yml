@@ -54,6 +54,11 @@ services:
     environment:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
+      # CORS: the only website whose pages may upload here (the dashboard in
+      # development). MinIO's default is EVERY website; R2's is none. Being
+      # strict here too means a missing rule shows up on your computer first.
+      # Phones and scripts don't ask, so this changes nothing for them.
+      MINIO_API_CORS_ALLOW_ORIGIN: http://localhost:5173
     ports:
       - '9000:9000' # S3 API (what the app uses)
       - '9001:9001' # web console

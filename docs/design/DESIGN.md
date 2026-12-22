@@ -42,7 +42,7 @@ Status labels (background / text): waiting `#FFF0C7` / `#5C4300`, good `#DDF1EC`
 
 - Phone first, 390px wide: two products per row. Computer: four per row.
 - Arabic pages are fully mirrored: menu on the right, "back" arrows point right.
-- Dashboard: side menu 240px, then a wide content area. Tables for lists.
+- Dashboard: side menu 240px, then a wide content area. Tables for lists. The menu can shrink to icons only (80px). The account, language and log out are behind a gear at its end.
 
 ## Words
 

@@ -75,6 +75,20 @@ Measured on the Mac with the same image, a 512 MB limit and 0.1 CPU (Phase 11): 
    - **Access Key ID** → **`STORAGE_ACCESS_KEY`**
    - **Secret Access Key** → **`STORAGE_SECRET_KEY`**
    - the S3 endpoint, `https://<account id>.r2.cloudflarestorage.com` → **`STORAGE_ENDPOINT`**
+6. **Only when the dashboard uses staging** (phones and scripts don't need it): R2 overview → your bucket → **Settings** → **CORS Policy** → **Add CORS policy** → **JSON** tab. Paste this, then **Save**:
+
+   ```json
+   [
+     {
+       "AllowedOrigins": ["http://localhost:5173"],
+       "AllowedMethods": ["PUT"],
+       "AllowedHeaders": ["Content-Type"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+
+   *Why:* the dashboard sends photos from the browser straight to R2, which is another address. A browser allows that only if R2 says yes to this exact site. Write the address with no `/` at the end, and never `*` (every site). When the dashboard goes online, add its address to `AllowedOrigins`. It can take up to 30 seconds to work.
 
 **One difference from your Mac:** MinIO lets anyone read only `images/` (checked pictures). An R2.dev address makes the whole bucket readable to anyone who knows a file's exact name. Nobody can list the files, and `incoming/` files are deleted after a day, so it's acceptable for staging. For production, put a custom domain (and a rule that serves only `images/`) in front of it.
 
@@ -195,6 +209,7 @@ Wake it up first (the first request may take 80 seconds), then:
 | Emails never arrive (Render) | `SMTP_URL` uses port **2525** and `%40`; the sender in `EMAIL_FROM` is verified in Brevo. |
 | Emails never arrive (Railway) | `EMAIL_TRANSPORT=brevo`. Logs say `brevo answered 401`: the key is wrong, or Brevo refuses the server's IP address (Brevo → **Security** → **Authorized IPs**). |
 | The seed or an upload fails with `401` and a web page titled "Unauthorized" | `STORAGE_ENDPOINT` is the `pub-....r2.dev` address. It must end in `.r2.cloudflarestorage.com`, with no bucket name after it. |
+| The dashboard says "We couldn't reach the photo storage", and the browser's console says `blocked by CORS policy` | The bucket's CORS rule (part 3, step 6) has the exact address in the browser's address bar, with no `/` at the end. |
 | Image links give 403/404 | The bucket's R2.dev access is allowed, and `STORAGE_PUBLIC_URL` is that address (no `/` at the end). |
 | Payments stay pending | The XPay webhook address is `.../payments/webhooks/xpay` (no `/v1`), and its secret is `XPAY_WEBHOOK_SECRET`. |
 | The service is "Suspended" | The 750 free hours ran out (only possible with a second free service in the same workspace). |
