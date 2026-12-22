@@ -1,13 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types } from 'mongoose';
-import {
-  cursorFilter,
-  decodeCursor,
-  NEWEST_FIRST,
-  toCursorPage,
-  type CursorPage,
-} from '../common/pagination/cursor';
 import { currentRequest } from '../common/request-context';
 import { withoutSecrets, type Changes } from './audit-changes';
 import {
@@ -15,7 +8,6 @@ import {
   AuditLogDocument,
   type AuditActor,
 } from './schemas/audit-log.schema';
-import type { AuditQueryDto } from './dto/audit-query.dto';
 
 /** What JwtStrategy puts on req.user. */
 interface LoggedInUser {
@@ -62,34 +54,6 @@ export class AuditService {
       ],
       { session },
     );
-  }
-
-  /** GET /admin/audit: newest first, filtered, cursor paging. */
-  async list(
-    query: AuditQueryDto,
-  ): Promise<CursorPage<Record<string, unknown>>> {
-    const limit = query.limit ?? 20;
-    const filter: Record<string, unknown> = {};
-    if (query.targetKind) filter['target.kind'] = query.targetKind;
-    if (query.targetId) filter['target.id'] = query.targetId;
-    if (query.actor) filter['actor.userId'] = query.actor;
-    if (query.after)
-      Object.assign(filter, cursorFilter(decodeCursor(query.after)));
-    const rows = await this.auditModel
-      .find(filter)
-      .sort(NEWEST_FIRST)
-      .limit(limit + 1)
-      .lean()
-      .exec();
-    const page = toCursorPage(rows, limit);
-    return {
-      ...page,
-      data: page.data.map((row) => {
-        const { _id, ...line } = row;
-        delete (line as { __v?: number }).__v;
-        return { ...line, id: String(_id) };
-      }),
-    };
   }
 
   private actor(): AuditActor {

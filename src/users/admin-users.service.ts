@@ -1,8 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { emailStart, phonePart, wordStart } from '../common/text/search-filter';
-import { searchWords } from '../common/text/search-text';
+import { personSearch } from '../common/text/search-filter';
 import { NOT_SALES } from '../orders/order-state';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { AdminUserQueryDto, UserSort } from './dto/admin-user-query.dto';
@@ -127,7 +126,7 @@ export class AdminUsersService {
       ...(blocked && {
         blockedAt: blocked === 'true' ? { $ne: null } : null,
       }),
-      ...(search && { $or: userSearch(search) }),
+      ...(search && { $or: personSearch(search) }),
     };
   }
 
@@ -169,17 +168,4 @@ export class AdminUsersService {
       };
     });
   }
-}
-
-/** The beginning of an email or of the words of a name, or part of a phone. */
-function userSearch(text: string): Record<string, unknown>[] {
-  const phone = phonePart(text);
-  const words = searchWords(text);
-  return [
-    emailStart(text),
-    ...(phone ? [{ phone: { $regex: phone } }] : []),
-    ...(words.length > 0
-      ? [{ $and: words.map((word) => ({ name: wordStart(word) })) }]
-      : []),
-  ];
 }

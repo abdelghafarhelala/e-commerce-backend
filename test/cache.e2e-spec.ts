@@ -83,7 +83,10 @@ describe('Cache (e2e)', () => {
     it('every note has an expiry (TTL) of about 10 minutes', async () => {
       await tree();
       const redis = t.app.get<Redis>(CACHE_REDIS);
-      const keys = await redis.keys('*cache:categories:tree');
+      // Only our own: other test files run at the same time, on the same Redis.
+      const keys = await redis.keys(
+        `${process.env.QUEUE_PREFIX}:cache:categories:tree`,
+      );
       expect(keys).toHaveLength(1);
       const ttl = await redis.ttl(keys[0]);
       expect(ttl).toBeGreaterThan(500);
@@ -180,7 +183,9 @@ describe('Cache (e2e)', () => {
     expect(cartA.body.data.items).toHaveLength(1);
     expect(cartB.body.data?.items ?? []).toHaveLength(0);
     const redis = t.app.get<Redis>(CACHE_REDIS);
-    expect(await redis.keys('*cache:*cart*')).toEqual([]);
+    expect(
+      await redis.keys(`${process.env.QUEUE_PREFIX}:cache:*cart*`),
+    ).toEqual([]);
   });
 });
 
