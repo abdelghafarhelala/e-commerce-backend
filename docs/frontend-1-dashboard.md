@@ -77,6 +77,9 @@ We looked at panda-babystore.com and karamishcompany.com (December 2026). We tak
 | **XSS** | An attacker gets their own JavaScript to run in our page. It can read everything our page can | (no twin) |
 | **CSRF** | Another website makes your browser send a request to our API, using your login | (no twin) |
 | **`httpOnly` cookie** | A cookie the browser sends by itself but JavaScript **cannot read** | `flutter_secure_storage` (closest) |
+| **End-to-end (e2e) test** | A program that uses the whole site like a person: a real browser, the real backend, a real database | `integration_test` |
+| **Playwright** | The tool that opens the browser and clicks and types for those tests | `flutter drive` |
+| **Accessibility** | Everybody can use it: with only a keyboard, with a screen reader (it reads the page aloud), with weak eyes | `Semantics` |
 | **Monorepo / workspace** | One repository with several projects that can use each other's code | A repo with several packages |
 
 **The biggest difference from mobile:** a browser runs our code next to strangers' code, and anyone can open it and read it. So **nothing secret goes in the frontend**, and hiding a button is never security. The backend's `@Roles(Role.Admin)` is what protects us.
@@ -195,9 +198,28 @@ The home page (today's orders and sales, low stock), users, audit log, failed jo
 - **Errors in plain words:** `ECONNREFUSED` becomes "The server couldn't connect. This usually passes: try again." The real error is still in the side panel, for a developer.
 
 ### Step 8: Tests that act like an admin
-- **Vitest + Testing Library:** small pieces and screens, with a pretend API.
-- **Playwright:** a real browser, against the backend on your Mac: log in, create a product with a photo, move an order along. In Arabic too.
-- **Accessibility:** everything works with the keyboard, and every field has a label.
+Most tests of the dashboard use a **pretend** backend. They are fast, but they can't notice when the dashboard and the real backend disagree. So a few tests now use the real thing. (done)
+
+**How to run them:** `npm run test:e2e` in `kids-store-web`. About a minute. You need Chrome, Docker, and the backend's folder beside it.
+
+**What it starts:** a *throwaway shop*. Its own MongoDB, Redis and file storage, on other ports, with sample data. At the end everything is deleted. Your own data and your `.env` are never used:
+- The backend starts in a folder without a `.env` file, so none of your settings can slip in.
+- The database has another port **inside** its container too. A replica set tells the app its own address. If it said `localhost:27018`, the app would connect to *your* database.
+
+**What they check** (in English and in Arabic):
+- **Login:** a wrong password, a customer who isn't an admin, a refresh. Two tabs that ask for a new token at the same moment both stay logged in. JavaScript can't read the tokens.
+- **A product:** create it, add a photo, cut it, publish it, find it in the list. Then ask the shop's API for it, as a customer would.
+- **An order:** a customer buys something, and the admin moves it on until it is delivered. Another order is cancelled, and its pieces go back to the stock.
+- **Accessibility:** *axe* (a tool that knows the rules) looks at every page: does every field and button have a name, can the colors be read? One test logs in and confirms an order with only the keyboard.
+- **Phones:** no page is wider than the screen.
+
+**What we learned:**
+1. **They found a real mistake at once.** The stock button showed "12", but its name was only "Stock of 2 years". A blind person never heard the number.
+2. **Our own protection stopped the tests.** The backend allows only so many requests a minute from one address. We didn't switch that off: every test now has its own address, like every admin has.
+3. **A test that can't fail proves nothing.** We broke the dashboard on purpose in five places (pale text, links without a name, a skipped order step, a page too wide, photos of the wrong shape). All five were caught.
+4. **Keep these few.** One takes seconds, a small test takes milliseconds. Small tests check every detail, these check that the parts fit together.
+
+**On GitHub** they run for every pull request of `kids-store-web`, with the backend's `master`. So when a change needs both, merge the backend first.
 
 ### Step 9: Put it online
 Cloudflare, connected to staging. Then check:
@@ -216,13 +238,13 @@ Cloudflare, connected to staging. Then check:
 
 ## Done when
 
-- [ ] An admin can log in, stay logged in with several tabs open, and log out
-- [ ] The refresh token can't be read by JavaScript
-- [ ] Every screen works in Arabic (RTL) and English
-- [ ] Orders: filter, open, change status, refund
-- [ ] Products: create, edit, change stock, upload a photo from the browser
+- [x] An admin can log in, stay logged in with several tabs open, and log out
+- [x] The refresh token can't be read by JavaScript
+- [x] Every screen works in Arabic (RTL) and English
+- [x] Orders: filter, open, change status, refund
+- [x] Products: create, edit, change stock, upload a photo from the browser
 - [x] Coupons, categories, attributes, reviews, users, audit log and jobs have screens
-- [ ] A Playwright test does the main path in a real browser, in CI
+- [x] A Playwright test does the main path in a real browser, in CI
 - [ ] It runs online against staging, and the rate limits still count each person separately
 
 ## After this: the website
