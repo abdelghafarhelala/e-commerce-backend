@@ -1077,21 +1077,13 @@ export class ProductsService {
     variant: ProductVariantDocument,
     product: DiscountSource,
   ): Record<string, unknown> {
-    return this.withEffectivePrice(this.variantToJson(variant), product);
-  }
-
-  private withEffectivePrice(
-    variantJson: Record<string, unknown>,
-    product: DiscountSource,
-  ): Record<string, unknown> {
-    const price = Number(variantJson.price ?? 0);
-    const effectiveDiscount = effectiveDiscountFor(variantJson, product);
-    const effectivePrice = computeEffectivePrice(price, effectiveDiscount);
-
+    // From the document, not its JSON: the JSON has the API's shape
+    // (discountType, discountValue), where discountOf() finds nothing.
+    const effectiveDiscount = effectiveDiscountFor(variant, product);
     return {
-      ...variantJson,
+      ...this.variantToJson(variant),
       effectiveDiscount,
-      effectivePrice,
+      effectivePrice: computeEffectivePrice(variant.price, effectiveDiscount),
     };
   }
 
