@@ -53,6 +53,13 @@ export class CategoriesController {
     return this.categoriesService.findTree();
   }
 
+  /** Before ":id", like "tree". */
+  @Get('product-counts')
+  @ResponseMessage('product counts retrieved successfully')
+  productCounts() {
+    return this.categoriesService.productCounts();
+  }
+
   @Get(':id')
   @ResponseMessage('category retrieved successfully')
   findOne(@Param('id') id: string) {

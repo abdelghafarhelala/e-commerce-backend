@@ -83,9 +83,11 @@ const EXPECTED: Record<string, Access> = {
   // The admin catalog API. Before Phase 8 any logged-in user could read it,
   // drafts included (GET /products?status=draft). Shoppers use /store.
   'GET /attributes': 'admin',
+  'GET /attributes/usage': 'admin',
   'GET /attributes/:id': 'admin',
   'GET /categories': 'admin',
   'GET /categories/tree': 'admin',
+  'GET /categories/product-counts': 'admin',
   'GET /categories/:id': 'admin',
   'GET /products': 'admin',
   'GET /products/totals': 'admin',

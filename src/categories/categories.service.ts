@@ -84,9 +84,11 @@ export class CategoriesService {
       await this.ensureParentExists(parent);
     }
 
-    const slug = this.slugFrom(
-      createCategoryDto.slug ?? createCategoryDto.name,
-    );
+    // A slug the admin typed is used as it is. One made from the name makes
+    // room: "Shoes" can be in Girls and in Boys.
+    const slug = createCategoryDto.slug
+      ? this.slugFrom(createCategoryDto.slug)
+      : await this.freeSlug(this.slugFrom(createCategoryDto.name), parent);
 
     try {
       const saved = await this.connection.transaction(async (session) => {
@@ -188,6 +190,22 @@ export class CategoriesService {
     return roots.map((root) => this.toTreeNode(root, childrenByParent));
   }
 
+  /**
+   * { categoryId: how many products point at it }, archived ones too: they
+   * also stop it from being deleted. Categories without products are left out.
+   */
+  async productCounts(): Promise<Record<string, number>> {
+    const groups = await this.connection
+      .db!.collection('products')
+      .aggregate<{ _id: Types.ObjectId; count: number }>([
+        { $group: { _id: '$category', count: { $sum: 1 } } },
+      ])
+      .toArray();
+    return Object.fromEntries(
+      groups.map(({ _id, count }) => [String(_id), count]),
+    );
+  }
+
   async findOne(id: string): Promise<Category> {
     if (!isValidObjectId(id)) {
       throw new NotFoundException(`Category ${id} not found`);
@@ -211,9 +229,6 @@ export class CategoriesService {
     }
 
     if (updateCategoryDto.parent !== undefined) {
-      if (updateCategoryDto.parent === id) {
-        throw new BadRequestException('Category cannot be its own parent');
-      }
       if (updateCategoryDto.parent) {
         await this.ensureParentExists(updateCategoryDto.parent);
       }
@@ -229,6 +244,9 @@ export class CategoriesService {
     try {
       const category = await this.connection.transaction(async (session) => {
         const update: Record<string, unknown> = { ...payload };
+        if (payload.parent) {
+          await this.refuseLoop(id, payload.parent, session);
+        }
         if (payload.imageId !== undefined) {
           if (
             !(await this.categoryModel.exists({ _id: id }).session(session))
@@ -317,6 +335,64 @@ export class CategoriesService {
     });
     await this.afterChange();
     return category;
+  }
+
+  /**
+   * A category inside its own child is a circle: no root leads to it, so
+   * the whole branch disappears from every tree. Walks up from the new
+   * parent; meeting the category itself means a circle.
+   */
+  private async refuseLoop(
+    id: string,
+    parent: string,
+    session: ClientSession,
+  ): Promise<void> {
+    // Two moves at the same moment ("A into B", "B into A") are each fine
+    // alone. Both write this one document, so MongoDB makes the second wait
+    // and look again at what the first one saved.
+    await this.connection
+      .collection<{ _id: string; seq: number }>('counters')
+      .updateOne(
+        { _id: 'category-moves' },
+        { $inc: { seq: 1 } },
+        { upsert: true, session },
+      );
+    let above: string | undefined = parent;
+    const seen = new Set<string>(); // an old circle must not run forever
+    while (above && !seen.has(above)) {
+      if (above === id) {
+        throw new ApiException(
+          HttpStatus.BAD_REQUEST,
+          'CATEGORY_LOOP',
+          'A category cannot be inside itself or inside its own subcategory',
+        );
+      }
+      seen.add(above);
+      const category: { parent?: Types.ObjectId | null } | null =
+        await this.categoryModel
+          .findById(above, { parent: 1 })
+          .session(session)
+          .lean()
+          .exec();
+      above = category?.parent?.toString();
+    }
+  }
+
+  /** "shoes", or "girls-shoes", or "girls-shoes-2": the first one free. */
+  private async freeSlug(slug: string, parent: string | null) {
+    const isTaken = (one: string) => this.categoryModel.exists({ slug: one });
+    if (!(await isTaken(slug))) {
+      return slug;
+    }
+    const above = parent
+      ? await this.categoryModel.findById(parent, { slug: 1 }).lean().exec()
+      : null;
+    const base = above ? `${above.slug}-${slug}` : slug;
+    let free = base;
+    for (let number = 2; await isTaken(free); number++) {
+      free = `${base}-${number}`;
+    }
+    return free;
   }
 
   private async ensureParentExists(parentId: string): Promise<void> {

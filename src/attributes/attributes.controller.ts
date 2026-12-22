@@ -46,6 +46,13 @@ export class AttributesController {
     );
   }
 
+  /** Before ":id", or "usage" would be read as an id. */
+  @Get('usage')
+  @ResponseMessage('attribute usage retrieved successfully')
+  usage() {
+    return this.attributesService.usage();
+  }
+
   @Get(':id')
   @ResponseMessage('attribute retrieved successfully')
   findOne(@Param('id') id: string) {

@@ -171,7 +171,7 @@ List, search, create, edit, variants, stock changes. Upload with a progress bar:
 **You learn:** big forms, validation, uploads.
 
 ### Step 6: The rest of the catalog
-Categories (a tree), attributes, coupons, hiding reviews (with a new list endpoint).
+Categories (a tree), attributes, coupons, hiding reviews (with a new list endpoint). In two parts: first categories and attributes, then coupons and reviews.
 
 ### Step 7: Overview, users and system
 The home page (today's orders and sales, low stock), users, audit log, failed jobs with a retry button. *Backend:* one endpoint with the home page's numbers.

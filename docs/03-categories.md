@@ -23,9 +23,10 @@ One collection for categories and subcategories:
 
 | Field | Notes |
 |-------|--------|
-| `name` | required, trim |
-| `slug` | required, unique, lowercase; auto from name if omitted on create |
-| `description` | optional |
+| `name` | required, trim. The English one; the slug is made from it |
+| `nameAr` | optional: the name in Arabic. `null` on categories made before it existed: show `name` instead, so no migration is needed |
+| `slug` | required, unique, lowercase; auto from name if omitted on create. A taken one gets its parent in front (`girls-shoes`), then a number. A typed one is never changed: taken → `409` |
+| `description` / `descriptionAr` | optional, in English / Arabic |
 | `imageId` | optional upload id (`ready`, purpose `category-image`); `null` removes it. Phase 7, see [12-files.md](./12-files.md) |
 | `image` / `imageSet` | **read-only copies** from `imageId` (medium URL; every size). Sending `image` → `400 USE_IMAGE_IDS` |
 | `parent` | ObjectId ref Category, default null, indexed |
@@ -49,8 +50,9 @@ Base: `/categories`
 | POST | `/categories` | admin create |
 | GET | `/categories` | query: `page`, `limit`, `parentId`, `all` |
 | GET | `/categories/tree` | nested tree (**must stay registered before `:id`**) |
+| GET | `/categories/product-counts` | `{ categoryId: number }`, archived products too; categories without products are left out |
 | GET | `/categories/:id` | one category |
-| PATCH | `/categories/:id` | admin update |
+| PATCH | `/categories/:id` | admin update; into itself or its own subcategory → `400 CATEGORY_LOOP` |
 | DELETE | `/categories/:id` | admin; blocked if children exist |
 
 ### List query behavior (`findAll`)

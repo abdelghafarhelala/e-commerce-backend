@@ -29,6 +29,7 @@ import {
 import { InventoryMovement } from '../products/schemas/inventory-movement.schema';
 import { ProductVariant } from '../products/schemas/product-variant.schema';
 import { Product } from '../products/schemas/product.schema';
+import { SEED_CATEGORIES } from './seed-categories';
 import { Gender } from '../users/enums/gender.enum';
 import { Role } from '../users/enums/role.enum';
 import { Upload } from '../uploads/schemas/upload.schema';
@@ -41,17 +42,6 @@ const BATCH_SIZE = 500;
 const NORMAL_USERS = 20;
 /** Sample product pictures, shared by all products (Phase 7, Step 8). */
 const PRODUCT_PICTURES = 12;
-
-const CATEGORY_TREE: Record<string, string[]> = {
-  Electronics: ['Phones', 'Laptops', 'Headphones'],
-  Fashion: ['Men', 'Women', 'Kids'],
-  Shoes: ['Sneakers', 'Formal', 'Sandals'],
-  Home: ['Kitchen', 'Furniture', 'Decor'],
-  Beauty: ['Skincare', 'Makeup', 'Fragrance'],
-  Sports: ['Fitness', 'Outdoor', 'Team Sports'],
-  Books: ['Fiction', 'Business', 'Kids Books'],
-  Toys: ['Educational', 'Games', 'Outdoor Toys'],
-};
 
 const COLORS = ['Black', 'White', 'Red', 'Blue', 'Green', 'Grey', 'Beige'];
 const SIZES = ['XS', 'S', 'M', 'L', 'XL'];
@@ -204,7 +194,7 @@ async function bootstrap() {
   });
   const categoryPictures = await seedSampleImages(app, {
     purpose: 'category-image',
-    count: Object.keys(CATEGORY_TREE).length,
+    count: SEED_CATEGORIES.length,
     uploadedBy: admin._id,
   });
   /** One image, one owner: each picture belongs to the first that uses it. */
@@ -215,12 +205,12 @@ async function bootstrap() {
 
   // 4. Categories: parents first, so children can reference parent._id.
   const leafCategoryIds: Types.ObjectId[] = [];
-  for (const [p, [parentName, children]] of Object.entries(
-    CATEGORY_TREE,
-  ).entries()) {
+  for (const [p, { main, inside }] of SEED_CATEGORIES.entries()) {
+    const [parentName, parentNameAr] = main;
     const picture = categoryPictures[p];
     const parent = await categoryModel.create({
       name: parentName,
+      nameAr: parentNameAr,
       slug: slugify(parentName),
       description: faker.commerce.productDescription(),
       image: picture.item.medium,
@@ -229,8 +219,9 @@ async function bootstrap() {
     });
     own(picture.id, 'category', parent._id);
     const created = await categoryModel.insertMany(
-      children.map((name) => ({
+      inside.map(([name, nameAr]) => ({
         name,
+        nameAr,
         slug: slugify(`${parentName}-${name}`),
         parent: parent._id,
       })),
@@ -369,7 +360,7 @@ async function bootstrap() {
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   console.log(
     `Done in ${seconds}s: 1 admin, ${NORMAL_USERS} users, 2 attributes, ` +
-      `${leafCategoryIds.length + Object.keys(CATEGORY_TREE).length} categories, ` +
+      `${leafCategoryIds.length + SEED_CATEGORIES.length} categories, ` +
       `${products.length} products, ${variants.length} variants, ` +
       `${movements.length} inventory movements, ` +
       `${productPictures.length + categoryPictures.length} sample pictures`,
