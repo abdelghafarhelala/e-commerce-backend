@@ -131,6 +131,7 @@ Base: `/products`
 |--------|------|-------|
 | POST | `/products` | admin create (+ variants or default SKU) |
 | GET | `/products` | filtered list (see below) |
+| GET | `/products/totals` | admin; **before** `:id`. The numbers above the dashboard's list: `{ total, inStock, lowStock, inventoryValue }`. Archived products and switched-off sizes are not counted; `inventoryValue` is stock × **full** price |
 | POST | `/products/variants/:variantId/inventory/adjust` | admin; **before** `:id` |
 | GET | `/products/variants/:variantId/inventory/movements` | admin ledger |
 | GET | `/products/:id` | product + variants + effective prices |
@@ -159,6 +160,10 @@ All optional and combinable:
 | `minPrice` / `maxPrice` | cents; the product's **"from" price** (summary `minPrice`: cheapest active variant **after discount**) is in the range |
 | `hasDiscount=true` | summary `hasDiscount` |
 | `inStock=true` | summary `inStock` |
+| `sort` | `newest` (default), `oldest`, `price_asc`, `price_desc` (the "from" price), `stock_asc`, `stock_desc` (all active sizes together). A product with nothing for sale is last. **Not on `/store/products`** |
+| `stock` | `in` (a size can be bought), `low` (in stock, but ≥1 active size is at or under its `lowStockThreshold`), `out` (every active size is at 0). **Not on `/store/products`** |
+
+`sort` by price or stock, `stock` and the totals add the stock up **when asked** ([admin-product-list.ts](../src/products/admin-product-list.ts)): about half a second with 100,000 products. We don't keep a copy on the product, because every sale would then have to update it.
 
 Since Phase 6 these filters read the summary fields on the product, not the variants. **Behavior change** (a business decision): before, a product matched if *any* active variant's *list* price was in the range; now it matches on the price the shopper sees on the product card. `inStock` and the price are now independent (the cheapest variant may be the sold-out one).
 
