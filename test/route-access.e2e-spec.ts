@@ -135,6 +135,10 @@ const EXPECTED: Record<string, Access> = {
   'GET /admin/coupons/:id': 'admin',
   'PATCH /admin/coupons/:id': 'admin',
   'POST /admin/coupons/:id/deactivate': 'admin',
+  'GET /admin/reviews': 'admin',
+  'GET /admin/reviews/totals': 'admin',
+  'GET /admin/reviews/status-counts': 'admin',
+  'GET /admin/reviews/:id': 'admin',
   'POST /admin/reviews/:id/hide': 'admin',
   'POST /admin/reviews/:id/unhide': 'admin',
 };

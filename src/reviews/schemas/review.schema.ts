@@ -52,5 +52,7 @@ ReviewSchema.index(
 );
 // The public list: visible reviews of a product, newest first.
 ReviewSchema.index({ product: 1, hiddenAt: 1, createdAt: -1, _id: -1 });
+// The dashboard: every review, newest or oldest first.
+ReviewSchema.index({ createdAt: -1, _id: -1 });
 // "My reviews".
 ReviewSchema.index({ user: 1, createdAt: -1, _id: -1 });

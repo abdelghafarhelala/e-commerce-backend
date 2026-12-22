@@ -76,6 +76,8 @@ The **API did not change**: requests and responses still use `discountType` and 
 | `PATCH /reviews/:id`, `DELETE /reviews/:id` | the author | Change or remove their review |
 | `GET /users/me/reviews` | user | Their reviews (cursor) |
 | `GET /store/products/:slug/reviews` | anyone | Visible reviews, newest first (cursor; `?rating=5` to filter) |
+| `GET /admin/reviews`, `/admin/reviews/:id` | admin | Every review, the hidden ones too. Filters: `search` (customer or words), `rating`, `status` (`shown`/`hidden`), `sort` |
+| `GET /admin/reviews/totals`, `/status-counts` | admin | The dashboard's number cards and tabs |
 | `POST /admin/reviews/:id/hide`, `/unhide` | admin | Hide or show again |
 | `GET /users/me/wishlist` | user | Items (cursor) |
 | `PUT /users/me/wishlist/:productId`, `DELETE …` | user | Add, remove |
