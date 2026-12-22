@@ -23,6 +23,9 @@ Base path: `/auth`
 | POST | `/auth/register` | public | 201 | `RegisterDto` (CreateUserDto **without `role`**) | `{ accessToken, refreshToken, user }` |
 | POST | `/auth/login` | public | 200 | `{ email, password }` | `{ accessToken, refreshToken, user }` |
 | POST | `/auth/refresh` | public | 201 | `{ refreshToken }` | `{ accessToken, refreshToken }` (**new** refresh token) |
+| POST | `/auth/web/login` | public + header | 200 | `{ email, password }` | `{ accessToken, user }`; the refresh token is in a cookie |
+| POST | `/auth/web/refresh` | cookie + header | 200 | — | `{ accessToken }` and a **new** cookie |
+| POST | `/auth/web/logout` | cookie + header | 200 | — | `null`; ends this browser's session, removes the cookie |
 | POST | `/auth/logout` | JWT | 200 | — | `null` (revokes this device's session) |
 | POST | `/auth/logout-all` | JWT | 200 | — | `null` (revokes every session of the user) |
 | GET | `/auth/sessions` | JWT | 200 | — | active sessions: `{ id, userAgent, ip, createdAt, expiresAt, current }[]` |
@@ -54,6 +57,15 @@ Collection `sessions` ([schema](../src/auth/schemas/session.schema.ts)):
 - Stored only as a SHA-256 hash. A fast hash is fine because the token is random (unguessable), and it lets us look the session up by hash.
 - **Rotation:** every `/auth/refresh` revokes the presented session and creates a new one in the same family, in one transaction. The "use once" revoke is a single atomic `findOneAndUpdate`, so parallel refreshes with the same token give exactly one success.
 - **Reuse detection:** if an already-revoked token is presented again, the whole family is revoked (someone replayed a stolen or old token), and the device must log in again.
+
+### Web pages: the refresh token in a cookie
+
+A browser has no safe place for a refresh token: any injected script can read `localStorage`. So web pages use `/auth/web/*` (`web-auth.controller.ts`), with the same accounts, sessions, rotation and limits:
+
+- The cookie (`refresh-cookie.ts`) is `HttpOnly; SameSite=Strict; Path=/`, lives `REFRESH_TOKEN_TTL_DAYS`, and in production is also `Secure` and named `__Host-refresh_token` (the browser then ties it to one host). Elsewhere it's `refresh_token`, because local development is plain http.
+- Every call needs the header `X-Web-Client: 1`, else `403 WEB_CLIENT_HEADER_REQUIRED`. Another website can't add it, which stops CSRF (`guards/web-client.guard.ts`).
+- The access token is still sent as `Authorization: Bearer`. **A cookie alone never opens any other route.**
+- Each cookie works once, as below: only one refresh at a time, **across all tabs**.
 
 ### ⚠️ Client contract (Flutter)
 
