@@ -16,6 +16,10 @@ export class Category {
   @Prop({ required: true, trim: true })
   name!: string;
 
+  /** null: made before there were two names. Show `name` instead. */
+  @Prop({ type: String, trim: true, default: null })
+  nameAr!: string | null;
+
   @Prop({
     required: true,
     unique: true,
@@ -26,6 +30,9 @@ export class Category {
 
   @Prop({ trim: true })
   description?: string;
+
+  @Prop({ trim: true })
+  descriptionAr?: string;
 
   @Prop({ trim: true })
   image?: string;

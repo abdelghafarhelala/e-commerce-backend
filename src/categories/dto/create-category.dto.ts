@@ -16,9 +16,21 @@ export class CreateCategoryDto {
   @MaxLength(80)
   name!: string;
 
+  /** Shown in Arabic. Without it, `name` is shown there too. */
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(80)
+  nameAr?: string;
+
   @IsOptional()
   @IsString()
   description?: string;
+
+  @IsOptional()
+  @IsString()
+  descriptionAr?: string;
 
   /** Old way (before Phase 7, Step 8): refused with 400 USE_IMAGE_IDS. */
   @Allow()

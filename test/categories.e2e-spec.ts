@@ -122,4 +122,39 @@ describe('Category names and slugs (e2e)', () => {
       .expect(200);
     expect(res.body.data).toEqual({ [id]: 2 });
   });
+
+  describe('a name and a description in Arabic too', () => {
+    const both = {
+      name: 'Pajamas',
+      nameAr: ' بيجامات ',
+      description: 'Soft cotton',
+      descriptionAr: 'قطن ناعم',
+    };
+    const saved = { ...both, nameAr: 'بيجامات' };
+
+    it('are saved, changed, and shown in the shop', async () => {
+      const made = await create(both).expect(201);
+      expect(made.body.data).toMatchObject({ ...saved, slug: 'pajamas' });
+      const tree = () => t.http().get('/store/categories/tree').expect(200);
+      expect((await tree()).body.data[0]).toMatchObject(saved);
+
+      await t
+        .http()
+        .patch(`/categories/${made.body.data.id}`)
+        .set(bearer(admin))
+        .send({ nameAr: 'بيجامات قطن' })
+        .expect(200);
+      expect((await tree()).body.data[0]).toMatchObject({
+        name: 'Pajamas',
+        nameAr: 'بيجامات قطن',
+      });
+    });
+
+    it('are not required, but an empty Arabic name is a 400', async () => {
+      const made = await create({ name: 'Old' }).expect(201);
+      expect(made.body.data.nameAr).toBeNull();
+      await create({ name: 'New', nameAr: '  ' }).expect(400);
+      await create({ name: 'New', nameAr: 'ا'.repeat(81) }).expect(400);
+    });
+  });
 });
