@@ -24,6 +24,8 @@ The feeling: clean, soft, cheerful. Lots of empty space. The clothes bring the c
 | Muted text | `#6B6478` | Less important text |
 | Border | `#F0E6D8` | Thin lines around cards |
 
+**The dashboard is white and grey instead of cream** (the website keeps the cream): page `#F9FBFC`, cards white, table header `#F9F9F9`, borders `#E5E7EB`, chosen or hovered rows and neutral labels `#F3F5F7`. Everything else is the same. In the code: `packages/brand/src/dashboard.css`.
+
 Status labels (background / text): waiting `#FFF0C7` / `#5C4300`, good `#DDF1EC` / `#0B4F4A`, bad `#FBE3E1` / `#7D1F2A`, finished or neutral `#ECEAF0` / `#2A2438`. A label always has a word, never only a color.
 
 ## Fonts
