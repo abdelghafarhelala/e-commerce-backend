@@ -28,6 +28,11 @@ export class AdminUserQueryDto extends PaginationQueryDto {
   @IsIn(['true', 'false'])
   verified?: 'true' | 'false';
 
+  @ApiPropertyOptional({ enum: ['true', 'false'] })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  blocked?: 'true' | 'false';
+
   @ApiPropertyOptional({ enum: UserSort })
   @IsOptional()
   @IsEnum(UserSort)

@@ -65,15 +65,23 @@ export class AdminUsersService {
     return view;
   }
 
-  /** The numbers on the tabs: they follow every filter except the role. */
+  /** The numbers on the tabs: they follow every filter except the tabs' own. */
   async roleCounts(query: AdminUserQueryDto) {
-    const filter = this.filter({ ...query, role: undefined });
-    const [user, admin] = await Promise.all(
-      [Role.User, Role.Admin].map((role) =>
-        this.userModel.countDocuments({ ...filter, role }).exec(),
+    const filter = this.filter({
+      ...query,
+      role: undefined,
+      blocked: undefined,
+    });
+    const [user, admin, blocked] = await Promise.all(
+      [
+        { role: Role.User },
+        { role: Role.Admin },
+        { blockedAt: { $ne: null } },
+      ].map((tab) =>
+        this.userModel.countDocuments({ ...filter, ...tab }).exec(),
       ),
     );
-    return { total: user + admin, user, admin };
+    return { total: user + admin, user, admin, blocked };
   }
 
   /** About every user: the list's filters don't change them. */
@@ -108,12 +116,16 @@ export class AdminUsersService {
     search,
     role,
     verified,
+    blocked,
   }: AdminUserQueryDto): Record<string, unknown> {
     return {
       ...NOT_DELETED,
       ...(role && { role }),
       ...(verified && {
         emailVerifiedAt: verified === 'true' ? { $ne: null } : null,
+      }),
+      ...(blocked && {
+        blockedAt: blocked === 'true' ? { $ne: null } : null,
       }),
       ...(search && { $or: userSearch(search) }),
     };
@@ -150,6 +162,7 @@ export class AdminUsersService {
         gender: user.gender,
         role: user.role,
         emailVerified: Boolean(user.emailVerifiedAt),
+        blocked: Boolean(user.blockedAt),
         createdAt: user.createdAt,
         orders: byUser.get(id)?.orders ?? 0,
         spent: byUser.get(id)?.spent ?? 0,

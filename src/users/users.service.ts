@@ -221,6 +221,47 @@ export class UsersService {
       .exec();
   }
 
+  /**
+   * An admin keeps somebody out, or lets them back in. Blocking ends all their
+   * sessions; AuthService refuses new ones. Doing it twice changes nothing.
+   */
+  async setBlocked(id: string, blocked: boolean): Promise<void> {
+    await this.findOne(id); // 404 for a deleted account or a nonsense id
+    await this.connection.transaction(async (session) => {
+      const changed = await this.userModel
+        .findOneAndUpdate(
+          {
+            _id: id,
+            ...NOT_DELETED,
+            blockedAt: blocked ? null : { $ne: null },
+          },
+          { blockedAt: blocked ? new Date() : null },
+          { session },
+        )
+        .exec();
+      if (!changed) return; // it was like that already
+      if (blocked) {
+        await this.sessionModel
+          .updateMany(
+            { user: id, revokedAt: null },
+            { revokedAt: new Date() },
+            { session },
+          )
+          .exec();
+      }
+      await this.audit.record(
+        {
+          action: blocked ? 'user.block' : 'user.unblock',
+          target: { kind: 'user', id },
+        },
+        session,
+      );
+    });
+    // Redis, not MongoDB: after the commit. Also when nothing changed: the
+    // first try may have stopped just before this line.
+    if (blocked) await this.revocations.revokeTokensIssuedBefore(id);
+  }
+
   /** DELETE /users/:id (admin). Logged in the audit log. */
   async remove(id: string): Promise<{ id: string; deleted: true }> {
     return this.deleteAccount(id, { byAdmin: true });

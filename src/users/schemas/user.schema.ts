@@ -70,6 +70,13 @@ export class User {
    */
   @Prop({ type: Date, default: null })
   deletedAt!: Date | null;
+
+  /**
+   * Since when an admin keeps them out: no login, no refresh. Everything they
+   * have stays, and unblocking gives it back. null (or missing) = not blocked.
+   */
+  @Prop({ type: Date, default: null })
+  blockedAt!: Date | null;
 }
 
 /** Every query for "real" users adds this (UsersService.notDeleted). */

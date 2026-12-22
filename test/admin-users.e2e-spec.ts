@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { AdminAlertsService } from '../src/emails/admin-alerts.service';
 import { createTestApp, type TestContext } from './utils/test-app';
 import { bearer, registerShopper } from './utils/users';
 
@@ -76,6 +77,7 @@ describe('Admin users (e2e)', () => {
       gender: 'female',
       role: 'user',
       emailVerified: true,
+      blocked: false,
       createdAt: expect.any(String) as string,
       // Cancelled ones are not bought: as in the sales report.
       orders: 2,
@@ -118,10 +120,11 @@ describe('Admin users (e2e)', () => {
       total: 4,
       user: 2,
       admin: 2,
+      blocked: 0,
     });
     expect(
       (await get('/role-counts?verified=false&role=admin')).body.data,
-    ).toEqual({ total: 1, user: 1, admin: 0 });
+    ).toEqual({ total: 1, user: 1, admin: 0, blocked: 0 });
     await get('?role=boss', 400);
     await get('?verified=maybe', 400);
   });
@@ -163,5 +166,104 @@ describe('Admin users (e2e)', () => {
       .send({ role: 'admin' })
       .expect(200);
     await t.http().delete(`/users/${s.userId}`).set(admin).expect(200);
+  });
+
+  describe('blocking', () => {
+    const post = (id: string, action: 'block' | 'unblock', status = 200) =>
+      t.http().post(`/admin/users/${id}/${action}`).set(admin).expect(status);
+    const login = (email: string, status: number, password = 'User12345') =>
+      t.http().post('/auth/login').send({ email, password }).expect(status);
+
+    it('ends every login at once, and lets nobody back in', async () => {
+      const s = await registerShopper(t);
+      const { body } = await login(s.email, 200);
+      const { refreshToken } = body.data as { refreshToken: string };
+      await t.http().get('/users/me').set(bearer(s.token)).expect(200);
+
+      const blocked = await post(s.userId, 'block');
+      expect(blocked.body.data).toMatchObject({ id: s.userId, blocked: true });
+
+      await t.http().get('/users/me').set(bearer(s.token)).expect(401);
+      await t.http().post('/auth/refresh').send({ refreshToken }).expect(401);
+      const refused = await login(s.email, 403);
+      expect(refused.body.code).toBe('ACCOUNT_BLOCKED');
+      // Without the right password it says nothing about the account.
+      const wrong = await login(s.email, 401, 'Not-the-password');
+      expect(wrong.body.code).not.toBe('ACCOUNT_BLOCKED');
+    });
+
+    it('a login that slipped through while blocking ends at its refresh', async () => {
+      const s = await registerShopper(t);
+      const { body } = await login(s.email, 200);
+      await t
+        .getModel('User')
+        .updateOne({ _id: s.userId }, { blockedAt: new Date() });
+      await t
+        .http()
+        .post('/auth/refresh')
+        .send({ refreshToken: body.data.refreshToken })
+        .expect(401);
+    });
+
+    it('unblocking lets them log in again, with everything they had', async () => {
+      const s = await registerShopper(t);
+      await order(s.userId, 1000, 'delivered', 1);
+      await post(s.userId, 'block');
+      const back = await post(s.userId, 'unblock');
+      expect(back.body.data).toMatchObject({ blocked: false, orders: 1 });
+      await login(s.email, 200);
+    });
+
+    it('twice is once; the log says who and when', async () => {
+      const id = await user('Mona');
+      await post(id, 'block');
+      await post(id, 'block');
+      await post(id, 'unblock');
+      await post(id, 'unblock');
+      const log = await t
+        .http()
+        .get(`/admin/audit?targetId=${id}`)
+        .set(admin)
+        .expect(200);
+      expect(
+        (log.body.data as { action: string; actor: { userId: string } }[]).map(
+          ({ action, actor }) => [action, actor.userId],
+        ),
+      ).toEqual([
+        ['user.unblock', adminId],
+        ['user.block', adminId],
+      ]);
+    });
+
+    it('is a filter, with its own number', async () => {
+      await user('Free');
+      await post(await user('Mona'), 'block');
+      expect(await names('?blocked=true')).toEqual(['Mona']);
+      expect(await names('?blocked=false&role=user')).toEqual(['Free']);
+      expect((await get('/role-counts?blocked=true')).body.data).toEqual({
+        total: 3,
+        user: 2,
+        admin: 1,
+        blocked: 1,
+      });
+    });
+
+    it('never yourself, a deleted account or a nonsense id', async () => {
+      const own = await post(adminId, 'block', 409);
+      expect(own.body.code).toBe('OWN_ACCOUNT');
+      await post(await user('Gone', { deletedAt: new Date() }), 'block', 404);
+      await post('nonsense', 'block', 404);
+    });
+
+    it('a blocked admin gets no admin emails', async () => {
+      await user('Old boss', {
+        role: 'admin',
+        email: 'boss@test.com',
+        blockedAt: new Date(),
+      });
+      const to = await t.app.get(AdminAlertsService).recipients();
+      expect(to).toHaveLength(1);
+      expect(to).not.toContain('boss@test.com');
+    });
   });
 });

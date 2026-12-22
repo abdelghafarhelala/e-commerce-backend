@@ -1,10 +1,11 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import bcrypt from 'bcrypt';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { ClientSession, Connection, Model } from 'mongoose';
+import { ApiException } from '../common/errors/api-exception';
 import { TooManyRequestsException } from '../common/errors/too-many-requests.exception';
 import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
 import { RATE_LIMITS } from '../common/rate-limit/rate-limits';
@@ -115,6 +116,14 @@ export class AuthService {
     // per-email counter stays (it may be an attack from other IPs).
     const [ipEmail] = failures;
     await this.rateLimiter.reset(ipEmail.name, ipEmail.id);
+    // Only after the right password: nobody else learns that it's blocked.
+    if (user.blockedAt) {
+      throw new ApiException(
+        HttpStatus.FORBIDDEN,
+        'ACCOUNT_BLOCKED',
+        'This account is blocked. Contact the shop.',
+      );
+    }
     return this.startSession(user, client);
   }
 
@@ -143,7 +152,8 @@ export class AuthService {
         return null;
       }
       const user = await this.usersService.findById(old.user, session);
-      if (!user) {
+      // Blocked: their sessions are revoked, except one made at that moment.
+      if (!user || user.blockedAt) {
         return null;
       }
       const tokens = await this.createSession(
