@@ -38,6 +38,8 @@ Product, variant and category pictures. The app uploads the file **straight to t
 
 Locally: MinIO API on http://localhost:9000, console on http://localhost:9001 (`minioadmin` / `minioadmin`). After a change to `docker/minio/start.sh`, run `docker restart ecommerce-minio`.
 
+**CORS (uploads from a browser):** the browser asks the storage first, "may a page of this site PUT here?". Locally only `http://localhost:5173` (the dashboard) may: `MINIO_API_CORS_ALLOW_ORIGIN` in `docker-compose.yml`. On R2 it's a rule on the bucket: [17-staging-free.md](./17-staging-free.md), part 3, step 6. Phones and scripts are not browsers, so they never need it. In the browser, send only the `Content-Type` header: it writes `Content-Length` by itself and forbids pages to.
+
 ## The flow
 
 ```
