@@ -110,6 +110,8 @@ const EXPECTED: Record<string, Access> = {
   'PATCH /users/:id': 'admin',
   'DELETE /users/:id': 'admin',
   'GET /admin/orders': 'admin',
+  'GET /admin/orders/totals': 'admin',
+  'GET /admin/orders/status-counts': 'admin',
   'GET /admin/orders/:orderNumber': 'admin',
   'PATCH /admin/orders/:orderNumber/status': 'admin',
   'POST /admin/orders/:orderNumber/refund': 'admin',

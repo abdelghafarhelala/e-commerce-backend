@@ -22,6 +22,17 @@ import {
   User,
   UserDocument,
 } from '../users/schemas/user.schema';
+import {
+  emailStart,
+  NO_ORDERS,
+  ORDER_SORT,
+  orderSearch,
+  OrderSort,
+  OrderStatusCounts,
+  OrderTotals,
+  orderTotalsPipeline,
+  toStatusCounts,
+} from './admin-order-list';
 import { AdminOrderQueryDto, OrderListQueryDto } from './dto/order-query.dto';
 import {
   canTransition,
@@ -84,9 +95,55 @@ export class OrdersService {
   async adminList(
     query: AdminOrderQueryDto,
   ): Promise<Paginated<OrderDocument>> {
+    const filter = await this.adminFilter(query);
+    return filter
+      ? this.paginate(filter, query, query.sort)
+      : { data: [], page: query.page ?? 1, totalPages: 1 };
+  }
+
+  /**
+   * The numbers on the status tabs. They follow every filter except the
+   * status: each one says how many orders its tab would show.
+   */
+  async adminStatusCounts(
+    query: AdminOrderQueryDto,
+  ): Promise<OrderStatusCounts> {
+    const filter = await this.adminFilter({ ...query, status: undefined });
+    if (!filter) {
+      return toStatusCounts([]);
+    }
+    return toStatusCounts(
+      await this.orderModel
+        .aggregate<{ _id: OrderStatus; count: number }>([
+          { $match: filter },
+          { $group: { _id: '$status', count: { $sum: 1 } } },
+        ])
+        .exec(),
+    );
+  }
+
+  /** The dashboard's filters as a query. null: nothing can match. */
+  private async adminFilter(
+    query: AdminOrderQueryDto,
+  ): Promise<Record<string, unknown> | null> {
     const filter: Record<string, unknown> = {};
     if (query.status) {
       filter.status = query.status;
+    }
+    if (query.paymentStatus) {
+      filter.paymentStatus = query.paymentStatus;
+    }
+    if (query.paymentMethod) {
+      filter.paymentMethod = query.paymentMethod;
+    }
+    if (query.governorate) {
+      filter['shippingAddress.governorate'] = query.governorate;
+    }
+    if (query.minTotal !== undefined || query.maxTotal !== undefined) {
+      filter.total = {
+        ...(query.minTotal !== undefined ? { $gte: query.minTotal } : {}),
+        ...(query.maxTotal !== undefined ? { $lte: query.maxTotal } : {}),
+      };
     }
     if (query.orderNumber) {
       filter.orderNumber = query.orderNumber;
@@ -103,11 +160,29 @@ export class OrdersService {
         .lean()
         .exec();
       if (!user) {
-        return { data: [], page: query.page ?? 1, totalPages: 1 };
+        return null;
       }
       filter.user = user._id;
     }
-    return this.paginate(filter, query);
+    if (query.search) {
+      const users = await this.userModel
+        .find(emailStart(query.search), { _id: 1 })
+        .lean()
+        .exec();
+      filter.$or = [
+        ...orderSearch(query.search),
+        { user: { $in: users.map((user) => user._id) } },
+      ];
+    }
+    return filter;
+  }
+
+  /** About every order: the list's filters don't change them. */
+  async adminTotals(): Promise<OrderTotals> {
+    const [totals] = await this.orderModel
+      .aggregate<OrderTotals>(orderTotalsPipeline())
+      .exec();
+    return totals ?? NO_ORDERS;
   }
 
   /**
@@ -446,13 +521,14 @@ export class OrdersService {
   private async paginate(
     filter: Record<string, unknown>,
     query: OrderListQueryDto,
+    sort = OrderSort.Newest,
   ): Promise<Paginated<OrderDocument>> {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
     const [data, total] = await Promise.all([
       this.orderModel
         .find(filter)
-        .sort({ createdAt: -1, _id: -1 })
+        .sort(ORDER_SORT[sort])
         .skip((page - 1) * limit)
         .limit(limit)
         .exec(),

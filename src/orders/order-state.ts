@@ -65,3 +65,9 @@ export function canTransition(from: OrderStatus, to: OrderStatus): boolean {
 
 /** statusHistory reason written by the payment-deadline job. */
 export const DEADLINE_REASON = 'payment deadline passed';
+
+/** Not sales: cancelled orders, and card orders still waiting to be paid. */
+export const NOT_SALES: readonly OrderStatus[] = [
+  OrderStatus.Cancelled,
+  OrderStatus.AwaitingPayment,
+];

@@ -10,7 +10,9 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { OrderStatus } from '../order-state';
+import { Governorate } from '../../addresses/governorates';
+import { OrderSort } from '../admin-order-list';
+import { OrderPaymentStatus, OrderStatus, PaymentMethod } from '../order-state';
 
 export class OrderListQueryDto {
   @IsOptional()
@@ -31,6 +33,46 @@ export class AdminOrderQueryDto extends OrderListQueryDto {
   @IsOptional()
   @IsEnum(OrderStatus)
   status?: OrderStatus;
+
+  @IsOptional()
+  @IsEnum(OrderPaymentStatus)
+  paymentStatus?: OrderPaymentStatus;
+
+  @IsOptional()
+  @IsEnum(PaymentMethod)
+  paymentMethod?: PaymentMethod;
+
+  /** Where it is delivered. */
+  @IsOptional()
+  @IsEnum(Governorate)
+  governorate?: Governorate;
+
+  /** Piasters, included. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  minTotal?: number;
+
+  /** Piasters, included. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  maxTotal?: number;
+
+  @IsOptional()
+  @IsEnum(OrderSort)
+  sort?: OrderSort;
+
+  /** Part of an order number, a name, a phone or an email. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  search?: string;
 
   /** createdAt >= from (ISO date) */
   @IsOptional()
