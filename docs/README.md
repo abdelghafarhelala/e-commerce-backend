@@ -55,6 +55,7 @@
 | [frontend-1-dashboard.md](./frontend-1-dashboard.md) | Frontend 1: plan for the admin dashboard (React, TypeScript, Vite) in its own repository: what the backend still needs, decisions, steps |
 | [design/DESIGN.md](./design/DESIGN.md) | The look of both sites: colors, fonts, shapes, wording |
 | [design/stitch-prompts.md](./design/stitch-prompts.md) | A ready Google Stitch prompt for each screen, and how to check the result |
+| [design/screens/](./design/screens/README.md) | The approved drawings of all 11 screens, and what to fix while building them |
 
 ## Related frontend
 
