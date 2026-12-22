@@ -126,7 +126,7 @@ export class ReviewsService {
         .findOneAndUpdate(
           { _id: this.objectId(id), user: new Types.ObjectId(userId) },
           { $set: dto },
-          { new: false, session },
+          { returnDocument: 'before', session },
         )
         .lean<LeanReview>()
         .exec();
@@ -219,7 +219,7 @@ export class ReviewsService {
         .findOneAndUpdate(
           { _id, hiddenAt: hide ? null : { $ne: null } },
           { $set: { hiddenAt: hide ? new Date() : null } },
-          { new: false, session },
+          { returnDocument: 'before', session },
         )
         .lean<LeanReview>()
         .exec();

@@ -30,6 +30,15 @@ export default tseslint.config(
       '@typescript-eslint/no-floating-promises': 'warn',
       '@typescript-eslint/no-unsafe-argument': 'warn',
       "prettier/prettier": ["error", { endOfLine: "auto" }],
+      // Mongoose's old name for this option still works, but it warns on every
+      // call, which buries the useful lines of the log.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "Property[key.name='new'][value.type='Literal']",
+          message: "Use returnDocument: 'after' (or 'before').",
+        },
+      ],
     },
   },
   {

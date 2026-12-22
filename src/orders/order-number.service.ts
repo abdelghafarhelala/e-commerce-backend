@@ -32,7 +32,7 @@ export class OrderNumberService {
       .findOneAndUpdate(
         { _id: `order-${year}` },
         { $inc: { seq: 1 } },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       )
       .lean()
       .exec();

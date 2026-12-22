@@ -239,7 +239,7 @@ export class CheckoutService {
                 stock: { $gte: line.quantity },
               },
               { $inc: { stock: -line.quantity } },
-              { new: true, session },
+              { returnDocument: 'after', session },
             )
             .lean<LeanVariant>()
             .exec();

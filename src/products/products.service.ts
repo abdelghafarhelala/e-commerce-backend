@@ -544,7 +544,7 @@ export class ProductsService {
         }
         const updated = await this.productModel
           .findByIdAndUpdate(id, payload, {
-            new: true,
+            returnDocument: 'after',
             runValidators: true,
             session,
           })
@@ -757,7 +757,7 @@ export class ProductsService {
         }
         const changed = await this.variantModel
           .findByIdAndUpdate(variantId, payload, {
-            new: true,
+            returnDocument: 'after',
             runValidators: true,
             session,
           })
@@ -853,7 +853,7 @@ export class ProductsService {
           .findOneAndUpdate(
             filter,
             { $inc: { stock: dto.quantity } },
-            { new: true, session },
+            { returnDocument: 'after', session },
           )
           .exec();
 

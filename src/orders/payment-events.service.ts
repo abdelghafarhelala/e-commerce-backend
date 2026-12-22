@@ -194,7 +194,7 @@ export class PaymentEventsService {
               : {}),
           },
         },
-        { new: true, session },
+        { returnDocument: 'after', session },
       )
       .exec();
     if (!moved) {
@@ -248,7 +248,7 @@ export class PaymentEventsService {
               ),
             },
           },
-          { new: true, session },
+          { returnDocument: 'after', session },
         )
         .exec();
       if (!updated) {
@@ -284,7 +284,7 @@ export class PaymentEventsService {
           },
         },
         { $set: { paymentStatus: OrderPaymentStatus.Refunded } },
-        { new: true, session },
+        { returnDocument: 'after', session },
       )
       .exec();
     if (!order) {
@@ -336,7 +336,7 @@ export class PaymentEventsService {
               ),
             },
           },
-          { new: true, session },
+          { returnDocument: 'after', session },
         )
         .exec();
       if (!revived) {
@@ -361,7 +361,7 @@ export class PaymentEventsService {
           paymentStatus: OrderPaymentStatus.Unpaid,
         },
         { $set: { paymentStatus: OrderPaymentStatus.RefundPending } },
-        { new: true, session },
+        { returnDocument: 'after', session },
       )
       .exec();
     if (!marked) {
@@ -404,7 +404,7 @@ export class PaymentEventsService {
             stock: { $gte: line.quantity },
           },
           { $inc: { stock: -line.quantity } },
-          { new: true, session },
+          { returnDocument: 'after', session },
         )
         .lean()
         .exec();
@@ -414,7 +414,7 @@ export class PaymentEventsService {
             .findOneAndUpdate(
               { _id: t.line.variant },
               { $inc: { stock: t.line.quantity } },
-              { new: true, session },
+              { returnDocument: 'after', session },
             )
             .lean()
             .exec();

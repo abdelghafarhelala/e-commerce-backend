@@ -173,7 +173,7 @@ export class CouponsService {
           ],
         },
         { $inc: { usedCount: 1 } },
-        { new: true, session },
+        { returnDocument: 'after', session },
       )
       .lean()
       .exec();
@@ -252,7 +252,7 @@ export class CouponsService {
       .findByIdAndUpdate(
         order.coupon.coupon,
         { $inc: { usedCount: 1 } },
-        { new: true, session },
+        { returnDocument: 'after', session },
       )
       .lean<LeanCoupon>()
       .exec();
@@ -337,7 +337,11 @@ export class CouponsService {
     this.assertRules({ ...before, ...dto });
     const updated = await this.connection.transaction(async (session) => {
       const doc = await this.couponModel
-        .findByIdAndUpdate(before._id, { $set: dto }, { new: true, session })
+        .findByIdAndUpdate(
+          before._id,
+          { $set: dto },
+          { returnDocument: 'after', session },
+        )
         .lean<LeanCoupon>()
         .exec();
       await this.audit.record(
@@ -361,7 +365,7 @@ export class CouponsService {
         .findByIdAndUpdate(
           before._id,
           { $set: { isActive: false } },
-          { new: true, session },
+          { returnDocument: 'after', session },
         )
         .lean<LeanCoupon>()
         .exec();

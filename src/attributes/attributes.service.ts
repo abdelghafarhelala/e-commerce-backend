@@ -86,7 +86,7 @@ export class AttributesService {
     try {
       const attribute = await this.attributeModel
         .findByIdAndUpdate(id, payload, {
-          new: true,
+          returnDocument: 'after',
           runValidators: true,
         })
         .exec();

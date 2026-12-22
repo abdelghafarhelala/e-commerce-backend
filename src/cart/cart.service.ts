@@ -493,7 +493,7 @@ export class CartService {
             $setOnInsert: { user, guestTokenHash: null, items: [] },
             $set: { expiresAt },
           },
-          { upsert: true, new: true, session },
+          { upsert: true, returnDocument: 'after', session },
         )
         .lean<LeanCart>()
         .exec();
