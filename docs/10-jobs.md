@@ -81,7 +81,7 @@ Templates in [`templates.ts`](../src/emails/templates.ts) return `{ subject, tex
 | `password-changed` | `auth.password_changed` | user |
 | `daily-report` | nightly report | admins |
 
-Admins = `ADMIN_ALERT_EMAILS`, or every admin user when it's empty. Locally, `EMAIL_TRANSPORT=smtp` sends to **Mailpit**: open http://localhost:8025. Hosts that block SMTP use `EMAIL_TRANSPORT=brevo` ([`brevo-email.sender.ts`](../src/emails/brevo-email.sender.ts)): the same emails, sent as an HTTPS request.
+Admins = `ADMIN_ALERT_EMAILS`, or every admin when it's empty (not blocked or deleted ones). Locally, `EMAIL_TRANSPORT=smtp` sends to **Mailpit**: open http://localhost:8025. Hosts that block SMTP use `EMAIL_TRANSPORT=brevo` ([`brevo-email.sender.ts`](../src/emails/brevo-email.sender.ts)): the same emails, sent as an HTTPS request.
 
 ## Low-stock alerts
 
@@ -103,7 +103,8 @@ Sales = orders **created** in the business day `[from, to)` (computed in `REPORT
 | POST | `/admin/jobs/:queue/:id/retry` | admin | `200`; `409 JOB_NOT_FAILED`; `404` unknown queue/job |
 | GET | `/admin/reports/daily/:date` | admin | stored report; `404` if not built; `400` bad date |
 | POST | `/admin/reports/daily/:date` | admin | builds / rebuilds now → `201` report |
-| GET | `/admin/overview` | admin | the dashboard's home page: today, yesterday, the last 7 days (same rules as the report, counted live), orders to confirm, sizes running low |
+| GET | `/admin/overview` | admin | the dashboard's home page: today, yesterday (same rules as the report, counted live), orders to confirm, sizes running low |
+| GET | `/admin/overview/charts?days=30` | admin | its charts, over the last 7, 30 or 90 days: sales by day, orders by status, best sellers, governorates |
 | GET | `/admin/queues` | basic auth (`admin` / `QUEUE_DASHBOARD_PASSWORD`) | Bull Board; not mounted without the password |
 
 ## Flutter contract

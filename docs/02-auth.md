@@ -34,6 +34,7 @@ Base path: `/auth`
 
 ## Register / login rules
 
+- A **blocked** account (`blockedAt`, set by an admin): the right password answers `403 ACCOUNT_BLOCKED`, a wrong one `401` as always. Refreshing answers `401`.
 - **Public register always creates `role: user`.** `RegisterDto` has no `role` field (stripped by `whitelist: true`), and `AuthService.register` forces `Role.User` (defense in depth). Admins are created via `POST /users` (admin-only).
 - Wrong email or password → same `401` message: `Invalid email or password` (no leak of which one failed)
 - Password hashing uses the User schema `pre('save')` hook via `UsersService.create`
