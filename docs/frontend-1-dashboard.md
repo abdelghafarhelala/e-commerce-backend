@@ -101,9 +101,9 @@ Smaller ones: no list of all reviews for admins (only hide and unhide), no searc
 
 ---
 
-## Decisions for you
+## Decisions
 
-I recommend the **first** option in each.
+**Decided (December 2026): option A in each.**
 
 | # | Question | Options |
 |---|---|---|
@@ -123,7 +123,7 @@ Same rhythm as the backend: **test first, one commit per step, a PR you merge.**
 The look is written in [design/DESIGN.md](./design/DESIGN.md), and [design/stitch-prompts.md](./design/stitch-prompts.md) has a ready prompt for each screen. Approved pictures go in `docs/design/screens/`. They are a guide for layout and feeling: we write the code ourselves.
 
 ### Step 0: The new repository
-A private GitHub repository, for example `e-commerce-web`:
+A private GitHub repository, `kids-store-web`, in its own folder **beside** the backend, not inside it. One repository for both sites, because they share the brand, the texts and the API code. To reuse only one site for another shop: copy it and delete the other app's folder.
 
 ```
 apps/dashboard     ← Vite + React (now)
