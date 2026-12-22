@@ -86,3 +86,19 @@ export function previousDay(now: Date, timeZone: string): string {
   );
   return yesterday.toISOString().slice(0, 10);
 }
+
+/** The business day `now` falls in, as YYYY-MM-DD. */
+export function dayIn(now: Date, timeZone: string): string {
+  const { year, month, day } = wallClock(now, timeZone);
+  return new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10);
+}
+
+/** The last `count` business days, today last. */
+export function lastDays(now: Date, timeZone: string, count: number): string[] {
+  const { year, month, day } = wallClock(now, timeZone);
+  return Array.from({ length: count }, (_, i) =>
+    new Date(Date.UTC(year, month - 1, day - (count - 1) + i))
+      .toISOString()
+      .slice(0, 10),
+  );
+}

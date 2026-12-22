@@ -86,6 +86,15 @@ export type StorefrontListQuery = Omit<ProductQueryDto, 'status'> & {
 
 const OLDEST_FIRST = { createdAt: 1, _id: 1 } as const;
 
+/** One size that is running low, for the dashboard's first screen. */
+export interface LowSize {
+  id: string;
+  sku: string;
+  options: Record<string, string>;
+  stock: number;
+  product: { id: string; name: string; image: string | null };
+}
+
 @Injectable()
 export class ProductsService {
   constructor(
@@ -364,6 +373,48 @@ export class ProductsService {
         highestPrice: 0,
       }
     );
+  }
+
+  /**
+   * Published sizes that will soon be sold out, the lowest first. (Sold out
+   * ones are not "running low" any more, as in the product list's filter.)
+   */
+  async lowSizes(limit: number): Promise<LowSize[]> {
+    const rows = await this.variantModel
+      .aggregate<Omit<LowSize, 'id'> & { _id: Types.ObjectId }>([
+        {
+          $match: {
+            isActive: { $ne: false },
+            stock: { $gt: 0 },
+            $expr: { $lte: ['$stock', { $ifNull: ['$lowStockThreshold', 5] }] },
+          },
+        },
+        { $sort: { stock: 1, _id: 1 } },
+        {
+          $lookup: {
+            from: this.productModel.collection.name,
+            localField: 'product',
+            foreignField: '_id',
+            pipeline: [
+              { $match: { status: ProductStatus.Published } },
+              {
+                $project: {
+                  _id: 0,
+                  id: { $toString: '$_id' },
+                  name: 1,
+                  image: { $ifNull: [{ $first: '$imageSet.small' }, null] },
+                },
+              },
+            ],
+            as: 'product',
+          },
+        },
+        { $unwind: '$product' }, // drafts and archived ones have none
+        { $limit: limit },
+        { $project: { sku: 1, options: 1, stock: 1, product: 1 } },
+      ])
+      .exec();
+    return rows.map(({ _id, ...size }) => ({ id: String(_id), ...size }));
   }
 
   /**

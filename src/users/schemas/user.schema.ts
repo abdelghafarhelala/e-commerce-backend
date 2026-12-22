@@ -70,6 +70,13 @@ export class User {
    */
   @Prop({ type: Date, default: null })
   deletedAt!: Date | null;
+
+  /**
+   * Since when an admin keeps them out: no login, no refresh. Everything they
+   * have stays, and unblocking gives it back. null (or missing) = not blocked.
+   */
+  @Prop({ type: Date, default: null })
+  blockedAt!: Date | null;
 }
 
 /** Every query for "real" users adds this (UsersService.notDeleted). */
@@ -77,6 +84,9 @@ export const NOT_DELETED = { deletedAt: null } as const;
 export const DELETED_USER_NAME = 'Deleted user';
 
 export const UserSchema = SchemaFactory.createForClass(User);
+
+// The dashboard's list of users: newest or oldest first.
+UserSchema.index({ createdAt: -1, _id: -1 });
 
 UserSchema.pre('save', async function () {
   if (!this.isModified('password')) {

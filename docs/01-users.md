@@ -58,6 +58,12 @@ Base path: `/users`
 | GET | `/users/:id` | admin | — |
 | PATCH | `/users/:id` | admin | UpdateUserDto (partial). A new role or password ends the user's current access tokens (Phase 8, Step 4) |
 | DELETE | `/users/:id` | admin | — |
+| GET | `/admin/users` | admin | For the dashboard: `search` (name, email or phone), `role`, `verified` (`true`/`false`: email confirmed), `blocked` (`true`/`false`), `sort` (`newest`/`oldest`), `page`, `limit`. Each with `orders` and `spent`. Never deleted accounts |
+| GET | `/admin/users/:id` | admin | One of them |
+| POST | `/admin/users/:id/block`, `/unblock` | admin | Blocked (`blockedAt`): logged out everywhere, login answers `403 ACCOUNT_BLOCKED`, refresh `401`, no admin emails. Nothing is deleted. In the audit log as `user.block` / `user.unblock` |
+| GET | `/admin/users/totals`, `/admin/users/role-counts` | admin | The dashboard's number cards and tabs |
+
+An admin can't block or delete their own account, or take away their own admin role: `409 OWN_ACCOUNT`. Another admin can do it for them.
 
 ### CreateUserDto
 

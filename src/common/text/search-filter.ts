@@ -15,6 +15,21 @@ export const wordStart = (word: string) => ({
   $options: 'i',
 });
 
+/** Emails are saved in small letters. */
+export const emailStart = (text: string) => ({
+  email: { $regex: `^${escapeRegex(text.toLowerCase())}` },
+});
+
+/**
+ * The part of a phone that is always the same: 010..., 2010... and +2010...
+ * are one phone. null: not a phone, or so short that almost every phone has it.
+ */
+export function phonePart(text: string): string | null {
+  const digits = text.replace(/[\s+-]/g, '');
+  if (!/^\d{4,}$/.test(digits)) return null;
+  return digits.replace(/^((00)?20|0)(?=1)/, '');
+}
+
 function anySpelling(word: string): string {
   const same: Record<string, string> = {
     ا: '[اأإآٱ]',

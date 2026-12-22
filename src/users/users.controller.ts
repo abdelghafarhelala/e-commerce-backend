@@ -7,18 +7,24 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { CreateUserDto } from './dto/create-user.dto';
 import { PaginationQueryDto } from './dto/pagination-query.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { Role } from './enums/role.enum';
+import { assertNotYourself } from './own-account';
 import { UsersService } from './users.service';
+
+type AuthRequest = Request & { user: AuthenticatedUser };
 
 @ApiTags('users')
 @ApiBearerAuth()
@@ -48,13 +54,21 @@ export class UsersController {
 
   @Patch(':id')
   @ResponseMessage('user updated successfully')
-  update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
+  update(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() updateUserDto: UpdateUserDto,
+  ) {
+    if (updateUserDto.role && updateUserDto.role !== Role.Admin) {
+      assertNotYourself(req.user, id);
+    }
     return this.usersService.update(id, updateUserDto);
   }
 
   @Delete(':id')
   @ResponseMessage('user deleted successfully')
-  remove(@Param('id') id: string) {
+  remove(@Req() req: AuthRequest, @Param('id') id: string) {
+    assertNotYourself(req.user, id);
     return this.usersService.remove(id);
   }
 }

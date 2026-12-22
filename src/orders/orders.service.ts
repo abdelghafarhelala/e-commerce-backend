@@ -1,3 +1,4 @@
+import { emailStart } from '../common/text/search-filter';
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { AuditService } from '../audit/audit.service';
@@ -23,7 +24,6 @@ import {
   UserDocument,
 } from '../users/schemas/user.schema';
 import {
-  emailStart,
   NO_ORDERS,
   ORDER_SORT,
   orderSearch,

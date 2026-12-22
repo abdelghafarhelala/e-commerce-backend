@@ -180,6 +180,14 @@ Categories (a tree), attributes, coupons, hiding reviews (with a new list endpoi
 ### Step 7: Overview, users and system
 The home page (today's orders and sales, low stock), users, audit log, failed jobs with a retry button. *Backend:* one endpoint with the home page's numbers.
 
+**Part 1 (done): the home page and users.**
+- **Home page:** `GET /admin/overview` gives every number in one answer. "Today" is today in Cairo, not on the server. Sales follow the same rule as the daily report: without cancelled and unpaid orders. Then four charts (`GET /admin/overview/charts?days=7|30|90`): sales by day, orders by status, best sellers, and where people buy. One switch changes the days of all four, so they always talk about the same days. Under them: the latest orders, and the sizes that will soon be sold out.
+- **Users:** search by name (any Arabic spelling), email or phone, tabs for customers, admins and blocked ones, what each one bought. An admin can **block** somebody (and unblock them later) or delete an account. Both ask first. Making somebody an admin is not in the dashboard, on purpose: one wrong click would give a stranger everything.
+- **What blocking does:** all their logins end at once, and the right password answers `403 ACCOUNT_BLOCKED`. Nothing is deleted, and their open orders go on. A wrong password still says only "wrong", so nobody can find out who is blocked.
+- **A hole we closed:** an admin could take away their *own* role, or delete (or now block) themselves, and then nobody could open the dashboard. The backend now answers `409 OWN_ACCOUNT`. Another admin can still do it.
+
+**Part 2:** the audit log and the failed jobs.
+
 ### Step 8: Tests that act like an admin
 - **Vitest + Testing Library:** small pieces and screens, with a pretend API.
 - **Playwright:** a real browser, against the backend on your Mac: log in, create a product with a photo, move an order along. In Arabic too.
