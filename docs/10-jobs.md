@@ -15,7 +15,7 @@ Slow or unreliable work runs **outside the HTTP request**, in BullMQ queues on R
 | [`src/jobs/admin-jobs.controller.ts`](../src/jobs/admin-jobs.controller.ts) | Admin: queue counts, failed jobs (dead letters), retry |
 | [`src/jobs/queue-dashboard.ts`](../src/jobs/queue-dashboard.ts) | Bull Board at `/admin/queues` (basic auth) |
 | [`src/outbox/outbox-relay.service.ts`](../src/outbox/outbox-relay.service.ts) | Outbox rows → `events` queue |
-| [`src/emails/`](../src/emails) | `EmailSender` port (SMTP / fake), templates, `EmailsService.enqueue`, `EmailProcessor`, `email_log`, `AdminAlertsService` |
+| [`src/emails/`](../src/emails) | `EmailSender` port (SMTP / Brevo web API / fake), templates, `EmailsService.enqueue`, `EmailProcessor`, `email_log`, `AdminAlertsService` |
 | [`src/auth/password-reset.service.ts`](../src/auth/password-reset.service.ts) | Forgot / reset password |
 | [`src/reports/`](../src/reports) | Daily sales report, time-zone day ranges, admin report endpoints |
 | [`src/worker.ts`](../src/worker.ts) | Worker process entry point (no HTTP) |
@@ -56,7 +56,7 @@ Registered only when `JOBS_ENABLED` isn't `false` and the role isn't `api`. Test
 
 - **Outbox → queue:** claim one row with `findOneAndUpdate` (status `pending` → `processing`, lease `lockedUntil` = now + 60 s), `queue.add` with job id `outbox_<id>`, then mark `sent`. Expired leases go back to `pending`; a re-added job with the same id is ignored by BullMQ. If Redis is down, the row goes back to `pending` with backoff and becomes `failed` after 10 attempts.
 - **At least once:** any job can run twice. The email consumer checks `email_log` (unique `key`) before sending and writes it after.
-- **Retries:** 6 attempts, delay `JOB_BACKOFF_MS` doubling each time (±20% jitter). `PermanentEmailError` (SMTP 5xx) and unknown event / task names throw `UnrecoverableError`: no retries.
+- **Retries:** 6 attempts, delay `JOB_BACKOFF_MS` doubling each time (±20% jitter). `PermanentEmailError` (SMTP 5xx, or Brevo's `400 invalid_parameter`) and unknown event / task names throw `UnrecoverableError`: no retries.
 - **Dead letters:** jobs out of attempts stay in their queue's failed set (`removeOnFail: false`), are logged as `DEAD LETTER …`, and are listed and retried through the admin endpoints.
 
 ## Collections
@@ -81,7 +81,7 @@ Templates in [`templates.ts`](../src/emails/templates.ts) return `{ subject, tex
 | `password-changed` | `auth.password_changed` | user |
 | `daily-report` | nightly report | admins |
 
-Admins = `ADMIN_ALERT_EMAILS`, or every admin user when it's empty. Locally, `EMAIL_TRANSPORT=smtp` sends to **Mailpit**: open http://localhost:8025.
+Admins = `ADMIN_ALERT_EMAILS`, or every admin user when it's empty. Locally, `EMAIL_TRANSPORT=smtp` sends to **Mailpit**: open http://localhost:8025. Hosts that block SMTP use `EMAIL_TRANSPORT=brevo` ([`brevo-email.sender.ts`](../src/emails/brevo-email.sender.ts)): the same emails, sent as an HTTPS request.
 
 ## Low-stock alerts
 
