@@ -4,13 +4,10 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { AdminAlertsService } from '../emails/admin-alerts.service';
 import { EmailsService } from '../emails/emails.service';
-import { OrderStatus } from '../orders/order-state';
+import { NOT_SALES } from '../orders/order-state';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { DailyReport, DailyReportDocument } from './daily-report.schema';
 import { previousDay, zonedDayRange } from './time-zone';
-
-/** Not sales: cancelled orders, and card orders still waiting to be paid. */
-const NOT_SALES = [OrderStatus.Cancelled, OrderStatus.AwaitingPayment];
 
 interface Totals {
   orders: number;

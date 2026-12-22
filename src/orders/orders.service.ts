@@ -22,6 +22,15 @@ import {
   User,
   UserDocument,
 } from '../users/schemas/user.schema';
+import {
+  emailStart,
+  NO_ORDERS,
+  ORDER_SORT,
+  orderSearch,
+  OrderSort,
+  OrderTotals,
+  orderTotalsPipeline,
+} from './admin-order-list';
 import { AdminOrderQueryDto, OrderListQueryDto } from './dto/order-query.dto';
 import {
   canTransition,
@@ -88,6 +97,21 @@ export class OrdersService {
     if (query.status) {
       filter.status = query.status;
     }
+    if (query.paymentStatus) {
+      filter.paymentStatus = query.paymentStatus;
+    }
+    if (query.paymentMethod) {
+      filter.paymentMethod = query.paymentMethod;
+    }
+    if (query.governorate) {
+      filter['shippingAddress.governorate'] = query.governorate;
+    }
+    if (query.minTotal !== undefined || query.maxTotal !== undefined) {
+      filter.total = {
+        ...(query.minTotal !== undefined ? { $gte: query.minTotal } : {}),
+        ...(query.maxTotal !== undefined ? { $lte: query.maxTotal } : {}),
+      };
+    }
     if (query.orderNumber) {
       filter.orderNumber = query.orderNumber;
     }
@@ -107,7 +131,25 @@ export class OrdersService {
       }
       filter.user = user._id;
     }
-    return this.paginate(filter, query);
+    if (query.search) {
+      const users = await this.userModel
+        .find(emailStart(query.search), { _id: 1 })
+        .lean()
+        .exec();
+      filter.$or = [
+        ...orderSearch(query.search),
+        { user: { $in: users.map((user) => user._id) } },
+      ];
+    }
+    return this.paginate(filter, query, query.sort);
+  }
+
+  /** About every order: the list's filters don't change them. */
+  async adminTotals(): Promise<OrderTotals> {
+    const [totals] = await this.orderModel
+      .aggregate<OrderTotals>(orderTotalsPipeline())
+      .exec();
+    return totals ?? NO_ORDERS;
   }
 
   /**
@@ -446,13 +488,14 @@ export class OrdersService {
   private async paginate(
     filter: Record<string, unknown>,
     query: OrderListQueryDto,
+    sort = OrderSort.Newest,
   ): Promise<Paginated<OrderDocument>> {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
     const [data, total] = await Promise.all([
       this.orderModel
         .find(filter)
-        .sort({ createdAt: -1, _id: -1 })
+        .sort(ORDER_SORT[sort])
         .skip((page - 1) * limit)
         .limit(limit)
         .exec(),

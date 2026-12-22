@@ -46,7 +46,7 @@ Status labels (background / text): waiting `#FFF0C7` / `#5C4300`, good `#DDF1EC`
 - Phone first, 390px wide: two products per row. Computer: four per row.
 - Arabic pages are fully mirrored: menu on the right, "back" arrows point right.
 - Dashboard: side menu 240px, then a wide content area. Tables for lists. The menu can shrink to icons only (80px). The account, language and log out are behind a gear at its end.
-- Dashboard lists: search and a "Filters" button above the table. The filters slide in from the end side (right in English, left in Arabic). The last column has the actions: view, edit, delete. Viewing opens a side panel over the list, editing is a screen of its own. Side panels slide in and out (250 ms; not when the device asks for less movement).
+- Dashboard lists all look the same (products and orders today): four number cards, then search and a "Filters" button above the table. The filters slide in from the end side (right in English, left in Arabic). The last column has the actions: view, edit, delete for a product; view, next step, cancel for an order (an order is a record: never edited or deleted). Viewing opens a side panel over the list, editing is a screen of its own. Side panels slide in and out (250 ms; not when the device asks for less movement).
 
 ## Words
 

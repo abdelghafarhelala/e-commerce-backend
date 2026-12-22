@@ -123,6 +123,13 @@ export class AdminOrdersController {
     return this.ordersService.adminList(query);
   }
 
+  /** Before ":orderNumber", or "totals" would be read as a number. */
+  @Get('totals')
+  @ResponseMessage('order totals retrieved successfully')
+  totals() {
+    return this.ordersService.adminTotals();
+  }
+
   @Get(':orderNumber')
   @ResponseMessage('order retrieved successfully')
   findOne(@Param('orderNumber') orderNumber: string) {
