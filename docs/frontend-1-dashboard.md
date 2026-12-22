@@ -97,7 +97,7 @@ About 50 admin endpoints exist: products, variants, stock, categories, attribute
 | 4 | Swagger knows what we **send**, but not what we **get back** (no response types) | TypeScript can't warn us when a field's name is wrong | Step 1: Zod schemas for the answers |
 | 5 | Products and categories have **one** name | An Arabic screen with English product names | Decision 4 |
 
-Smaller ones: no list of all reviews for admins (only hide and unhide), no search in the users list, and reports are for one day at a time. We add each when its screen needs it.
+Smaller ones: no list of all reviews for admins (only hide and unhide; added in Step 6), no search in the users list, and reports are for one day at a time. We add each when its screen needs it.
 
 ---
 
@@ -172,6 +172,10 @@ List, search, create, edit, variants, stock changes. Upload with a progress bar:
 
 ### Step 6: The rest of the catalog
 Categories (a tree), attributes, coupons, hiding reviews (with a new list endpoint). In two parts: first categories and attributes, then coupons and reviews.
+
+- **A coupon has a state:** working, not started, ended, used up, or off. Nobody saves it: it follows from the dates and the count, so it is always true. Our code works it out for one coupon, the database for a whole list, and a test checks that both say the same.
+- **"Last day: 31 December" is saved as "ends when 1 January starts, in Cairo".** The screen shows days, the backend knows moments.
+- **No delete button for coupons and reviews.** Orders remember their coupon, so it is turned off instead. A review is hidden. Both can be undone, so the dashboard doesn't ask "are you sure?" first.
 
 ### Step 7: Overview, users and system
 The home page (today's orders and sales, low stock), users, audit log, failed jobs with a retry button. *Backend:* one endpoint with the home page's numbers.
