@@ -204,7 +204,19 @@ describe('Admin product list (e2e)', () => {
       lowStock: 1,
       // 40*300 + 20*100 + 55*200 = 25,000 EGP, at the full price
       inventoryValue: 2500000,
+      highestPrice: 50000, // of the cheapest sizes, like the price filter
     });
+  });
+
+  it('nothing has a price: the highest one is 0', async () => {
+    const products = t.getModel<{ minPrice: number | null }>('Product');
+    const prices = await products.find({}, { minPrice: 1 }).lean();
+    await products.updateMany({}, { $set: { minPrice: null } });
+    const res = await t.http().get('/products/totals').set(admin).expect(200);
+    expect(res.body.data.highestPrice).toBe(0);
+    for (const { _id, minPrice } of prices) {
+      await products.updateOne({ _id }, { $set: { minPrice } });
+    }
   });
 
   it('the totals of an empty shop are zeros', async () => {
@@ -216,6 +228,7 @@ describe('Admin product list (e2e)', () => {
       inStock: 0,
       lowStock: 0,
       inventoryValue: 0,
+      highestPrice: 0,
     });
   });
 });

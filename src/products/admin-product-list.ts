@@ -34,6 +34,8 @@ export interface ProductTotals {
   lowStock: number;
   /** Minor units: every piece at its full price, before discounts. */
   inventoryValue: number;
+  /** Of the "from" prices, which is what the price filter compares. */
+  highestPrice: number;
 }
 
 const isStock: Record<StockFilter, Record<string, unknown>> = {
@@ -154,8 +156,11 @@ export function productTotalsPipeline(
         inStock: { $sum: { $cond: [isIn, 1, 0] } },
         lowStock: { $sum: { $cond: [isLow, 1, 0] } },
         inventoryValue: { $sum: '$value' },
+        highestPrice: { $max: '$minPrice' },
       },
     },
     { $project: { _id: 0 } },
+    // No product has a price yet: $max of nothing is null.
+    { $set: { highestPrice: { $ifNull: ['$highestPrice', 0] } } },
   ];
 }

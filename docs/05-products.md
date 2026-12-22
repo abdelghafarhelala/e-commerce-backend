@@ -131,7 +131,7 @@ Base: `/products`
 |--------|------|-------|
 | POST | `/products` | admin create (+ variants or default SKU) |
 | GET | `/products` | filtered list (see below) |
-| GET | `/products/totals` | admin; **before** `:id`. The numbers above the dashboard's list: `{ total, inStock, lowStock, inventoryValue }`. Archived products and switched-off sizes are not counted; `inventoryValue` is stock × **full** price |
+| GET | `/products/totals` | admin; **before** `:id`. The numbers above the dashboard's list: `{ total, inStock, lowStock, inventoryValue, highestPrice }`. Archived products and switched-off sizes are not counted; `inventoryValue` is stock × **full** price; `highestPrice` is the highest "from" price, where the dashboard's price slider ends |
 | POST | `/products/variants/:variantId/inventory/adjust` | admin; **before** `:id` |
 | GET | `/products/variants/:variantId/inventory/movements` | admin ledger |
 | GET | `/products/:id` | product + variants + effective prices |

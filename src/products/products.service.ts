@@ -355,7 +355,15 @@ export class ProductsService {
     const [totals] = await this.productModel.aggregate<ProductTotals>(
       productTotalsPipeline(this.variantModel.collection.name),
     );
-    return totals ?? { total: 0, inStock: 0, lowStock: 0, inventoryValue: 0 };
+    return (
+      totals ?? {
+        total: 0,
+        inStock: 0,
+        lowStock: 0,
+        inventoryValue: 0,
+        highestPrice: 0,
+      }
+    );
   }
 
   /**
