@@ -153,6 +153,29 @@ describe('Admin product list (e2e)', () => {
     expect(sorted.variants).toHaveLength(2);
   });
 
+  it('finds a product while its name is being typed', async () => {
+    expect((await list('search=ple')).names).toEqual(['Plenty']);
+    expect((await list('search=LO&sort=stock_desc')).names).toEqual([
+      'One low',
+    ]);
+    // All the words, in any order.
+    expect((await list('search=low o')).names).toEqual(['One low']);
+    expect((await list('search=low x')).names).toEqual([]);
+    // The beginning of a word, not its middle. And never a pattern.
+    expect((await list('search=lenty')).names).toEqual([]);
+    expect((await list('search=.*')).names).toEqual([]);
+  });
+
+  it('customers still search for whole words', async () => {
+    for (const paging of ['', '&page=1']) {
+      const res = await t
+        .http()
+        .get(`/store/products?search=ple${paging}`)
+        .expect(200);
+      expect(res.body.data).toEqual([]);
+    }
+  });
+
   it('refuses words it does not know', async () => {
     for (const query of ['sort=cheapest', 'stock=many']) {
       await t.http().get(`/products?${query}`).set(admin).expect(400);

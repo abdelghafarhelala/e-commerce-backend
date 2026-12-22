@@ -153,7 +153,7 @@ All optional and combinable:
 | Param | Behavior |
 |-------|----------|
 | `page`, `limit` | pagination (defaults 1, 10) |
-| `search` | **whole words** in the name, **all** of them (text index on `searchText`, Phase 6). Ignores case, Arabic alef forms (أ إ آ → ا), ى/ي, ة/ه and vowel marks. No partial words (`mu` ≠ `mug`), no English plurals (`mugs` ≠ `mug`) |
+| `search` | **whole words** in the name, **all** of them (text index on `searchText`, Phase 6). Ignores case, Arabic alef forms (أ إ آ → ا), ى/ي, ة/ه and vowel marks. On `/store/products`: no partial words (`mu` ≠ `mug`), no English plurals (`mugs` ≠ `mug`). On this admin list the **beginning** of each word is enough (`mu` finds `mug`), because the dashboard searches while typing |
 | `category` | ObjectId |
 | `brand` | the **whole** brand, exact (on `brandKey`, Phase 6). Ignores case, spaces around it, Arabic alef forms and vowel marks. No partial brands (`acm` ≠ `ACME`) |
 | `status` | product status |

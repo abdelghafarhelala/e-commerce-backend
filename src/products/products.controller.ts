@@ -52,7 +52,7 @@ export class ProductsController {
   @Get()
   @ResponseMessage('products retrieved successfully')
   findAll(@Query() query: AdminProductQueryDto) {
-    return this.productsService.findAll(query);
+    return this.productsService.findAll(query, 'typing');
   }
 
   // Before ':id', or "totals" would be read as an id.

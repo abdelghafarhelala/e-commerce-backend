@@ -275,7 +275,11 @@ export class ProductsService {
     }
   }
 
-  async findAll(query: AdminProductQueryDto): Promise<{
+  /** `search`: 'typing' also finds words that are not finished yet. */
+  async findAll(
+    query: AdminProductQueryDto,
+    search: 'words' | 'typing' = 'words',
+  ): Promise<{
     data: Record<string, unknown>[];
     page: number;
     totalPages: number;
@@ -283,7 +287,7 @@ export class ProductsService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
     const skip = (page - 1) * limit;
-    const productMatch = this.buildProductMatch(query);
+    const productMatch = this.buildProductMatch(query, search);
     const { sort = ProductSort.Newest, stock } = query;
     const byDate = sort === ProductSort.Newest || sort === ProductSort.Oldest;
     if (stock || !byDate) {
@@ -416,7 +420,10 @@ export class ProductsService {
   }
 
   /** The product-level filters shared by every list (no paging, no variants). */
-  private buildProductMatch(query: ProductQueryDto): Record<string, unknown> {
+  private buildProductMatch(
+    query: ProductQueryDto,
+    search: 'words' | 'typing' = 'words',
+  ): Record<string, unknown> {
     if (
       query.minPrice !== undefined &&
       query.maxPrice !== undefined &&
@@ -433,7 +440,14 @@ export class ProductsService {
       // ANY of them). The words only hold letters and digits, so they can't
       // break out of the quotes.
       const words = searchWords(query.search);
-      if (words.length) {
+      if (words.length && search === 'typing') {
+        // The dashboard searches at every pause in the typing: "paj" must
+        // already find "pajamas". The text index knows whole words only, so
+        // this reads every name. Fine for a few admins, not for the shop.
+        productMatch.$and = words.map((word) => ({
+          searchText: { $regex: `(^| )${word}` },
+        }));
+      } else if (words.length) {
         productMatch.$text = {
           $search: words.map((word) => `"${word}"`).join(' '),
         };
