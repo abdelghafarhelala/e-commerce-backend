@@ -24,11 +24,13 @@ The feeling: clean, soft, cheerful. Lots of empty space. The clothes bring the c
 | Muted text | `#6B6478` | Less important text |
 | Border | `#F0E6D8` | Thin lines around cards |
 
+**The dashboard is white and grey instead of cream** (the website keeps the cream): page `#F9FBFC`, cards white, table header `#F9F9F9`, borders `#E5E7EB`, chosen or hovered rows and neutral labels `#F3F5F7`. Everything else is the same. In the code: `packages/brand/src/dashboard.css`.
+
 Status labels (background / text): waiting `#FFF0C7` / `#5C4300`, good `#DDF1EC` / `#0B4F4A`, bad `#FBE3E1` / `#7D1F2A`, finished or neutral `#ECEAF0` / `#2A2438`. A label always has a word, never only a color.
 
 ## Fonts
 
-- Titles, prices and the logo: **Baloo Bhaijaan 2**, bold.
+- Titles, prices and the logo: **Baloo Bhaijaan 2**, semi-bold (600), never bolder.
 - Everything else: **IBM Plex Sans Arabic**.
 - Website body text is at least 16px, dashboard 14px. Digits are always 0-9.
 
@@ -37,12 +39,14 @@ Status labels (background / text): waiting `#FFF0C7` / `#5C4300`, good `#DDF1EC`
 - Website: cards 16px corners, main buttons fully round, at least 44px tall.
 - Dashboard: cards 12px, buttons and fields 8px.
 - Thin borders, no heavy shadows, no gradients, no glass effect.
+- **Product photos are always 4:5** (a little taller than wide): dashboard, website and mobile app. The dashboard cuts each photo to this shape before the upload. The mobile app should do the same: the backend does not check the shape.
 
 ## Layout
 
 - Phone first, 390px wide: two products per row. Computer: four per row.
 - Arabic pages are fully mirrored: menu on the right, "back" arrows point right.
 - Dashboard: side menu 240px, then a wide content area. Tables for lists. The menu can shrink to icons only (80px). The account, language and log out are behind a gear at its end.
+- Dashboard lists: search and a "Filters" button above the table. The filters slide in from the end side (right in English, left in Arabic). The last column has the actions: view, edit, delete. Viewing opens a side panel over the list, editing is a screen of its own. Side panels slide in and out (250 ms; not when the device asks for less movement).
 
 ## Words
 

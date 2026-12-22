@@ -43,6 +43,13 @@ import {
 import { AdjustInventoryDto } from './dto/adjust-inventory.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { CreateVariantDto } from './dto/create-variant.dto';
+import {
+  productIdsPipeline,
+  ProductSort,
+  type ProductTotals,
+  productTotalsPipeline,
+} from './admin-product-list';
+import { AdminProductQueryDto } from './dto/admin-product-query.dto';
 import { ProductQueryDto } from './dto/product-query.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { UpdateVariantDto } from './dto/update-variant.dto';
@@ -76,6 +83,8 @@ export function productPageCacheKey(slug: string): string {
 export type StorefrontListQuery = Omit<ProductQueryDto, 'status'> & {
   after?: string;
 };
+
+const OLDEST_FIRST = { createdAt: 1, _id: 1 } as const;
 
 @Injectable()
 export class ProductsService {
@@ -266,7 +275,11 @@ export class ProductsService {
     }
   }
 
-  async findAll(query: ProductQueryDto): Promise<{
+  /** `search`: 'typing' also finds words that are not finished yet. */
+  async findAll(
+    query: AdminProductQueryDto,
+    search: 'words' | 'typing' = 'words',
+  ): Promise<{
     data: Record<string, unknown>[];
     page: number;
     totalPages: number;
@@ -274,13 +287,25 @@ export class ProductsService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
     const skip = (page - 1) * limit;
-    const productMatch = this.buildProductMatch(query);
+    const productMatch = this.buildProductMatch(query, search);
+    const { sort = ProductSort.Newest, stock } = query;
+    const byDate = sort === ProductSort.Newest || sort === ProductSort.Oldest;
+    if (stock || !byDate) {
+      return this.findByStockOrPrice({
+        match: productMatch,
+        sort,
+        stock,
+        page,
+        limit,
+      });
+    }
 
     const [products, total] = await Promise.all([
       this.productModel
         .find(productMatch)
         .populate('category')
-        .sort(NEWEST_FIRST)
+        // The same index, read from its other end.
+        .sort(sort === ProductSort.Oldest ? OLDEST_FIRST : NEWEST_FIRST)
         .skip(skip)
         .limit(limit)
         .exec(),
@@ -288,6 +313,57 @@ export class ProductsService {
     ]);
     const data = await this.attachVariants(products);
     return { data, page, totalPages: Math.ceil(total / limit) || 1 };
+  }
+
+  /** The slower way (see admin-product-list.ts): ids first, then products. */
+  private async findByStockOrPrice({
+    page,
+    limit,
+    ...rest
+  }: Pick<
+    Parameters<typeof productIdsPipeline>[0],
+    'match' | 'sort' | 'stock' | 'limit'
+  > & { page: number }) {
+    const [found] = await this.productModel.aggregate<{
+      page: { _id: Types.ObjectId }[];
+      count: { total: number }[];
+    }>(
+      productIdsPipeline({
+        ...rest,
+        sizesCollection: this.variantModel.collection.name,
+        skip: (page - 1) * limit,
+        limit,
+      }),
+    );
+    const ids = found.page.map(({ _id }) => _id.toString());
+    const products = await this.productModel
+      .find({ _id: { $in: ids } })
+      .populate('category')
+      .exec();
+    // $in answers in its own order: put them back in ours.
+    products.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    const total = found.count[0]?.total ?? 0;
+    return {
+      data: await this.attachVariants(products),
+      page,
+      totalPages: Math.ceil(total / limit) || 1,
+    };
+  }
+
+  /** The numbers above the dashboard's product list. */
+  async totals(): Promise<ProductTotals> {
+    const [totals] = await this.productModel.aggregate<ProductTotals>(
+      productTotalsPipeline(this.variantModel.collection.name),
+    );
+    return (
+      totals ?? {
+        total: 0,
+        inStock: 0,
+        lowStock: 0,
+        inventoryValue: 0,
+        highestPrice: 0,
+      }
+    );
   }
 
   /**
@@ -352,7 +428,10 @@ export class ProductsService {
   }
 
   /** The product-level filters shared by every list (no paging, no variants). */
-  private buildProductMatch(query: ProductQueryDto): Record<string, unknown> {
+  private buildProductMatch(
+    query: ProductQueryDto,
+    search: 'words' | 'typing' = 'words',
+  ): Record<string, unknown> {
     if (
       query.minPrice !== undefined &&
       query.maxPrice !== undefined &&
@@ -369,7 +448,14 @@ export class ProductsService {
       // ANY of them). The words only hold letters and digits, so they can't
       // break out of the quotes.
       const words = searchWords(query.search);
-      if (words.length) {
+      if (words.length && search === 'typing') {
+        // The dashboard searches at every pause in the typing: "paj" must
+        // already find "pajamas". The text index knows whole words only, so
+        // this reads every name. Fine for a few admins, not for the shop.
+        productMatch.$and = words.map((word) => ({
+          searchText: { $regex: `(^| )${word}` },
+        }));
+      } else if (words.length) {
         productMatch.$text = {
           $search: words.map((word) => `"${word}"`).join(' '),
         };

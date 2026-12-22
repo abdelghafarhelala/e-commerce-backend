@@ -20,7 +20,7 @@ import { AdjustInventoryDto } from './dto/adjust-inventory.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { CreateVariantDto } from './dto/create-variant.dto';
 import { InventoryMovementsQueryDto } from './dto/inventory-movements-query.dto';
-import { ProductQueryDto } from './dto/product-query.dto';
+import { AdminProductQueryDto } from './dto/admin-product-query.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { UpdateVariantDto } from './dto/update-variant.dto';
 import { ProductsService } from './products.service';
@@ -51,8 +51,15 @@ export class ProductsController {
 
   @Get()
   @ResponseMessage('products retrieved successfully')
-  findAll(@Query() query: ProductQueryDto) {
-    return this.productsService.findAll(query);
+  findAll(@Query() query: AdminProductQueryDto) {
+    return this.productsService.findAll(query, 'typing');
+  }
+
+  // Before ':id', or "totals" would be read as an id.
+  @Get('totals')
+  @ResponseMessage('product totals retrieved successfully')
+  totals() {
+    return this.productsService.totals();
   }
 
   @Post('variants/:variantId/inventory/adjust')

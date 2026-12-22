@@ -88,6 +88,7 @@ const EXPECTED: Record<string, Access> = {
   'GET /categories/tree': 'admin',
   'GET /categories/:id': 'admin',
   'GET /products': 'admin',
+  'GET /products/totals': 'admin',
   'GET /products/:id': 'admin',
   'POST /attributes': 'admin',
   'PATCH /attributes/:id': 'admin',
