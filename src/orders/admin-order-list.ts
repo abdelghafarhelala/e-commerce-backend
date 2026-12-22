@@ -1,5 +1,9 @@
 import { PipelineStage } from 'mongoose';
-import { escapeRegex, wordStart } from '../common/text/search-filter';
+import {
+  escapeRegex,
+  phonePart,
+  wordStart,
+} from '../common/text/search-filter';
 import { searchWords } from '../common/text/search-text';
 import { NOT_SALES, OrderStatus } from './order-state';
 
@@ -86,7 +90,7 @@ export function toStatusCounts(
 /**
  * What one search box can mean: part of an order number, of a phone, or the
  * beginning of the words of a name. (Emails are in another collection: see
- * `emailStart`.) The list finds orders that match ANY of these.
+ * `emailStart` in search-filter.ts.) The list finds orders that match ANY of these.
  */
 export function orderSearch(text: string): Record<string, unknown>[] {
   const digits = text.replace(/[\s+-]/g, '');
@@ -99,12 +103,8 @@ export function orderSearch(text: string): Record<string, unknown>[] {
         : { $regex: escapeRegex(text.toUpperCase()) },
     },
   ];
-  // Shorter ones are in almost every phone.
-  if (onlyDigits && digits.length >= 4) {
-    // 010..., 2010... and +2010... are the same phone: compare the rest.
-    const phone = digits.replace(/^((00)?20|0)(?=1)/, '');
-    found.push({ 'shippingAddress.phone': { $regex: phone } });
-  }
+  const phone = phonePart(text);
+  if (phone) found.push({ 'shippingAddress.phone': { $regex: phone } });
   const words = searchWords(text);
   if (words.length > 0) {
     found.push({
@@ -115,8 +115,3 @@ export function orderSearch(text: string): Record<string, unknown>[] {
   }
   return found;
 }
-
-/** Emails are saved in small letters. */
-export const emailStart = (text: string) => ({
-  email: { $regex: `^${escapeRegex(text.toLowerCase())}` },
-});

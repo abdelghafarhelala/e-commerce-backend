@@ -78,6 +78,9 @@ export const DELETED_USER_NAME = 'Deleted user';
 
 export const UserSchema = SchemaFactory.createForClass(User);
 
+// The dashboard's list of users: newest or oldest first.
+UserSchema.index({ createdAt: -1, _id: -1 });
+
 UserSchema.pre('save', async function () {
   if (!this.isModified('password')) {
     return;
