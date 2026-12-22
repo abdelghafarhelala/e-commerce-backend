@@ -58,6 +58,11 @@ Base path: `/users`
 | GET | `/users/:id` | admin | — |
 | PATCH | `/users/:id` | admin | UpdateUserDto (partial). A new role or password ends the user's current access tokens (Phase 8, Step 4) |
 | DELETE | `/users/:id` | admin | — |
+| GET | `/admin/users` | admin | For the dashboard: `search` (name, email or phone), `role`, `verified` (`true`/`false`: email confirmed), `sort` (`newest`/`oldest`), `page`, `limit`. Each with `orders` and `spent`. Never deleted accounts |
+| GET | `/admin/users/:id` | admin | One of them |
+| GET | `/admin/users/totals`, `/admin/users/role-counts` | admin | The dashboard's number cards and tabs |
+
+An admin can't take away their own admin role or delete their own account through `/users/:id`: `409 OWN_ACCOUNT`. Another admin can do it for them.
 
 ### CreateUserDto
 

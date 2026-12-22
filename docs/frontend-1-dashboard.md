@@ -180,6 +180,13 @@ Categories (a tree), attributes, coupons, hiding reviews (with a new list endpoi
 ### Step 7: Overview, users and system
 The home page (today's orders and sales, low stock), users, audit log, failed jobs with a retry button. *Backend:* one endpoint with the home page's numbers.
 
+**Part 1 (done): the home page and users.**
+- **Home page:** `GET /admin/overview` gives every number in one answer. "Today" is today in Cairo, not on the server. Sales follow the same rule as the daily report: without cancelled and unpaid orders. Under the cards: the latest orders, the sales of the last 7 days as bars, and the sizes that will soon be sold out.
+- **Users:** search by name (any Arabic spelling), email or phone, tabs for customers and admins, what each one bought. An admin can make somebody an admin, take the role away, or delete an account (it asks first).
+- **A hole we closed:** an admin could take away their *own* role or delete themselves, and then nobody could open the dashboard. The backend now answers `409 OWN_ACCOUNT`. Another admin can still do it.
+
+**Part 2:** the audit log and the failed jobs.
+
 ### Step 8: Tests that act like an admin
 - **Vitest + Testing Library:** small pieces and screens, with a pretend API.
 - **Playwright:** a real browser, against the backend on your Mac: log in, create a product with a photo, move an order along. In Arabic too.

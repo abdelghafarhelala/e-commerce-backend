@@ -103,6 +103,7 @@ Sales = orders **created** in the business day `[from, to)` (computed in `REPORT
 | POST | `/admin/jobs/:queue/:id/retry` | admin | `200`; `409 JOB_NOT_FAILED`; `404` unknown queue/job |
 | GET | `/admin/reports/daily/:date` | admin | stored report; `404` if not built; `400` bad date |
 | POST | `/admin/reports/daily/:date` | admin | builds / rebuilds now → `201` report |
+| GET | `/admin/overview` | admin | the dashboard's home page: today, yesterday, the last 7 days (same rules as the report, counted live), orders to confirm, sizes running low |
 | GET | `/admin/queues` | basic auth (`admin` / `QUEUE_DASHBOARD_PASSWORD`) | Bull Board; not mounted without the password |
 
 ## Flutter contract
