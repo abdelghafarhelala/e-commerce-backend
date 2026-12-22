@@ -262,6 +262,12 @@ Also review the existing `ProductVariantSchema.index({ product, price, stock, is
 
 ---
 
+## Frontend — dashboard and website (React + TypeScript)
+
+📄 Guide for part 1, the admin dashboard: [frontend-1-dashboard.md](./frontend-1-dashboard.md). Done before Phase 12, which is paused. The code lives in its own repository.
+
+---
+
 ## Phase 12 — Learn SQL / PostgreSQL (≈ 3–4 weeks, important for jobs)
 
 Most backend teams you will join use **PostgreSQL**. After finishing the app in Mongo, rebuild the **Orders + Inventory** part in PostgreSQL with Prisma or TypeORM (a small separate branch or project).
