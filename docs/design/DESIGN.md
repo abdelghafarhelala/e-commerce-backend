@@ -1,0 +1,58 @@
+# Design system: Soghanan (صغنن)
+
+> The rules every screen follows, for the website and the dashboard. Google Stitch and other design tools can read this file. The name is temporary: see `packages/brand` in the [dashboard guide](../frontend-1-dashboard.md).
+
+## What this is
+
+An online shop for children's clothes in Egypt, from newborn to 7 years. Two sites share one look:
+
+- **Website**: for parents, mostly on phones. Egyptian Arabic, right to left. Warm and playful.
+- **Dashboard**: for the shop's staff, mostly on computers. English, left to right. Calm and dense.
+
+The feeling: clean, soft, cheerful. Lots of empty space. The clothes bring the color, not the page.
+
+## Colors
+
+| Role | Color | Used for |
+|---|---|---|
+| Primary | `#0F766E` teal | Main buttons, links, the chosen option. White text on it |
+| Accent | `#FFC94A` yellow | Banners and small highlights. Dark text on it, **never white** |
+| Sale | `#C93B4A` coral | Discount prices, delete buttons, errors |
+| Background | `#FFF9F0` cream | The page |
+| Surface | `#FFFFFF` white | Cards, forms, tables |
+| Text | `#2A2438` dark plum | Titles and body |
+| Muted text | `#6B6478` | Less important text |
+| Border | `#F0E6D8` | Thin lines around cards |
+
+Status labels (background / text): waiting `#FFF0C7` / `#5C4300`, good `#DDF1EC` / `#0B4F4A`, bad `#FBE3E1` / `#7D1F2A`, finished or neutral `#ECEAF0` / `#2A2438`. A label always has a word, never only a color.
+
+## Fonts
+
+- Titles, prices and the logo: **Baloo Bhaijaan 2**, bold.
+- Everything else: **IBM Plex Sans Arabic**.
+- Website body text is at least 16px, dashboard 14px. Digits are always 0-9.
+
+## Shapes
+
+- Website: cards 16px corners, main buttons fully round, at least 44px tall.
+- Dashboard: cards 12px, buttons and fields 8px.
+- Thin borders, no heavy shadows, no gradients, no glass effect.
+
+## Layout
+
+- Phone first, 390px wide: two products per row. Computer: four per row.
+- Arabic pages are fully mirrored: menu on the right, "back" arrows point right.
+- Dashboard: side menu 240px, then a wide content area. Tables for lists.
+
+## Words
+
+- Website: Egyptian Arabic, as people speak, addressed to a mother: `ضيفي للسلة`, `بتدوّري على إيه؟`. No formal Arabic. No English headings.
+- Prices: `270 جنيه` on the website, `EGP 270` in the dashboard.
+- Sizes are ages in words: `من 6 لـ 12 شهر`, never `size 12`.
+- Short product names: `بيجامة قطن دبدوب`.
+
+## Never
+
+- Fake pressure: "11 people are watching", countdown clocks.
+- Features the shop doesn't have: gift cards, points, installments, chat, same-day delivery.
+- Photos, logos or texts from other shops.

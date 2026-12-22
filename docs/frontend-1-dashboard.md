@@ -20,6 +20,8 @@ Until now, the only way to use the API was a terminal. We will build two sites o
 | Which tools? | **Vite** for the dashboard, **Next.js** for the website | Vite is plain React. Next.js also builds pages on the server, so Google and WhatsApp previews can read a product |
 | Which languages? | **Arabic and English from the first page.** The website opens in Arabic, the dashboard in English | The customers are parents in Egypt |
 | Which Arabic? | **Egyptian**, the way people speak (`ضيفي للسلة`, not `أضف إلى السلة`) | It sounds like a shop in Egypt, not like a translation |
+| What is it called? | **Soghanan** (`صغنن`, "tiny and cute"), for now | It may change, so it lives in one place (below) |
+| How do we design? | **Pictures first**, with Google Stitch, then code | Changing a picture takes a minute; changing a finished screen takes hours |
 | What do we sell? | **Children's clothes**, in Egypt, priced in EGP | Shoppers choose by age and size first, so filters and product pages start there |
 
 ### The brand and the theme live in one place
@@ -116,6 +118,9 @@ I recommend the **first** option in each.
 ## The plan
 
 Same rhythm as the backend: **test first, one commit per step, a PR you merge.** Backend changes go in this repository, frontend changes in the new one.
+
+### Before the code: agree on the pictures
+The look is written in [design/DESIGN.md](./design/DESIGN.md), and [design/stitch-prompts.md](./design/stitch-prompts.md) has a ready prompt for each screen. Approved pictures go in `docs/design/screens/`. They are a guide for layout and feeling: we write the code ourselves.
 
 ### Step 0: The new repository
 A private GitHub repository, for example `e-commerce-web`:

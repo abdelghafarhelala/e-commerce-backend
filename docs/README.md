@@ -53,6 +53,8 @@
 | [phase-10-testing.md](./phase-10-testing.md) | Phase 10: fix the test scripts and measure coverage, fill the gaps (money rules, attributes), a sign-up-to-review smoke test, no real-time waits and no flaky tests, parallel e2e, contract tests for fakes, mutation testing |
 | [phase-11-production.md](./phase-11-production.md) | Phase 11: JSON logs with the request id, health checks, errors (no stack to clients, Sentry), API versioning, graceful shutdown, two copies at once, Dockerfile, CI, environments and the first deploy |
 | [frontend-1-dashboard.md](./frontend-1-dashboard.md) | Frontend 1: plan for the admin dashboard (React, TypeScript, Vite) in its own repository: what the backend still needs, decisions, steps |
+| [design/DESIGN.md](./design/DESIGN.md) | The look of both sites: colors, fonts, shapes, wording |
+| [design/stitch-prompts.md](./design/stitch-prompts.md) | A ready Google Stitch prompt for each screen, and how to check the result |
 
 ## Related frontend
 
