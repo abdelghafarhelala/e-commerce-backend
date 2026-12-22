@@ -78,7 +78,7 @@ export class AddressesService {
       .findOneAndUpdate(
         { _id: id, user: new Types.ObjectId(userId) },
         { $set: fields },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       )
       .exec();
     if (!updated) {

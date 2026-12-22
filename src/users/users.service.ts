@@ -123,7 +123,7 @@ export class UsersService {
       const user = await this.connection.transaction(async (session) => {
         const updated = await this.userModel
           .findByIdAndUpdate(id, changes, {
-            new: true,
+            returnDocument: 'after',
             runValidators: true,
             session,
           })
@@ -192,7 +192,10 @@ export class UsersService {
         .map((field) => [field, dto[field]]),
     );
     const user = await this.userModel
-      .findByIdAndUpdate(id, changes, { new: true, runValidators: true })
+      .findByIdAndUpdate(id, changes, {
+        returnDocument: 'after',
+        runValidators: true,
+      })
       .exec();
     if (!user) {
       throw new NotFoundException(`User ${id} not found`);
@@ -274,7 +277,7 @@ export class UsersService {
             },
             $unset: { password: 1 },
           },
-          { new: false, session },
+          { returnDocument: 'before', session },
         )
         .exec();
       if (!before) {

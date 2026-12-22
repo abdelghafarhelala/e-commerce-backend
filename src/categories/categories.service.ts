@@ -244,7 +244,7 @@ export class CategoriesService {
             ),
           );
         }
-        // new: false gives the category BEFORE the change, for the log.
+        // By default this gives the category BEFORE the change, for the log.
         const before = await this.categoryModel
           .findByIdAndUpdate(id, update, { runValidators: true, session })
           .exec();

@@ -177,7 +177,7 @@ export class OrdersService {
               statusHistory: this.historyEntry(order.status, to, actor, reason),
             },
           },
-          { new: true, session },
+          { returnDocument: 'after', session },
         )
         .exec();
       if (!updated) {
@@ -277,7 +277,7 @@ export class OrdersService {
             ),
           },
         },
-        { new: true, session },
+        { returnDocument: 'after', session },
       )
       .exec();
     if (!updated) {
@@ -296,7 +296,7 @@ export class OrdersService {
         .findOneAndUpdate(
           { _id: line.variant },
           { $inc: { stock: line.quantity } },
-          { new: true, session },
+          { returnDocument: 'after', session },
         )
         .lean()
         .exec();

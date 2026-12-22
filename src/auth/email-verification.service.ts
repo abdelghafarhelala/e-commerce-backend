@@ -86,7 +86,7 @@ export class EmailVerificationService {
         .findOneAndUpdate(
           { _id: link.user, email: link.email },
           { emailVerifiedAt },
-          { session, new: true },
+          { session, returnDocument: 'after' },
         )
         .exec();
       if (!user) {

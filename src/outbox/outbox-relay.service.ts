@@ -78,7 +78,7 @@ export class OutboxRelayService {
           },
           $inc: { attempts: 1 },
         },
-        { sort: { availableAt: 1 }, new: true },
+        { sort: { availableAt: 1 }, returnDocument: 'after' },
       )
       .lean()
       .exec();

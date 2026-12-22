@@ -246,7 +246,7 @@ export class UploadsService {
     return this.uploads.findOneAndUpdate(
       { _id: id, status: { $in: uploadStatusesBefore(to) } },
       { $set: { ...set, status: to } },
-      { new: true, session },
+      { returnDocument: 'after', session },
     );
   }
 }
