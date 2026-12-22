@@ -98,9 +98,11 @@ Sales = orders **created** in the business day `[from, to)` (computed in `REPORT
 | POST | `/auth/forgot-password` | public | `{ email }` → always `200`, same body. `429 TOO_MANY_REQUESTS` after 10 requests per IP per hour. Max 3 emails per address per hour (silently) |
 | POST | `/auth/reset-password` | public | `{ token, newPassword (8-72) }` → `200`; `400 RESET_TOKEN_INVALID` (unknown, used, expired, or replaced by a newer link) |
 | GET | `/admin/jobs` | admin | `[{ queue, waiting, active, delayed, failed, completed }]` |
-| GET | `/admin/jobs/failed` | admin | dead letters, newest first: `{ queue, id, name, data, attemptsMade, failedReason, failedAt, createdAt }` |
+| GET | `/admin/jobs/failed` | admin | dead letters, newest first, `?page=&limit=&queue=&search=` (≤ 100) → `{ data, page, totalPages }`, each `{ queue, id, name, data, attemptsMade, failedReason, failedAt, createdAt }` |
+| GET | `/admin/jobs/failed/counts` | admin | `?search=` → `{ total, byQueue }` |
 | GET | `/admin/jobs/:queue/:id` | admin | one job |
-| POST | `/admin/jobs/:queue/:id/retry` | admin | `200`; `409 JOB_NOT_FAILED`; `404` unknown queue/job |
+| POST | `/admin/jobs/:queue/:id/retry` | admin | `200`; `409 JOB_NOT_FAILED`; `404` unknown queue/job. Written in the audit log |
+| DELETE | `/admin/jobs/:queue/:id` | admin | takes a failed job off the list: its work is never done. `409 JOB_NOT_FAILED`. Written in the audit log |
 | GET | `/admin/reports/daily/:date` | admin | stored report; `404` if not built; `400` bad date |
 | POST | `/admin/reports/daily/:date` | admin | builds / rebuilds now → `201` report |
 | GET | `/admin/overview` | admin | the dashboard's home page: today, yesterday (same rules as the report, counted live), orders to confirm, sizes running low |

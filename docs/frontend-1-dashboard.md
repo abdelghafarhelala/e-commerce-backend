@@ -186,7 +186,13 @@ The home page (today's orders and sales, low stock), users, audit log, failed jo
 - **What blocking does:** all their logins end at once, and the right password answers `403 ACCOUNT_BLOCKED`. Nothing is deleted, and their open orders go on. A wrong password still says only "wrong", so nobody can find out who is blocked.
 - **A hole we closed:** an admin could take away their *own* role, or delete (or now block) themselves, and then nobody could open the dashboard. The backend now answers `409 OWN_ACCOUNT`. Another admin can still do it.
 
-**Part 2:** the audit log and the failed jobs.
+**Part 2 (done): the audit log and the failed jobs.**
+- **Audit log** (a diary of the shop: who changed what, and when): the backend already wrote it down since Phase 8, but only with ids, like "user 6b2a… changed variant 6b2b…". Nobody can read that. Now it looks up the names when you open the page. It doesn't store them in the line, so a product that got a new name shows its new name. When the thing is deleted, the name in the line itself is used, if there is one.
+- **Search** finds a line by the thing (product, customer, coupon code, order number) or by who did it. Phone numbers are left out on purpose: `000001` of an order is also inside many phone numbers.
+- **Nobody can change or delete a line,** not even an admin. A diary that you can edit proves nothing.
+- **Failed jobs:** a *job* is work that the server does in the background, like sending an email. When it fails, the server tries again by itself, a few times. If that doesn't help, it lands on this page. *Try again* puts it back in the queue. If it fails again, it comes back to the list.
+- **Remove** is for jobs that can never work, like an email to an address that doesn't exist. Without it the list would only grow, and then nobody looks at it any more. Both buttons write a line in the audit log.
+- **Errors in plain words:** `ECONNREFUSED` becomes "The server couldn't connect. This usually passes: try again." The real error is still in the side panel, for a developer.
 
 ### Step 8: Tests that act like an admin
 - **Vitest + Testing Library:** small pieces and screens, with a pretend API.
@@ -215,7 +221,7 @@ Cloudflare, connected to staging. Then check:
 - [ ] Every screen works in Arabic (RTL) and English
 - [ ] Orders: filter, open, change status, refund
 - [ ] Products: create, edit, change stock, upload a photo from the browser
-- [ ] Coupons, categories, attributes, reviews, users, audit log and jobs have screens
+- [x] Coupons, categories, attributes, reviews, users, audit log and jobs have screens
 - [ ] A Playwright test does the main path in a real browser, in CI
 - [ ] It runs online against staging, and the rate limits still count each person separately
 

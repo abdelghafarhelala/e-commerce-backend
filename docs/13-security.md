@@ -93,7 +93,10 @@ Actions: `product.create|update|delete|archive`, `variant.create|update|delete`,
 | POST | `/auth/verify-email/resend` | user | `200`. `409 EMAIL_ALREADY_VERIFIED`, `429` (3 per hour) |
 | GET | `/users/me` | user | My profile (never the password) |
 | PATCH | `/users/me` | user | `{ name?, phone?, gender? }` only; anything else is dropped |
-| GET | `/admin/audit` | admin | `?targetKind=&targetId=&actor=&after=&limit=` (≤ 100), newest first → `{ data, nextCursor, hasMore }` |
+| GET | `/admin/audit` | admin | Newest first. `?group=&search=&from=&to=&targetKind=&targetId=&actor=&limit=` (≤ 100). With `page=`: `{ data, page, totalPages }`. Without: `after=` → `{ data, nextCursor, hasMore }`. Each line has the names of the thing and of the person, looked up when you read it |
+| GET | `/admin/audit/:id` | admin | One line. `404` when it is gone (lines are kept for a year) |
+| GET | `/admin/audit/group-counts` | admin | `{ total, byGroup: { products, orders, users, categories, coupons, reviews, system } }`, with the same filters except `group` |
+| GET | `/admin/audit/totals` | admin | `{ today, week, refunds, deleted }`: what admins did, without the server's own cleanup. The last two are about 30 days |
 
 Every answer has an `X-Request-Id` header (the client may send its own: up to 64 characters of letters, digits, `.`, `_`, `-`).
 
