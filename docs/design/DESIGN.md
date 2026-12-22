@@ -30,7 +30,7 @@ Status labels (background / text): waiting `#FFF0C7` / `#5C4300`, good `#DDF1EC`
 
 ## Fonts
 
-- Titles, prices and the logo: **Baloo Bhaijaan 2**, bold.
+- Titles, prices and the logo: **Baloo Bhaijaan 2**, semi-bold (600), never bolder.
 - Everything else: **IBM Plex Sans Arabic**.
 - Website body text is at least 16px, dashboard 14px. Digits are always 0-9.
 
