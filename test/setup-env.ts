@@ -27,6 +27,11 @@ process.env.APP_ROLE = 'all';
 process.env.JWT_ACCESS_EXPIRES = '15m';
 process.env.JOB_BACKOFF_MS = '10';
 process.env.ADMIN_ALERT_EMAILS = 'alerts@shop.test';
+// Addresses the tests check, whatever .env says (it may hold staging's).
+process.env.CORS_ORIGINS = 'http://localhost,https://admin.example.com';
+process.env.APP_PUBLIC_URL = 'http://localhost:3001';
+process.env.PASSWORD_RESET_URL = 'http://localhost:3000/reset-password';
+process.env.EMAIL_VERIFY_URL = 'http://localhost:3000/verify-email';
 delete process.env.QUEUE_DASHBOARD_PASSWORD;
 // Files (Phase 7): the local MinIO, but always the test bucket, whatever .env says.
 // test/utils/test-app.ts refuses any bucket that doesn't end in "-test".

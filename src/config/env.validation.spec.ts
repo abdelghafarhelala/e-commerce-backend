@@ -122,7 +122,7 @@ describe('env validation: background jobs', () => {
   };
   const check = (extra: Record<string, unknown>) =>
     envValidationSchema.validate({ ...base, ...extra }) as {
-      error?: { details: { path: (string | number)[] }[] };
+      error?: { message: string; details: { path: (string | number)[] }[] };
       value: Record<string, unknown>;
     };
 
@@ -135,6 +135,30 @@ describe('env validation: background jobs', () => {
       SMTP_URL: 'smtp://localhost:1025',
       REPORT_TIMEZONE: 'Africa/Cairo',
     });
+  });
+
+  it('brevo needs its API key, and says so', () => {
+    const missing = check({ EMAIL_TRANSPORT: 'brevo' });
+    expect(missing.error?.details.map((d) => d.path[0])).toEqual([
+      'BREVO_API_KEY',
+    ]);
+    const { error } = check({
+      EMAIL_TRANSPORT: 'brevo',
+      BREVO_API_KEY: 'xkeysib-test',
+    });
+    expect(error).toBeUndefined();
+  });
+
+  it("refuses Brevo's SMTP key where its API key belongs", () => {
+    const { error } = check({
+      EMAIL_TRANSPORT: 'brevo',
+      BREVO_API_KEY: 'xsmtpsib-test',
+    });
+    expect(error?.message).toContain('xkeysib-');
+  });
+
+  it('smtp needs no Brevo key (an empty line is fine)', () => {
+    expect(check({ BREVO_API_KEY: '' }).error).toBeUndefined();
   });
 
   it('rejects an unknown role and an unknown time zone', () => {

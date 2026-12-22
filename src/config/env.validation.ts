@@ -288,8 +288,21 @@ export const envValidationSchema = Joi.object({
   QUEUE_PREFIX: Joi.string().default('shop'),
   // First retry delay; it doubles on every attempt.
   JOB_BACKOFF_MS: Joi.number().integer().min(1).default(5000),
-  // smtp: real sending (Mailpit locally). fake: kept in memory (tests).
-  EMAIL_TRANSPORT: Joi.string().valid('smtp', 'fake').default('smtp'),
+  // smtp: real sending (Mailpit locally). brevo: real sending over HTTPS, for
+  // hosts that block SMTP (Railway). fake: kept in memory (tests).
+  EMAIL_TRANSPORT: Joi.string().valid('smtp', 'brevo', 'fake').default('smtp'),
+  // Brevo: SMTP & API > API keys. Its SMTP key (xsmtpsib-...) doesn't work here.
+  BREVO_API_KEY: Joi.string().when('EMAIL_TRANSPORT', {
+    is: 'brevo',
+    then: Joi.string()
+      .pattern(/^xkeysib-/)
+      .required()
+      .messages({
+        'string.pattern.base':
+          '{{#label}} must be an API key (xkeysib-...), not the SMTP key',
+      }),
+    otherwise: Joi.string().allow('').optional(),
+  }),
   SMTP_URL: Joi.string()
     .uri({ scheme: ['smtp', 'smtps'] })
     .default('smtp://localhost:1025'),

@@ -4,6 +4,8 @@ How to put a **staging** copy of the API on the internet for $0. Staging is a re
 
 You create the accounts and type every password and key yourself, into the services' own pages. Nothing secret goes into the code or into a chat.
 
+**No card? Use Railway instead of Render.** Render may ask for a payment card (a temporary $1 check), even for its free plan. Follow steps 1 to 5 the same way, then [Railway instead of Render](#railway-instead-of-render-no-card) in place of step 6.
+
 ## The plan in one picture
 
 ```
@@ -87,6 +89,10 @@ Measured on the Mac with the same image, a 512 MB limit and 0.1 CPU (Phase 11): 
 
 → This is **`SMTP_URL`**.
 
+**On Railway, use Brevo's web API instead.** Railway's free plans block SMTP on every port. In **SMTP & API** → **API keys** → **Generate a new API key**, copy the key (`xkeysib-...`; the SMTP key starts with `xsmtpsib-` and doesn't work here).
+
+→ This is **`BREVO_API_KEY`**, used with `EMAIL_TRANSPORT=brevo`. `SMTP_URL` isn't needed then.
+
 ## 5. XPay (payments in test mode)
 
 Staging refuses live keys (`APP_ENV=staging`): only test payments.
@@ -95,7 +101,7 @@ Staging refuses live keys (`APP_ENV=staging`): only test payments.
    → **`XPAY_SECRET_KEY`**
 2. **Developers** → **Webhooks** → add an endpoint:
    `https://ecommerce-staging.onrender.com/payments/webhooks/xpay`
-   (no `/v1`: webhook addresses never move). Copy its signing secret, **`whsec_...`**.
+   (no `/v1`: webhook addresses never move). Select these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `refund.created`, `refund.updated`. Copy its signing secret, **`whsec_...`**.
    → **`XPAY_WEBHOOK_SECRET`**
 
 If Render gives your service a different address (step 6.4), change the webhook endpoint too.
@@ -122,6 +128,33 @@ If Render gives your service a different address (step 6.4), change the webhook 
 5. **Logs** tab: you should see `9 migration(s) ran on start`, then `Nest application successfully started`. Render marks the deploy **Live** once `/health/ready` answers 200.
 
 Values marked `sync: false` are asked only on this first creation. To change one later, or to add a new one (for example `SENTRY_DSN`), use the service's **Environment** page.
+
+### Railway instead of Render (no card)
+
+On Railway you type every setting yourself, including the ones Render takes from `render.yaml`.
+
+1. Sign up at railway.com **with GitHub** → **New Project** → the repository. The first deploy fails: it has no settings yet.
+2. Service → **Settings**: **Networking** → **Generate Domain**; region **EU West (Amsterdam)**, 1 replica; **Healthcheck Path** `/health/ready`.
+   *Why the region:* the default is California. MongoDB in Frankfurt then answered in 146 ms; from Amsterdam it takes about 10 ms.
+3. **Variables** → **Raw Editor**. The fixed ones:
+
+   ```
+   NODE_ENV=production
+   APP_ENV=staging
+   APP_ROLE=all
+   TRUST_PROXY=1
+   MIGRATE_ON_START=true
+   NODE_OPTIONS=--max-old-space-size=320
+   STORAGE_REGION=auto
+   STORAGE_BUCKET=ecommerce-staging
+   PAYMENT_PROVIDER=xpay
+   EMAIL_TRANSPORT=brevo
+   ```
+
+   Then the values from your notes, as in the table above, with your Railway address in place of the `onrender.com` one, and `BREVO_API_KEY` in place of `SMTP_URL`. Render would have created two more; make each with `openssl rand -hex 32`: `JWT_ACCESS_SECRET` and `QUEUE_DASHBOARD_PASSWORD`.
+4. **Deploy**, and check the logs as in step 6.5. Put the new address in the XPay webhook too.
+
+**Limits:** the trial is $5 or 30 days, then the Free plan. The app talks to Redis all the time, so it never sleeps; if the month's credit runs out, it stops until the next month.
 
 ## 7. Sample data (once)
 
@@ -159,7 +192,9 @@ Wake it up first (the first request may take 80 seconds), then:
 | The deploy fails at once, logs say `Config validation error` | The message names the setting. Fix it in **Environment**. |
 | `/health/ready` says `mongodb` down | Atlas **Network Access** has `0.0.0.0/0`; the password in `MONGO_URI` is right. |
 | `redis` down, or `max number of clients reached` | `REDIS_URL`; only one copy runs (the free Redis allows 30 connections; one copy uses 14). |
-| Emails never arrive | `SMTP_URL` uses port **2525** and `%40`; the sender in `EMAIL_FROM` is verified in Brevo. |
+| Emails never arrive (Render) | `SMTP_URL` uses port **2525** and `%40`; the sender in `EMAIL_FROM` is verified in Brevo. |
+| Emails never arrive (Railway) | `EMAIL_TRANSPORT=brevo`. Logs say `brevo answered 401`: the key is wrong, or Brevo refuses the server's IP address (Brevo → **Security** → **Authorized IPs**). |
+| The seed or an upload fails with `401` and a web page titled "Unauthorized" | `STORAGE_ENDPOINT` is the `pub-....r2.dev` address. It must end in `.r2.cloudflarestorage.com`, with no bucket name after it. |
 | Image links give 403/404 | The bucket's R2.dev access is allowed, and `STORAGE_PUBLIC_URL` is that address (no `/` at the end). |
 | Payments stay pending | The XPay webhook address is `.../payments/webhooks/xpay` (no `/v1`), and its secret is `XPAY_WEBHOOK_SECRET`. |
 | The service is "Suspended" | The 750 free hours ran out (only possible with a second free service in the same workspace). |

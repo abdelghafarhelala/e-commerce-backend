@@ -3,7 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { AdminAlertsService } from './admin-alerts.service';
-import { EMAIL_SENDER } from './email-sender';
+import { BrevoEmailSender } from './brevo-email.sender';
+import { EMAIL_SENDER, type EmailSender } from './email-sender';
 import { EmailLog, EmailLogSchema } from './email-log.schema';
 import { EmailProcessor } from './email.processor';
 import { EmailsService } from './emails.service';
@@ -21,13 +22,22 @@ import { SmtpEmailSender } from './smtp-email.sender';
     {
       provide: EMAIL_SENDER,
       inject: [ConfigService],
-      useFactory: (config: ConfigService) =>
-        config.get('EMAIL_TRANSPORT') === 'fake'
-          ? new FakeEmailSender()
-          : new SmtpEmailSender(
+      useFactory: (config: ConfigService): EmailSender => {
+        switch (config.get<string>('EMAIL_TRANSPORT')) {
+          case 'fake':
+            return new FakeEmailSender();
+          case 'brevo':
+            return new BrevoEmailSender({
+              apiKey: config.getOrThrow('BREVO_API_KEY'),
+              from: config.getOrThrow('EMAIL_FROM'),
+            });
+          default:
+            return new SmtpEmailSender(
               config.getOrThrow('SMTP_URL'),
               config.getOrThrow('EMAIL_FROM'),
-            ),
+            );
+        }
+      },
     },
     EmailsService,
     EmailProcessor,
