@@ -18,7 +18,37 @@ Until now, the only way to use the API was a terminal. We will build two sites o
 | Which first? | The dashboard | Simpler for learning React: no Google ranking, less design work |
 | Where does the code live? | One new repository for both sites | They share types and code. The backend's tests and deploys stay untouched |
 | Which tools? | **Vite** for the dashboard, **Next.js** for the website | Vite is plain React. Next.js also builds pages on the server, so Google and WhatsApp previews can read a product |
-| Which languages? | **Arabic and English from the first page** | Our customers and admins are in Egypt |
+| Which languages? | **Arabic and English from the first page.** The website opens in Arabic, the dashboard in English | The customers are parents in Egypt |
+| Which Arabic? | **Egyptian**, the way people speak (`ضيفي للسلة`, not `أضف إلى السلة`) | It sounds like a shop in Egypt, not like a translation |
+| What do we sell? | **Children's clothes**, in Egypt, priced in EGP | Shoppers choose by age and size first, so filters and product pages start there |
+
+### The brand and the theme live in one place
+
+The name and the logo **will change**, so no screen may ever contain them. One package, `packages/brand`, holds everything, and both sites read from it:
+
+```
+packages/brand
+  brand.ts      ← name (ar, en), short name, support phone, social links
+  logo.svg      ← the logo, and icon.svg for the browser tab
+  theme.css     ← colors, fonts, corner sizes
+```
+
+- Screens use **meanings**, not colors: `bg-primary`, never `bg-teal-700`. Change `theme.css`, and both sites change.
+- Texts use a placeholder: `أهلاً بيكي في {brand}`.
+- A test fails if the brand's name is typed anywhere else.
+- **The backend has a name too:** the sender of our emails (`EMAIL_FROM`). It must be changed together with `brand.ts`. The emails themselves are in English only, so customers need Egyptian Arabic ones before the website opens.
+
+### What we learned from two shops in Egypt
+
+We looked at panda-babystore.com and karamishcompany.com (December 2026). We take ideas, never their photos, texts or logo.
+
+| Keep | Avoid |
+|---|---|
+| Round category pictures at the top (Panda) | A mix of languages: English headings on an Arabic page, in both |
+| Two products per row on a phone (Panda) | Numbers for one country, words for another: "Free delivery over $75" beside "2000 EGP" (Karamish) |
+| A large search box, always visible (Karamish) | A size written as a code: `size 12` needs a note to say it means 6 to 12 months (Panda) |
+| Answers to a parent's worries near the top: cash on delivery, exchanges, free shipping from an amount (Panda) | A description that is a list of search words (Panda) |
+| Warm Egyptian wording: `بتدوري علي ايه ؟` (Panda) | "11 people are watching": pressure we can't prove. We show real stock only |
 
 ---
 
@@ -94,7 +124,8 @@ A private GitHub repository, for example `e-commerce-web`:
 apps/dashboard     ← Vite + React (now)
 apps/website       ← Next.js (later)
 packages/api       ← talks to the backend: types, errors, login
-packages/i18n      ← Arabic and English texts, money and dates
+packages/i18n      ← Egyptian Arabic and English texts, money and dates
+packages/brand     ← name, logo, theme: the only place they exist
 ```
 With npm workspaces, strict TypeScript, ESLint, Prettier, and CI from the first day.
 
