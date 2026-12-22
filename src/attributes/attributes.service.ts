@@ -1,12 +1,14 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ApiException } from '../common/errors/api-exception';
 import { slugify } from '../common/text/slug';
-import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Model } from 'mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { Connection, isValidObjectId, Model } from 'mongoose';
 import { CreateAttributeDto } from './dto/create-attribute.dto';
 import { UpdateAttributeDto } from './dto/update-attribute.dto';
 import { Attribute, AttributeDocument } from './schemas/attribute.schema';
@@ -16,6 +18,7 @@ export class AttributesService {
   constructor(
     @InjectModel(Attribute.name)
     private readonly attributeModel: Model<AttributeDocument>,
+    @InjectConnection() private readonly connection: Connection,
   ) {}
 
   async create(dto: CreateAttributeDto): Promise<Attribute> {
@@ -60,6 +63,18 @@ export class AttributesService {
     };
   }
 
+  /** { slug: how many sizes of products have a value for it }. */
+  async usage(): Promise<Record<string, number>> {
+    const groups = await this.variants()
+      .aggregate<{ _id: string; count: number }>([
+        { $project: { option: { $objectToArray: '$options' } } },
+        { $unwind: '$option' },
+        { $group: { _id: '$option.k', count: { $sum: 1 } } },
+      ])
+      .toArray();
+    return Object.fromEntries(groups.map(({ _id, count }) => [_id, count]));
+  }
+
   async findOne(id: string): Promise<Attribute> {
     if (!isValidObjectId(id)) {
       throw new NotFoundException(`Attribute ${id} not found`);
@@ -81,6 +96,10 @@ export class AttributesService {
     const payload: UpdateAttributeDto = { ...dto };
     if (dto.slug !== undefined) {
       payload.slug = this.slugFrom(dto.slug);
+      const { slug } = await this.findOne(id);
+      if (payload.slug !== slug) {
+        await this.refuseIfUsed(slug);
+      }
     }
 
     try {
@@ -107,11 +126,34 @@ export class AttributesService {
     if (!isValidObjectId(id)) {
       throw new NotFoundException(`Attribute ${id} not found`);
     }
+    await this.refuseIfUsed((await this.findOne(id)).slug);
     const attribute = await this.attributeModel.findByIdAndDelete(id).exec();
     if (!attribute) {
       throw new NotFoundException(`Attribute ${id} not found`);
     }
     return attribute;
+  }
+
+  private variants() {
+    return this.connection.db!.collection('product_variants');
+  }
+
+  /**
+   * Sizes keep their values under the slug: { size: "XL" }. Without the
+   * attribute, or with another slug, those values would have no name.
+   */
+  private async refuseIfUsed(slug: string): Promise<void> {
+    const sizes = await this.variants().countDocuments({
+      [`options.${slug}`]: { $exists: true },
+    });
+    if (sizes > 0) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        'ATTRIBUTE_IN_USE',
+        'Sizes of products use this attribute',
+        { sizes },
+      );
+    }
   }
 
   /** "Big Size!" -> "big-size"; nothing usable left ("!!!") is a 400. */

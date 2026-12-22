@@ -39,8 +39,9 @@ Base: `/attributes`
 |--------|------|-------|
 | POST | `/attributes` | admin create |
 | GET | `/attributes` | `page`, `limit` (default 50), `search` |
+| GET | `/attributes/usage` | `{ slug: how many sizes use it }` |
 | GET | `/attributes/:id` | one attribute |
 | PATCH | `/attributes/:id` | admin update |
 | DELETE | `/attributes/:id` | admin delete |
 
-Duplicate name/slug → `409`.
+Duplicate name/slug → `409`. Deleting one that sizes use, or changing its slug → `409 ATTRIBUTE_IN_USE` with `data: { sizes }` (the name can change).

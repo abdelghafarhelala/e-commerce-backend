@@ -207,4 +207,51 @@ describe('Attributes (e2e)', () => {
       await t.http().delete('/attributes/nope').set(bearer(admin)).expect(404);
     });
   });
+
+  describe('used by sizes of products', () => {
+    let id: string;
+    beforeEach(async () => {
+      id = (await create({ name: 'Size' }).expect(201)).body.data.id as string;
+      await create({ name: 'Color' }).expect(201);
+      await t.getModel('ProductVariant').collection.insertMany([
+        { sku: 'A', options: { size: 'S' } },
+        { sku: 'B', options: { size: 'M' } },
+        { sku: 'C', options: {} },
+      ]);
+    });
+
+    it('says how many use each', async () => {
+      const res = await t
+        .http()
+        .get('/attributes/usage')
+        .set(bearer(admin))
+        .expect(200);
+      expect(res.body.data).toEqual({ size: 2 });
+    });
+
+    it('can be renamed, but not deleted or given another slug', async () => {
+      const path = `/attributes/${id}`;
+      await t
+        .http()
+        .patch(path)
+        .set(bearer(admin))
+        .send({ name: 'المقاس', slug: 'size' })
+        .expect(200);
+      const answers = [
+        await t.http().delete(path).set(bearer(admin)).expect(409),
+        await t
+          .http()
+          .patch(path)
+          .set(bearer(admin))
+          .send({ slug: 'age' })
+          .expect(409),
+      ];
+      for (const { body } of answers) {
+        expect(body).toMatchObject({
+          code: 'ATTRIBUTE_IN_USE',
+          data: { sizes: 2 },
+        });
+      }
+    });
+  });
 });
