@@ -103,6 +103,24 @@ describe('Reshaping the discount fields (e2e)', () => {
       expect((await raw('products', p.productId))!.discount).toBeNull();
     });
 
+    it("a variant's own discount wins over the product's, on every page", async () => {
+      const p = await discounted(20000);
+      await t
+        .http()
+        .patch(`/products/${p.productId}/variants/${p.variantId}`)
+        .set(shop.admin())
+        .send({ discountType: 'amount', discountValue: 5000 })
+        .expect(200);
+
+      // The page once said 18000 (the product's 10 %) while the cart
+      // charged 15000: it looked for the discount in the API's shape.
+      expect(await pricesFor(p)).toEqual({
+        page: 15000,
+        cart: 15000,
+        order: 15000,
+      });
+    });
+
     it('the shop, the cart and checkout all charge the discounted price', async () => {
       const p = await discounted(20000);
       expect(await pricesFor(p)).toEqual({
