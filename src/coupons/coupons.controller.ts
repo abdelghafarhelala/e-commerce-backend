@@ -55,6 +55,20 @@ export class AdminCouponsController {
     return this.coupons.list(query);
   }
 
+  /** Before ":id", or "totals" would be read as an id. */
+  @Get('totals')
+  @ResponseMessage('coupon totals retrieved successfully')
+  totals() {
+    return this.coupons.totals();
+  }
+
+  /** For the tabs: the list's filters, without the state. */
+  @Get('state-counts')
+  @ResponseMessage('coupon counts retrieved successfully')
+  stateCounts(@Query() query: CouponQueryDto) {
+    return this.coupons.stateCounts(query);
+  }
+
   @Get(':id')
   @ResponseMessage('coupon retrieved successfully')
   findOne(@Param('id') id: string) {

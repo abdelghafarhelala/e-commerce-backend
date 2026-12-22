@@ -1,4 +1,5 @@
 import { PipelineStage } from 'mongoose';
+import { escapeRegex, wordStart } from '../common/text/search-filter';
 import { searchWords } from '../common/text/search-text';
 import { NOT_SALES, OrderStatus } from './order-state';
 
@@ -82,9 +83,6 @@ export function toStatusCounts(
   };
 }
 
-const escapeRegex = (text: string) =>
-  text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 /**
  * What one search box can mean: part of an order number, of a phone, or the
  * beginning of the words of a name. (Emails are in another collection: see
@@ -111,10 +109,7 @@ export function orderSearch(text: string): Record<string, unknown>[] {
   if (words.length > 0) {
     found.push({
       $and: words.map((word) => ({
-        'shippingAddress.fullName': {
-          $regex: `(^|[^\\p{L}\\p{N}])${anySpelling(word)}`,
-          $options: 'i',
-        },
+        'shippingAddress.fullName': wordStart(word),
       })),
     });
   }
@@ -125,19 +120,3 @@ export function orderSearch(text: string): Record<string, unknown>[] {
 export const emailStart = (text: string) => ({
   email: { $regex: `^${escapeRegex(text.toLowerCase())}` },
 });
-
-/**
- * Names are saved as people wrote them, so the search accepts every way to
- * write the same word: احمد finds أحمد, and فاطمه finds فاطمة. The word comes
- * from searchWords(): only letters and digits, nothing to escape.
- */
-function anySpelling(word: string): string {
-  const same: Record<string, string> = {
-    ا: '[اأإآٱ]',
-    ي: '[يى]',
-    ه: '[هة]',
-  };
-  return [...word]
-    .map((letter) => `${same[letter] ?? letter}[\\x{064B}-\\x{065F}\\x{0640}]*`)
-    .join('');
-}
