@@ -85,6 +85,7 @@ pending → confirmed → processing → shipped → delivered → returned
 | POST | `/orders/:orderNumber/cancel` | JWT | `{ reason? }` |
 | GET | `/admin/orders` | admin | `?status&paymentStatus&paymentMethod&governorate&minTotal&maxTotal&from&to&search&sort&page&limit`. `search`: part of an order number, a name (any Arabic spelling), a phone (4 digits or more) or the start of an email. `sort`: `newest` (default), `oldest`, `total_asc`, `total_desc`. Also `orderNumber` and `email`, exact |
 | GET | `/admin/orders/totals` | admin | `{ total, toConfirm, inProgress, sales, highestTotal }` of all orders. `sales` leaves out cancelled orders and unpaid card orders, like the daily report |
+| GET | `/admin/orders/status-counts` | admin | `{ total, byStatus: { pending: 3, … } }` for the status tabs. Takes the list's filters; `status`, `sort` and the page change nothing |
 | GET | `/admin/orders/:orderNumber` | admin | Any order |
 | PATCH | `/admin/orders/:orderNumber/status` | admin | `{ status, reason? }` (`cancelled` restocks) |
 

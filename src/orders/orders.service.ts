@@ -28,8 +28,10 @@ import {
   ORDER_SORT,
   orderSearch,
   OrderSort,
+  OrderStatusCounts,
   OrderTotals,
   orderTotalsPipeline,
+  toStatusCounts,
 } from './admin-order-list';
 import { AdminOrderQueryDto, OrderListQueryDto } from './dto/order-query.dto';
 import {
@@ -93,6 +95,37 @@ export class OrdersService {
   async adminList(
     query: AdminOrderQueryDto,
   ): Promise<Paginated<OrderDocument>> {
+    const filter = await this.adminFilter(query);
+    return filter
+      ? this.paginate(filter, query, query.sort)
+      : { data: [], page: query.page ?? 1, totalPages: 1 };
+  }
+
+  /**
+   * The numbers on the status tabs. They follow every filter except the
+   * status: each one says how many orders its tab would show.
+   */
+  async adminStatusCounts(
+    query: AdminOrderQueryDto,
+  ): Promise<OrderStatusCounts> {
+    const filter = await this.adminFilter({ ...query, status: undefined });
+    if (!filter) {
+      return toStatusCounts([]);
+    }
+    return toStatusCounts(
+      await this.orderModel
+        .aggregate<{ _id: OrderStatus; count: number }>([
+          { $match: filter },
+          { $group: { _id: '$status', count: { $sum: 1 } } },
+        ])
+        .exec(),
+    );
+  }
+
+  /** The dashboard's filters as a query. null: nothing can match. */
+  private async adminFilter(
+    query: AdminOrderQueryDto,
+  ): Promise<Record<string, unknown> | null> {
     const filter: Record<string, unknown> = {};
     if (query.status) {
       filter.status = query.status;
@@ -127,7 +160,7 @@ export class OrdersService {
         .lean()
         .exec();
       if (!user) {
-        return { data: [], page: query.page ?? 1, totalPages: 1 };
+        return null;
       }
       filter.user = user._id;
     }
@@ -141,7 +174,7 @@ export class OrdersService {
         { user: { $in: users.map((user) => user._id) } },
       ];
     }
-    return this.paginate(filter, query, query.sort);
+    return filter;
   }
 
   /** About every order: the list's filters don't change them. */

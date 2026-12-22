@@ -133,6 +133,53 @@ describe('Admin order list (e2e)', () => {
     });
   });
 
+  describe('the numbers on the status tabs', () => {
+    const none = {
+      awaiting_payment: 0,
+      pending: 0,
+      confirmed: 0,
+      processing: 0,
+      shipped: 0,
+      delivered: 0,
+      cancelled: 0,
+      returned: 0,
+    };
+    const today = new Date(Date.now() - 3600_000).toISOString();
+    it.each([
+      [
+        {},
+        {
+          awaiting_payment: 1,
+          pending: 1,
+          processing: 1,
+          shipped: 1,
+          delivered: 1,
+          cancelled: 1,
+        },
+      ],
+      // The chosen tab, page and sorting don't matter.
+      [
+        { status: 'pending', governorate: 'giza', page: '3', sort: 'oldest' },
+        { shipped: 1 },
+      ],
+      [
+        { minTotal: '20000', from: today },
+        { pending: 1, shipped: 1, awaiting_payment: 1 },
+      ],
+      [{ search: 'mona.adel@' }, { delivered: 1 }],
+      [{ email: 'nobody@example.com' }, {}],
+      [{ to: today }, {}],
+    ])('%j', async (query, some) => {
+      const res = await get(
+        `/status-counts?${new URLSearchParams(query as Record<string, string>)}`,
+      ).expect(200);
+      expect(res.body.data).toEqual({
+        total: Object.values(some).reduce((sum, one) => sum + one, 0),
+        byStatus: { ...none, ...some },
+      });
+    });
+  });
+
   it.each([
     'sort=biggest',
     'paymentStatus=maybe',

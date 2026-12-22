@@ -62,6 +62,26 @@ export const orderTotalsPipeline = (): PipelineStage[] => [
   { $project: { _id: 0 } },
 ];
 
+/** How many orders each status tab of the dashboard's list would show. */
+export interface OrderStatusCounts {
+  total: number;
+  byStatus: Record<OrderStatus, number>;
+}
+
+/** Every status is in the answer, also those without orders. */
+export function toStatusCounts(
+  groups: { _id: OrderStatus; count: number }[],
+): OrderStatusCounts {
+  const found = new Map(groups.map(({ _id, count }) => [_id, count]));
+  const statuses = Object.values(OrderStatus);
+  return {
+    total: groups.reduce((sum, { count }) => sum + count, 0),
+    byStatus: Object.fromEntries(
+      statuses.map((status) => [status, found.get(status) ?? 0]),
+    ) as Record<OrderStatus, number>,
+  };
+}
+
 const escapeRegex = (text: string) =>
   text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

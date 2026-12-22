@@ -130,6 +130,13 @@ export class AdminOrdersController {
     return this.ordersService.adminTotals();
   }
 
+  /** For the status tabs: the list's filters, without the status. */
+  @Get('status-counts')
+  @ResponseMessage('order counts retrieved successfully')
+  statusCounts(@Query() query: AdminOrderQueryDto) {
+    return this.ordersService.adminStatusCounts(query);
+  }
+
   @Get(':orderNumber')
   @ResponseMessage('order retrieved successfully')
   findOne(@Param('orderNumber') orderNumber: string) {
