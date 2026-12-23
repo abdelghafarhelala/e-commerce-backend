@@ -16,6 +16,10 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { Role } from '../users/enums/role.enum';
 import { AttributesService } from './attributes.service';
+import {
+  CreateAttributeValueDto,
+  UpdateAttributeValueDto,
+} from './dto/attribute-value.dto';
 import { AttributeQueryDto } from './dto/attribute-query.dto';
 import { CreateAttributeDto } from './dto/create-attribute.dto';
 import { UpdateAttributeDto } from './dto/update-attribute.dto';
@@ -69,5 +73,29 @@ export class AttributesController {
   @ResponseMessage('attribute deleted successfully')
   remove(@Param('id') id: string) {
     return this.attributesService.remove(id);
+  }
+
+  // The values of "Size" and "Color". Each answers the whole attribute.
+
+  @Post(':id/values')
+  @ResponseMessage('attribute value created successfully')
+  addValue(@Param('id') id: string, @Body() dto: CreateAttributeValueDto) {
+    return this.attributesService.addValue(id, dto);
+  }
+
+  @Patch(':id/values/:key')
+  @ResponseMessage('attribute value updated successfully')
+  updateValue(
+    @Param('id') id: string,
+    @Param('key') key: string,
+    @Body() dto: UpdateAttributeValueDto,
+  ) {
+    return this.attributesService.updateValue(id, key, dto);
+  }
+
+  @Delete(':id/values/:key')
+  @ResponseMessage('attribute value deleted successfully')
+  removeValue(@Param('id') id: string, @Param('key') key: string) {
+    return this.attributesService.removeValue(id, key);
   }
 }
