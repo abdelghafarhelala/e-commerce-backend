@@ -24,6 +24,8 @@ The list, in the order `npm run migrate` runs them (each also has its own script
 | 7 | `npm run migrate:count-dangling-references` | Counts orders of missing/deleted users and products of missing categories; changes nothing (fix products by hand) | Phase 9, Step 4 |
 | 8 | `npm run migrate:fill-discount-object` | Fills `discount: { type, value }` from `discountType`/`discountValue` on products and variants. Run only when every server runs the "expand" code | Phase 9, Step 5 (deploy 2) |
 | 9 | `npm run migrate:drop-old-discount-fields` | Removes `discountType`/`discountValue` from products and variants that have `discount` (keeps, and counts, any that don't). Run only when every server runs the "contract" code | Phase 9, Step 5 (deploy 3) |
+| 10 | `npm run migrate:add-size-and-color-lists` | Gives the `size` and `color` attributes their starter lists (11 sizes, 18 colors); makes the attributes if they are missing. A list that has values already is left alone | Website, Step 1 |
+| 11 | `npm run migrate:fill-variant-size-and-color` | Fills `sizeKey`/`colorKey` of variants whose typed text is exactly a listed value. Counts and shows every other text, changes none of them. Needs #10 first | Website, Step 1 |
 
 Notes:
 - New indexes are created by the app on start (Mongoose), but old ones are **never** dropped automatically: that's why #2 exists.

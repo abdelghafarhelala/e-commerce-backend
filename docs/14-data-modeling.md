@@ -64,6 +64,18 @@ Products and variants stored `discountType` + `discountValue`; they now store `d
 
 The **API did not change**: requests and responses still use `discountType` and `discountValue`. **Orders** keep their own `discountType`/`discountValue`: they are snapshots, never migrated.
 
+### The same idea again: sizes and colors (website, Step 1)
+
+Variants had only a typed text (`options.size: "6-9 months"`). Now they also have `sizeKey` and `colorKey`, which point to a list ([06-attributes.md](./06-attributes.md)).
+
+| Step | What | State |
+|------|------|-------|
+| 1. Expand | New fields beside the text. Text alone is still accepted. Old code ignores the new fields | Done |
+| 2. Fill | `migrate:add-size-and-color-lists`, then `migrate:fill-variant-size-and-color`. A text in no list is counted and shown, never guessed | Done (runs with the deploy) |
+| 3. Contract | Refuse a typed size or color | **Later**: when the dashboard's form sends keys and no variant is left without one |
+
+One gap to know: a variant that the **old** version saves in the seconds of the switch, after the fill ran, has no key. Saving it once more fixes it. `db.product_variants.countDocuments({ colorKey: null, 'options.color': { $exists: true } })` finds them; check it before step 3.
+
 ## Endpoints
 
 | Route | Who | What |

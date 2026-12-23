@@ -102,10 +102,12 @@ Indexes: `{ status, createdAt }`, `{ orphanedAt }`, `{ attachedTo.kind, attached
 | Product | `imageIds` (max 10; the first is the cover) | `coverImage` (medium of the first), `images` (mediums of the rest), `imageSet[]` |
 | Variant | `imageIds` | `images` (every medium), `imageSet[]` |
 | Category | `imageId` (`null` removes it) | `image` (medium), `imageSet` (object or `null`) |
-| Cart line | the variant's first image, else the product's (else an old link) | `image` = **small** size |
+| Cart line | the variant's first image, else the product's first photo of the variant's color, else its cover (else an old link) | `image` = **small** size |
 | Order item | same as the cart, at checkout | `image` (small), `imageId` (so the cleanup keeps it) |
 
-`imageSet` item: `{ small, medium, large, width, height }` (URLs, 200 / 600 / 1200 px wide).
+`imageSet` item: `{ small, medium, large, width, height }` (URLs, 200 / 600 / 1200 px wide). On a **product** also `colorKey`.
+
+**Photos of a color** (website, Step 1): `imageColors: [{ imageId, colorKey }]` on a product says "this photo shows the pink one". The website shows a shopper who picked pink the photos with `colorKey: "pink"` and those with `null` (every color). Sending `imageColors` replaces the whole list; leaving it out keeps the color of every photo that stays; a photo that leaves the product takes its color with it.
 
 On create and update, the upload ids are checked and claimed **in the same transaction** as the save: if anything fails, nothing is saved and nothing is claimed. On update, `imageIds` **replaces** the list (`[]` removes every image; leaving it out changes nothing). Deleting a product / variant / category frees its images.
 
@@ -147,10 +149,12 @@ An image only an old order shows is kept forever (`keptByOrder`). One the catalo
 | `IMAGE_WRONG_PURPOSE` | 400 | a `category-image` on a product (or the reverse); `details.imageIds` |
 | `IMAGE_IN_USE` | 409 | the image belongs to something else; `details.imageIds` |
 | `USE_IMAGE_IDS` | 400 | an image link was sent; `details.fields` |
+| `IMAGE_NOT_ON_PRODUCT` | 400 | `imageColors` names a photo that is not in the product's `imageIds`; `details.imageIds` |
+| `UNKNOWN_COLOR` | 400 | `imageColors` names a color that is not in the list; `details.colorKey` |
 
 ## Tests
 
-Real MinIO, bucket `ecommerce-test`: `test/file-storage`, `uploads-model`, `uploads`, `uploads-complete`, `image-job`, `product-images`, `image-serving`, `upload-cleanup`, `old-image-links`, `seed-images` (`.e2e-spec.ts`), plus unit tests for the state machine, `processImage` and the fake storage. Test pictures (EXIF with GPS, sideways, a pixel bomb, an SVG, a fake JPEG) are in [`test/fixtures/`](../test/fixtures), made by `make-fixtures.mjs`.
+Real MinIO, bucket `ecommerce-test`: `test/file-storage`, `uploads-model`, `uploads`, `uploads-complete`, `image-job`, `product-images`, `photo-colors`, `image-serving`, `upload-cleanup`, `old-image-links`, `seed-images` (`.e2e-spec.ts`), plus unit tests for the state machine, `processImage` and the fake storage. Test pictures (EXIF with GPS, sideways, a pixel bomb, an SVG, a fake JPEG) are in [`test/fixtures/`](../test/fixtures), made by `make-fixtures.mjs`.
 
 ## Flutter contract
 

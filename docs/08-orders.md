@@ -60,9 +60,9 @@ Flow: replay check → verified email → order limits → own address → recom
 
 ## Order document
 
-`orderNumber`, `user`, embedded `items[]` (`variant`, `product`, `name`, `sku`, `options`, `image`, `unitPrice`, `discountType`, `discountValue`, `finalUnitPrice`, `quantity`, `lineTotal`), `shippingAddress` (copy), `subtotal`, `shippingFee`, `total` (integers, piasters), `currency`, `paymentMethod` (`cod`), `status`, `statusHistory[]` (`from`, `to`, `at`, `by`, `byRole`, `reason`), `notes`. `idempotencyKey` and `requestHash` are never returned.
+`orderNumber`, `user`, embedded `items[]` (`variant`, `product`, `name`, `nameAr`, `sku`, `options`, `size` (`key`, `name`, `nameAr`), `color` (`key`, `name`, `nameAr`, `hex`), `image`, `unitPrice`, `discountType`, `discountValue`, `finalUnitPrice`, `quantity`, `lineTotal`), `shippingAddress` (copy), `subtotal`, `shippingFee`, `total` (integers, piasters), `currency`, `paymentMethod` (`cod`), `status`, `statusHistory[]` (`from`, `to`, `at`, `by`, `byRole`, `reason`), `notes`. `idempotencyKey` and `requestHash` are never returned.
 
-Everything shown on an order is a **snapshot**: renaming/repricing the product or editing the address doesn't change existing orders.
+Everything shown on an order is a **snapshot**: renaming/repricing the product or editing the address doesn't change existing orders. The same for the Arabic name, the size and the color. On orders made before the website's Step 1, `nameAr`, `size` and `color` are `null`: show `name` and `options`.
 
 ## Status machine
 
