@@ -46,6 +46,7 @@ const SECRET_HEADERS = [
   'cookie',
   'x-fake-signature',
   'xpay-signature',
+  'x-proxy-secret',
 ];
 const SECRET_QUERY_KEYS = [
   'token',

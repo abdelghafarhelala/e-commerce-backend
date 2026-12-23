@@ -88,7 +88,7 @@ Measured on the Mac with the same image, a 512 MB limit and 0.1 CPU (Phase 11): 
    ]
    ```
 
-   *Why:* the dashboard sends photos from the browser straight to R2, which is another address. A browser allows that only if R2 says yes to this exact site. Write the address with no `/` at the end, and never `*` (every site). When the dashboard goes online, add its address to `AllowedOrigins`. It can take up to 30 seconds to work.
+   *Why:* the dashboard sends photos from the browser straight to R2, which is another address. A browser allows that only if R2 says yes to this exact site. Write the address with no `/` at the end, and never `*` (every site). The dashboard online has its own address: add it, `"AllowedOrigins": ["http://localhost:5173", "https://kids-store-dashboard.<your account>.workers.dev"]`. It can take up to 30 seconds to work.
 
 **One difference from your Mac:** MinIO lets anyone read only `images/` (checked pictures). An R2.dev address makes the whole bucket readable to anyone who knows a file's exact name. Nobody can list the files, and `incoming/` files are deleted after a day, so it's acceptable for staging. For production, put a custom domain (and a rule that serves only `images/`) in front of it.
 
@@ -167,6 +167,8 @@ On Railway you type every setting yourself, including the ones Render takes from
 
    Then the values from your notes, as in the table above, with your Railway address in place of the `onrender.com` one, and `BREVO_API_KEY` in place of `SMTP_URL`. Render would have created two more; make each with `openssl rand -hex 32`: `JWT_ACCESS_SECRET` and `QUEUE_DASHBOARD_PASSWORD`.
 4. **Deploy**, and check the logs as in step 6.5. Put the new address in the XPay webhook too.
+
+5. **When the dashboard is online:** add `WEB_PROXY_SECRET` (make it with `openssl rand -hex 32`). Put the same value in Cloudflare as `PROXY_SECRET`. `TRUST_PROXY` stays `1`. *Why:* [frontend-1-dashboard.md](./frontend-1-dashboard.md), Step 9.
 
 **Limits:** the trial is $5 or 30 days, then the Free plan. The app talks to Redis all the time, so it never sleeps; if the month's credit runs out, it stops until the next month.
 

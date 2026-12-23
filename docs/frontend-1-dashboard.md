@@ -222,9 +222,35 @@ Most tests of the dashboard use a **pretend** backend. They are fast, but they c
 **On GitHub** they run for every pull request of `kids-store-web`, with the backend's `master`. So when a change needs both, merge the backend first.
 
 ### Step 9: Put it online
-Cloudflare, connected to staging. Then check:
-- The rate limits still see each person's own IP. There is now **one more proxy** in front of the API, so `TRUST_PROXY` may need to change. If it's wrong, all admins share one limit.
-- `CORS_ORIGINS`, the bucket's CORS rule, and security headers (CSP).
+The dashboard gets a real address at **Cloudflare**, and uses the **staging** backend. The code is ready; the clicks in Cloudflare, Railway and R2 are yours, once.
+
+**How a request travels:**
+
+```
+browser ── https://kids-store-dashboard.….workers.dev
+   │  pages, scripts    → files at Cloudflare (free, no program runs)
+   │  /api/v1/...       → our Worker → Railway's proxy → the backend
+   └─ a new photo       → straight to R2
+```
+
+A **Worker** is a small program that runs at Cloudflare. Ours does one thing: pass `/api/v1` on to the backend. Online it takes the place of Vite's proxy. So the browser still knows only one address, and the login cookie still works.
+
+**1. Whose request is it?** The backend counts requests per address. But now every request comes from the Worker, so all admins would share one limit. It's like a receptionist who brings every letter: you only ever see the receptionist.
+- The Worker writes the visitor's address in a header, `X-Visitor-IP`.
+- Anybody can write a header. So it also sends a **secret** that only the two of them know (`PROXY_SECRET` here, `WEB_PROXY_SECRET` in the backend). No secret, not believed.
+- *Why not just `TRUST_PROXY=2`?* The mobile app talks to the backend directly, with one proxy less. Then anybody could make up an address, and get around every limit.
+
+**2. Security headers (CSP).** A **Content Security Policy** is a list for the browser: scripts only from our own site, photos only from our storage. If an attacker gets a script into a page, the browser refuses to run it.
+
+**3. A faster start.** Every screen is its own file now, fetched when you open it. The libraries have their own file too.
+
+**4. New versions.** A new version has new file names, and the old files are gone. A tab that was open all day can't find them. It then loads the page again by itself, once.
+
+**5. Tests.** The browser tests now run the dashboard on Cloudflare's own engine, with the Worker and the headers. If the browser blocks anything because of the CSP, the test fails.
+
+**What we learned:**
+1. **A test can pass for the wrong reason.** One compared "not a number" with "not a number", and was green before the feature existed. Always see a new test fail first.
+2. **A test must clean up before itself.** The new limit test failed in the full run: earlier runs had used up the hour's limit.
 
 ---
 

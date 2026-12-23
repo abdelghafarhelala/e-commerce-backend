@@ -28,6 +28,7 @@ How the API protects accounts, data and the shop itself: security headers, rate 
 
 | Key | Default | Role |
 |-----|---------|------|
+| `WEB_PROXY_SECRET` | (none) | Shared with our own web sites, which pass requests on. With it, the API believes the visitor's address in `X-Visitor-IP` ([web-proxy.ts](../src/common/web-proxy.ts)), so limits count per person. Same value as `PROXY_SECRET` in Cloudflare |
 | `TRUST_PROXY` | `0` | Proxies in front of the app. `0`: `X-Forwarded-For` is ignored. Behind one load balancer: `1`. Wrong value = every user has the proxy's IP (shared limits) |
 | `JWT_ACCESS_SECRET` | none | At least 32 characters. Production refuses anything with `change-me` (the example) |
 | `JWT_ACCESS_SECRET_PREVIOUS` | unset | Only during a key rotation: the old secret, still accepted |
