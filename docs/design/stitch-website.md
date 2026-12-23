@@ -48,8 +48,8 @@ Design a children's clothing shop for Egypt called "صغنن" (it means "tiny"),
 
 STYLE (use it on every screen of this project)
 Mood: a bright, tidy child's room. White space, big real photos, few colors. Playful in one place, calm everywhere else.
-Colors: page white #FFFFFF, text dark plum #2A2438, secondary text #6B6478, thin lines #E9E6EE. Main buttons and links teal #0F766E with white text. Sunny yellow #FFC94A for one highlight per screen, with dark text. Coral #C93B4A only for sale prices and errors.
-Each age has its own soft background: 0-3 months butter #FFF1C9, 3-6 months sky #DCEEFB, 6-12 months mint #D9F2E6, 1-3 years peach #FFE1D6, 4-7 years lilac #E9E2FA.
+Colors: page white #FFFFFF, text dark plum #2A2438, secondary text #6B6478, thin lines #E9E6EE. Main buttons and links teal #0F766E with white text. Sky blue #BFE3F7 is the brand's highlight area (banners, flags, special cards), always with dark plum text, never white or teal text. Sunny yellow #FFC94A only for the growth ruler and the banner letters. Coral #C93B4A only for sale prices and errors.
+Each age has its own soft background: 0-3 months butter #FFF1C9, 3-6 months rose #FBE1EA, 6-12 months mint #D9F2E6, 1-3 years peach #FFE1D6, 4-7 years lilac #E9E2FA.
 Fonts: "Baloo Bhaijaan 2" semi-bold for titles and prices, "IBM Plex Sans Arabic" for the rest. Body 16px. Never extra bold.
 Shapes: photos always 4:5 portrait with 16px corners. Full-width pill buttons 52px tall. No shadows, gradients or glass, except in the big home banner. Simple rounded line icons.
 Photos: natural daylight, happy fully dressed Egyptian children playing, or clothes laid flat on a plain light background.
@@ -57,7 +57,7 @@ SIGNATURE: the "growth ruler", like pencil marks on a door frame: a thin plum li
 
 HOME PAGE, top to bottom
 1. Header: logo "صغنن" on the right, heart and bell icons on the left. Under it a full-width search field: "بتدوّري على إيه؟"
-2. Big banner, full width, 520px tall: a cheerful 3D winter world in sky blue with snowy hills. Two children cut out with no frame, in winter hats and puffer jackets, stand beside a giant yellow wooden growth ruler. Large playful sticker letters "شتا دافي لصغننك", white and yellow with a thick dark teal outline. A small stitched label "من يوم لـ 7 سنين", button "شوفي لبس الشتا". The words are real text, not part of the picture
+2. Big banner, full width, 520px tall: a cheerful 3D winter world in sky blue with snowy hills. Two friendly 3D cartoon children (like a modern animated film), in winter hats and puffer jackets, stand beside a giant yellow wooden growth ruler. Large playful sticker letters "شتا دافي لصغننك", white and yellow with a thick dark teal outline. A small stitched label "من يوم لـ 7 سنين", button "شوفي لبس الشتا". The words are real text, not part of the picture
 3. Title "طوله قد إيه؟". The growth ruler, horizontal, from 50 to 122 cm, starting on the right. Five colored blocks stand on it like steps, each taller than the one before: "0-3 شهور", "3-6 شهور", "6-12 شهر", "1-3 سنين", "4-7 سنين". The third is selected with a teal outline
 4. Three pills: "الكل", "بنات", "ولاد". Then six category tiles, three per row, each a clothes photo with its name: "سلوبيت", "بيجامات", "خروج", "أطقم", "جواكت", "مستلزمات"
 5. Title "وصل جديد", link "شوفي الكل". Four product cards, two per row: 4:5 photo with a heart, name, small age text, price. Example: "بيجامة قطن دبدوب", "من 6 لـ 12 شهر", "270 جنيه" in coral beside "300" crossed out
@@ -71,7 +71,7 @@ HOME PAGE, top to bottom
 ```
 Same project, same style, mobile, Egyptian Arabic, right-to-left. Draw 2 screens.
 
-SCREEN A, "الأقسام": title and search field. Under it the five ages as one scrolling row of colored pills; "6-12 شهر" is selected. Then three pills "الكل", "بنات", "ولاد". Then a list of large rows, each with a photo, a name and a count: "سلوبيت 48", "بيجامات 36", "خروج 52", "أطقم 29", "جواكت 18", "مستلزمات 40". At the end, a soft yellow row "هدايا السبوع". Bottom bar with "الأقسام" active.
+SCREEN A, "الأقسام": title and search field. Under it the five ages as one scrolling row of colored pills; "6-12 شهر" is selected. Then three pills "الكل", "بنات", "ولاد". Then a list of large rows, each with a photo, a name and a count: "سلوبيت 48", "بيجامات 36", "خروج 52", "أطقم 29", "جواكت 18", "مستلزمات 40". At the end, a sky blue row "هدايا السبوع". Bottom bar with "الأقسام" active.
 
 SCREEN B, search while typing: the field contains "بيجا" with a clear button and a "رجوع" arrow pointing right. Suggestions with the typed part in teal: "بيجامات", "بيجامة قطن دبدوب", "بيجامة شتوي". Then three small product rows with photo, name and price. Then "بحثتي قبل كده" with two old searches and "امسحي". The phone keyboard is not drawn.
 ```
@@ -94,7 +94,7 @@ Same project, same style, mobile, one long screen, Egyptian Arabic, right-to-lef
 1. Photo area edge to edge, 4:5, a baby wearing teddy-bear cotton pajamas. Over it: back arrow, share and heart in white circles, photo counter "1/6". Under it a row of five small photos: front, back, fabric close-up, on a child, laid flat.
 2. Name "بيجامة قطن دبدوب". Stars "4.6" with link "23 تقييم". Price "270 جنيه" large in coral, "300" crossed out, label "وفّرتي 30 جنيه".
 3. "اللون: عسلي" with four small 4:5 photos of the pajamas in each color; the first is outlined in teal.
-4. "المقاس" with link "أعرف المقاس إزاي؟". Here the growth ruler, horizontal, starting on the right. On it five large size buttons, each with an age and centimeters: "3-6 شهور / 62-68 سم", "6-9 شهور / 68-74 سم" (selected), "9-12 شهر / 74-80 سم", "12-18 شهر / 80-86 سم" (sold out: faded with a line through it), "18-24 شهر / 86-92 سم". Above the selected one a little yellow flag: "مقاس ياسين".
+4. "المقاس" with link "أعرف المقاس إزاي؟". Here the growth ruler, horizontal, starting on the right. On it five large size buttons, each with an age and centimeters: "3-6 شهور / 62-68 سم", "6-9 شهور / 68-74 سم" (selected), "9-12 شهر / 74-80 سم", "12-18 شهر / 80-86 سم" (sold out: faded with a line through it), "18-24 شهر / 86-92 سم". Above the selected one a little sky blue flag: "مقاس ياسين".
 5. A mint line: "أغلب الأمهات قالوا: المقاس مظبوط".
 6. White card with three rows: "يوصلك الحد أو الاتنين، القاهرة 50 جنيه", "ادفعي لما تستلمي", "بدّلي المقاس خلال 14 يوم".
 7. "كمّلي الطقم": three small products with plus signs between them, the total "640 جنيه", button "ضيفي الطقم كله".
@@ -109,7 +109,7 @@ Fixed at the bottom instead of the bottom bar: a wide teal button "ضيفي لل
 ```
 Same project, same style, mobile, Egyptian Arabic, right-to-left. Draw 3 screens: panels sliding up over the product page.
 
-SCREEN A, "نعرف مقاسه في دقيقة": a tall vertical growth ruler fills the right half, from 50 to 122 cm, with a yellow handle at 71 cm. Beside it a simple flat drawing of a baby lying next to the ruler. On the left: "طوله 71 سم", "وزنه 8.5 كيلو" with minus and plus, "عنده 8 شهور". Teal button "اعرفي المقاس".
+SCREEN A, "نعرف مقاسه في دقيقة": a tall vertical growth ruler fills the right half, from 50 to 122 cm, with a teal handle at 71 cm. Beside it a simple flat drawing of a baby lying next to the ruler. On the left: "طوله 71 سم", "وزنه 8.5 كيلو" with minus and plus, "عنده 8 شهور". Teal button "اعرفي المقاس".
 
 SCREEN B, the answer: large "6-9 شهور" on mint, text "هيبقى مظبوط دلوقتي". A second choice below: "9-12 شهر: واسع شوية، ويعيش معاه أكتر". Buttons "اختاري 6-9 شهور" and "احفظي المقاس باسم ياسين".
 
@@ -179,7 +179,7 @@ SCREEN C, three small states stacked and separated by titles: 1) search without 
 ```
 Same project, same style, a native mobile app (iOS and Android), Egyptian Arabic, right-to-left. Draw 3 screens.
 
-SCREEN A, first opening: solid yellow, the logo "صغنن" large, a photo of a laughing toddler, "لبس على مقاس صغننك، وهو بيكبر". Buttons "يلا نبدأ" and "English". A small line "عندي حساب".
+SCREEN A, first opening: the sky blue winter world of the home banner, the logo "صغنن" large, the same three 3D children beside the giant ruler, "لبس على مقاس صغننك، وهو بيكبر". Buttons "يلا نبدأ" and "English". A small line "عندي حساب".
 
 SCREEN B, "عنده كام سنة؟": the vertical growth ruler with the five colored age blocks as steps, one selected, field "اسمه إيه؟ (لو حابة)", choices "ولد", "بنت", "لسه جاي في الطريق". Button "ورّيني لبسه", quiet link "بعدين".
 
@@ -194,7 +194,7 @@ SCREEN C, the app's home for a mother we know: "صباح الخير يا سار�
 Same shop, same style, now a DESKTOP website, 1440px wide, content 1280px, Egyptian Arabic, right-to-left.
 
 1. Header in one row: logo "صغنن" on the right, then "مواليد", "بنات", "ولاد", "مناسبات", "تخفيضات", a wide search field, then icons for account, heart and cart with badge 2, and "English" on the far left. All menus are closed.
-2. First view: a full-width banner, 620px tall: a cheerful 3D winter world in sky blue with snowy hills. Left: three children cut out with no frame, from shortest to tallest, beside a giant yellow wooden growth ruler. Right: large playful sticker letters "شتا دافي لصغننك", white and yellow with a thick dark teal outline, a small stitched label "من يوم لـ 7 سنين", a coral-orange button "شوفي لبس الشتا". The bottom edge is a white snow wave. The words are real text, not part of the picture
+2. First view: a full-width banner, 620px tall: a cheerful 3D winter world in sky blue with snowy hills. Left: three friendly 3D cartoon children (like a modern animated film), from shortest to tallest, beside a giant yellow wooden growth ruler. Right: large playful sticker letters "شتا دافي لصغننك", white and yellow with a thick dark teal outline, a small stitched label "من يوم لـ 7 سنين", a coral-orange button "شوفي لبس الشتا". The bottom edge is a white snow wave. The words are real text, not part of the picture
 3. "طوله قد إيه؟": the growth ruler across the full width from 50 to 122 cm, starting on the right. Five colored blocks rise like stairs, each with a child of that age standing on it.
 4. Six category tiles in one row.
 5. "وصل جديد": four product cards in one row. Under the mouse, one card shows its second photo and a row of size buttons "ضيفي بسرعة".
@@ -212,7 +212,7 @@ On the desktop home page, replace ONLY the first banner (the yellow block with t
 
 New banner: full width edge to edge, 620px tall, a cheerful 3D winter world made for small children, like a scene from a picture book. Not a photo in a box.
 Background: soft sky blue, light at the top and a little deeper at the bottom, with rounded snowy hills. The bottom edge of the banner is a soft white snow wave that flows into the white page.
-Left 55%: three happy Egyptian children, about 1, 3 and 6 years old, cut out from their photo with no frame, full body, standing on the snow from shortest to tallest. Knitted hats, puffer jackets and boots in mustard, coral and teal. Behind them stands a giant yellow wooden growth ruler with tick marks and numbers 50 to 122, taller than the tallest child. The top of the ruler and one hat rise a little above the banner's edge.
+Left 55%: three happy Egyptian children as friendly 3D cartoon characters (like a modern animated film), about 1, 3 and 6 years old, no frame, full body, standing on the snow from shortest to tallest. Knitted hats, puffer jackets and boots in mustard, coral and teal. Behind them stands a giant yellow wooden growth ruler with tick marks and numbers 50 to 122, taller than the tallest child. The top of the ruler and one hat rise a little above the banner's edge.
 Right 45%: the title as big playful sticker lettering in two lines, slightly tilted: "شتا دافي" in white, and larger below it "لصغننك" in sunny yellow, both with a thick dark teal outline and a soft shadow. Rounded, chubby Arabic letters, correctly joined. Under it a small white label with a stitched dashed border, like a clothing tag, with a mitten icon: "من يوم لـ 7 سنين". Then a large coral-orange pill button with dark text: "شوفي لبس الشتا", arrow pointing left.
 Around them, only a few details: two puffy 3D clouds, some snowflakes, a small knitted ball of yarn whose thread curls behind the title.
 The words are real text on top of the picture, never part of the picture. Keep empty sky behind the title so it is easy to read. Soft shadows and light gradients are allowed in this banner only; the rest of the page stays flat and white.
@@ -221,11 +221,22 @@ The words are real text on top of the picture, never part of the picture. Keep e
 Phone:
 
 ```
-On the mobile home page, replace ONLY the first banner. Change nothing else. It is the same winter world as the desktop banner, but composed again for a phone, not made smaller.
+On this mobile home page, replace ONLY the first banner. Change nothing else. Use the same winter world and the same 3D cartoon children as the banner on the desktop home page, but composed again for a phone, not made smaller.
 
-Full width edge to edge, 520px tall. Soft sky blue with snowy hills. Upper part: the sticker title in two lines, centered, very large: "شتا دافي" in white and "لصغننك" in sunny yellow, thick dark teal outline, slightly tilted. Under it the small white stitched label "من يوم لـ 7 سنين".
-Lower part: two happy Egyptian children, about 1 and 4 years old, cut out with no frame, full body, in winter hats, puffer jackets and boots in mustard and coral, standing on snow beside a giant yellow wooden growth ruler. The bottom edge is a white snow wave. The coral-orange pill button with dark text, "شوفي لبس الشتا", sits on the wave, full width with 16px margins.
+Full width edge to edge, 520px tall. Soft sky blue with snowy hills.
+Upper part: the title as sticker letters in two lines, centered, very large: "شتا دافي" in white and "لصغننك" in sunny yellow, with a thick, smooth, rounded dark teal outline without spikes. Under it the small white stitched label "من يوم لـ 7 سنين".
+Middle: two of the children, the small one in the mustard jacket and the tall one in the teal jacket, full body, standing on the snow on both sides of the giant yellow growth ruler. Their boots are fully visible.
+Lower part: the bottom edge is a white snow wave. The coral-orange pill button with dark text, "شوفي لبس الشتا", sits on the snow under the children, full width with 16px margins, and covers nobody.
 One cloud and a few snowflakes only. The words are real text on top of the picture, never part of the picture.
+```
+
+Corrections after the first drawing (computer):
+
+```
+On the desktop home banner, make these small corrections only. Keep the children, the colors and the layout.
+1. Move the children up so their boots stand on the snow, fully visible. Nothing may show below the white wave.
+2. Make the title about 60% larger, so it fills the empty sky beside the children. Its dark teal outline is smooth and rounded, without spikes.
+3. The ruler's numbers go up evenly by ten: 50, 60, 70, 80, 90, 100, 110, 120.
 ```
 
 The banner changes with the season; the recipe stays: **one world, cut-out children, the ruler, sticker letters, one button.** Ideas: Eid (lanterns and balloons), summer (beach and sand), nursery (a yellow school bus), sebou' (moon and stars).
@@ -241,7 +252,7 @@ Right side: a 260px filter column, always visible: "المقاس" first as a gri
 
 ```
 Same shop, same style, DESKTOP 1440px, Egyptian Arabic, right-to-left. Product "بيجامة قطن دبدوب".
-Right 60%: six photos in a two-column grid, 4:5, the first one larger. Left 40%, staying in place while the photos scroll: name, stars "4.6" and "23 تقييم", price "270 جنيه" in coral with "300" crossed out, colors as small photos, the growth ruler with the five size buttons and the yellow flag "مقاس ياسين", the mint line "أغلب الأمهات قالوا: المقاس مظبوط", a teal button "ضيفي للسلة" with a heart button beside it, then delivery, cash and exchange rows.
+Right 60%: six photos in a two-column grid, 4:5, the first one larger. Left 40%, staying in place while the photos scroll: name, stars "4.6" and "23 تقييم", price "270 جنيه" in coral with "300" crossed out, colors as small photos, the growth ruler with the five size buttons and the sky blue flag "مقاس ياسين", the mint line "أغلب الأمهات قالوا: المقاس مظبوط", a teal button "ضيفي للسلة" with a heart button beside it, then delivery, cash and exchange rows.
 Below, full width: "كمّلي الطقم" with three products and one total. Then description and fabric in two columns. Then "رأي الأمهات" with the fit bar, customer photos and three reviews.
 ```
 
@@ -261,6 +272,18 @@ SCREEN B: checkout with only the logo in the header. Right column, 60%: "هنو�
 Take the mobile home page and the mobile product page. Make an English, left-to-right version of both. Same style, same order, mirrored. Prices as "EGP 270". Logo "Soghanan". Titles: "How tall are they?", "Just in", "For every occasion", "Add to bag".
 ```
 
+### 17. Yellow becomes sky blue, if screens are already drawn
+
+```
+Change the highlight color of the whole project, on every screen. Change only colors: no layout, text or photo changes.
+- Every yellow area, card, flag and background becomes sky blue #BFE3F7, always with dark plum text #2A2438.
+- Yellow #FFC94A stays only on the growth ruler and the banner's title letters.
+- Main buttons and links stay teal #0F766E. Sale prices stay coral #C93B4A. The page stays white.
+- The age 3-6 months changes from light blue to rose #FBE1EA, so it isn't confused with the brand's blue.
+```
+
+If Stitch changes only one screen, select each of the others and paste it again.
+
 ---
 
 ## Before we say yes
@@ -270,9 +293,9 @@ Take the mobile home page and the mobile product page. Make an English, left-to-
 - [ ] Is it clear which size to choose, without opening anything?
 - [ ] Are price, delivery and cash visible before "ضيفي للسلة"?
 - [ ] Is the Arabic Egyptian, and is the page really mirrored?
-- [ ] Is every text easy to read, also on the yellow and the soft colors?
+- [ ] Is every text easy to read, also on the sky blue and the soft colors?
 
-Save each approved picture in [screens](./screens) (`S1-home.png`, `S4-product.png`, ...). Then [DESIGN.md](./DESIGN.md) gets the new rules: white instead of cream, the age colors and the growth ruler.
+Save each approved picture in [screens](./screens) (`S1-home.png`, `S4-product.png`, ...). Then [DESIGN.md](./DESIGN.md) gets the new rules: white instead of cream, sky blue instead of yellow, the age colors and the growth ruler.
 
 ## What the backend and the dashboard need
 
