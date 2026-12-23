@@ -331,13 +331,9 @@ export class AttributesService {
     if (same.length) {
       const typedIt = { [field]: null, [text]: { $in: same } };
       // Asked before the change: after it, they look like any other variant.
-      const products: Types.ObjectId[] = await this.variants().distinct(
-        'product',
-        typedIt,
-        {
-          session,
-        },
-      );
+      const products = (await this.variants().distinct('product', typedIt, {
+        session,
+      })) as Types.ObjectId[];
       await this.variants().updateMany(
         typedIt,
         { $set: { [field]: value.key } },

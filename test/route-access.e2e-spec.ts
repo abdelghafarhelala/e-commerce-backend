@@ -42,6 +42,7 @@ const EXPECTED: Record<string, Access> = {
   'GET /store/products': 'public',
   'GET /store/products/suggest': 'public',
   'GET /store/products/:slug': 'public',
+  'GET /store/filters': 'public',
   'GET /store/categories/tree': 'public',
   'GET /store/products/:slug/reviews': 'public',
   // Called by the payment provider: checked by its signature (HMAC) instead.

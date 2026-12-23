@@ -3,7 +3,11 @@ import { ApiTags } from '@nestjs/swagger';
 import { CategoriesService } from '../categories/categories.service';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { ProductsService } from '../products/products.service';
-import { StorefrontProductQueryDto } from './dto/storefront-product-query.dto';
+import { StoreFiltersService } from '../products/store-filters.service';
+import {
+  StorefrontFiltersDto,
+  StorefrontProductQueryDto,
+} from './dto/storefront-product-query.dto';
 import { SuggestQueryDto } from './dto/suggest-query.dto';
 
 /**
@@ -16,6 +20,7 @@ import { SuggestQueryDto } from './dto/suggest-query.dto';
 export class StorefrontController {
   constructor(
     private readonly productsService: ProductsService,
+    private readonly storeFilters: StoreFiltersService,
     private readonly categoriesService: CategoriesService,
   ) {}
 
@@ -36,6 +41,16 @@ export class StorefrontController {
   @ResponseMessage('product retrieved successfully')
   findProduct(@Param('slug') slug: string) {
     return this.productsService.findPublishedBySlug(slug);
+  }
+
+  /**
+   * The filter panel: every size, color... with its number. Not under
+   * "products/", where a product could have the same slug.
+   */
+  @Get('filters')
+  @ResponseMessage('filters retrieved successfully')
+  filters(@Query() query: StorefrontFiltersDto) {
+    return this.storeFilters.numbers(query);
   }
 
   @Get('categories/tree')
