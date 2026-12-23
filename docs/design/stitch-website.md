@@ -252,8 +252,25 @@ Right side: a 260px filter column, always visible: "المقاس" first as a gri
 
 ```
 Same shop, same style, DESKTOP 1440px, Egyptian Arabic, right-to-left. Product "بيجامة قطن دبدوب".
-Right 60%: six photos in a two-column grid, 4:5, the first one larger. Left 40%, staying in place while the photos scroll: name, stars "4.6" and "23 تقييم", price "270 جنيه" in coral with "300" crossed out, colors as small photos, the growth ruler with the five size buttons and the sky blue flag "مقاس ياسين", the mint line "أغلب الأمهات قالوا: المقاس مظبوط", a teal button "ضيفي للسلة" with a heart button beside it, then delivery, cash and exchange rows.
+Everything needed to buy is visible without scrolling on a 1440x900 screen.
+Right side, a compact photo gallery, 640px wide: ONE main photo, 540px wide, 4:5, 16px corners, with round previous and next arrows and a small label "كبّري الصورة". On its right a vertical column of six small photos, 84px wide, 4:5, the first outlined in teal. The column is as tall as the main photo. Never show two large photos at once.
+Left side, 540px, as tall as the gallery: name, stars "4.6" and "23 تقييم", price "270 جنيه" in coral with "300" crossed out, colors as small photos 48px wide, the growth ruler with the five size buttons and the sky blue flag "مقاس ياسين", the mint line "أغلب الأمهات قالوا: المقاس مظبوط", a teal button "ضيفي للسلة" with a heart button beside it. Under it delivery, cash and exchange as three small columns in one row, each an icon and two short lines.
 Below, full width: "كمّلي الطقم" with three products and one total. Then description and fabric in two columns. Then "رأي الأمهات" with the fit bar, customer photos and three reviews.
+```
+
+### 14b. Smaller photos, if the page is already drawn
+
+```
+On this desktop product page, change ONLY the top section with the photos and the product details. Keep everything below it, and all colors, fonts and texts.
+
+The photos are far too big. Make everything needed to buy visible without scrolling on a 1440x900 screen.
+
+Right side: a compact photo gallery, 640px wide in total.
+- ONE main photo, 540px wide, 4:5, 16px corners. On it: round white previous and next arrows, and a small white label "كبّري الصورة" with a zoom icon in the bottom corner.
+- On the right of the main photo, a vertical column of the six small photos, 84px wide, 4:5, 10px apart. The first has a teal outline. The column is as tall as the main photo.
+- Never show two large photos at once. Remove the photo grid.
+
+Left side: the product details, about 540px wide, starting and ending at the same height as the gallery. Same order as now, with less space between the parts. The color photos are 48px wide. Under "ضيفي للسلة", show delivery, cash and exchange as three small columns in one row, each with an icon and two short lines, instead of a tall list.
 ```
 
 ### 15. Cart panel and checkout
