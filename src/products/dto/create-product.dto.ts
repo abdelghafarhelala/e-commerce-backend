@@ -20,6 +20,7 @@ import { DiscountType } from '../enums/discount-type.enum';
 import { ProductGender, Season } from '../enums/audience.enum';
 import { ProductStatus } from '../enums/product-status.enum';
 import { Trim } from '../../common/validators/trim';
+import { ImageColorDto } from './image-color.dto';
 import { CreateVariantDto } from './create-variant.dto';
 
 export class CreateProductDto {
@@ -66,6 +67,18 @@ export class CreateProductDto {
   @ArrayUnique()
   @IsMongoId({ each: true })
   imageIds?: string[];
+
+  /**
+   * The photos that belong to a color; the others show every color. On update
+   * it replaces the whole list. Not sent: photos that stay keep their color.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ArrayUnique((one?: ImageColorDto) => one?.imageId)
+  @ValidateNested({ each: true })
+  @Type(() => ImageColorDto)
+  imageColors?: ImageColorDto[];
 
   @IsMongoId()
   category!: string;

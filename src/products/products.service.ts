@@ -40,6 +40,7 @@ import {
   shownSize,
 } from '../attributes/option-lists';
 import { discountFields, discountOf } from './discount';
+import { photoColors, withColors } from './photo-colors';
 import { pickOptions } from './variant-options';
 import { ApiException } from '../common/errors/api-exception';
 import {
@@ -252,6 +253,12 @@ export class ProductsService {
                 description: dto.description,
                 descriptionAr: dto.descriptionAr,
                 ...images,
+                imageColors: photoColors(
+                  dto.imageIds ?? [],
+                  dto.imageColors,
+                  [],
+                  lists,
+                ),
                 category: dto.category,
                 brand: dto.brand,
                 brandKey: brandKeyOf(dto.brand),
@@ -596,9 +603,11 @@ export class ProductsService {
     if (!prefix) {
       return [];
     }
-    const fields = /\p{Script=Arabic}/u.test(prefix)
-      ? (['searchTextAr', 'searchText'] as const)
-      : (['searchText'] as const);
+    const fields: ('searchText' | 'searchTextAr')[] = /\p{Script=Arabic}/u.test(
+      prefix,
+    )
+      ? ['searchTextAr', 'searchText']
+      : ['searchText'];
     const startsWith = { $regex: `^${this.escapeRegex(prefix)}` };
     const lists = await Promise.all(
       fields.map(async (field) => {
@@ -616,9 +625,12 @@ export class ProductsService {
           )
           .sort({ [field]: 1 })
           .limit(10)
-          .lean()
+          .lean<(Product & { _id: Types.ObjectId })[]>()
           .exec();
-        return products.map((product) => ({ product, text: product[field]! }));
+        return products.map((product) => ({
+          product,
+          text: product[field] ?? '',
+        }));
       }),
     );
     // One list again: A to Z, and nobody twice.
@@ -699,6 +711,7 @@ export class ProductsService {
 
     const payload: Record<string, unknown> = { ...dto };
     delete payload.imageIds; // replaced by the claimed images below
+    delete payload.imageColors; // the same
     if (dto.slug) {
       payload.slug = dto.slug.trim().toLowerCase();
     }
@@ -717,6 +730,8 @@ export class ProductsService {
       );
     }
 
+    const lists = dto.imageColors ? await this.attributes.lists() : {};
+
     try {
       // A discount change changes the shown prices: product + summary in
       // one transaction.
@@ -733,6 +748,17 @@ export class ProductsService {
               dto.name ?? now?.name ?? '',
               dto.nameAr === undefined ? now?.nameAr : dto.nameAr,
             ),
+          );
+        }
+        if (dto.imageIds || dto.imageColors) {
+          const now = await this.productModel
+            .findById(id, { imageIds: 1, imageColors: 1 }, { session })
+            .lean();
+          payload.imageColors = photoColors(
+            dto.imageIds ?? (now?.imageIds ?? []).map(String),
+            dto.imageColors,
+            now?.imageColors ?? [],
+            lists,
           );
         }
         if (dto.imageIds) {
@@ -942,10 +968,7 @@ export class ProductsService {
       ...pickOptions(dto, await this.attributes.lists(), {
         sizeKey: variant.sizeKey,
         colorKey: variant.colorKey,
-        options: variant.toObject({ flattenMaps: true }).options as Record<
-          string,
-          string
-        >,
+        options: variant.toObject({ flattenMaps: true }).options,
       }),
     };
     delete payload.stock;
@@ -1305,6 +1328,7 @@ export class ProductsService {
     lists: OptionLists,
   ): Record<string, unknown> {
     const json = product.toJSON() as unknown as Record<string, unknown>;
+    json.imageSet = withColors(json);
     json.variants = variants.map((v) =>
       this.toVariantResponse(v, product, lists),
     );

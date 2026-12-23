@@ -6,6 +6,7 @@ import { Category } from '../../categories/schemas/category.schema';
 import { ProductGender, Season } from '../enums/audience.enum';
 import { ProductStatus } from '../enums/product-status.enum';
 import {
+  type ImageColor,
   ImageSetItemSchemaDef,
   type ImageSetItem,
 } from '../../uploads/image-set';
@@ -59,6 +60,22 @@ export class Product {
   /** Every size of every image, same order as imageIds. */
   @Prop({ type: [ImageSetItemSchemaDef], default: [] })
   imageSet!: ImageSetItem[];
+
+  /**
+   * Which photos belong to a color of the list. A photo that is not here
+   * shows every color. The API also says it on each item of imageSet.
+   */
+  @Prop({
+    type: [
+      {
+        imageId: { type: MongooseSchema.Types.ObjectId, required: true },
+        colorKey: { type: String, required: true },
+        _id: false,
+      },
+    ],
+    default: [],
+  })
+  imageColors!: ImageColor[];
 
   @Prop({
     type: MongooseSchema.Types.ObjectId,
