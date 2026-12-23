@@ -1,5 +1,5 @@
 import { DiscountType } from './enums/discount-type.enum';
-import { computeProductSummary } from './product-summary';
+import { computeProductSummary, sameSummary } from './product-summary';
 
 /**
  * Phase 6, Step 5: the summary of a product's variants, saved on the product
@@ -26,6 +26,7 @@ describe('computeProductSummary', () => {
       maxPrice: 30000,
       inStock: true,
       hasDiscount: false,
+      choices: [],
     });
   });
 
@@ -88,6 +89,70 @@ describe('computeProductSummary', () => {
       maxPrice: null,
       inStock: false,
       hasDiscount: false,
+      choices: [],
+    });
+  });
+
+  describe('choices: the sizes and colors a shopper can pick', () => {
+    const pick = (
+      sizeKey: string | null,
+      colorKey: string | null,
+      stock: number,
+      extra: Record<string, unknown> = {},
+    ) => variant(100, stock, { sizeKey, colorKey, ...extra });
+    const choicesOf = (...variants: ReturnType<typeof pick>[]) =>
+      computeProductSummary(noDiscount, variants).choices;
+
+    it('one per active variant, each with its own stock', () => {
+      expect(
+        choicesOf(
+          pick('6-9m', 'blue', 0),
+          pick('3-6m', 'blue', 2),
+          pick('3-6m', 'pink', 5, { isActive: false }),
+        ),
+      ).toEqual([
+        { sizeKey: '3-6m', colorKey: 'blue', inStock: true },
+        { sizeKey: '6-9m', colorKey: 'blue', inStock: false },
+      ]);
+    });
+
+    it('two variants with the same size and color (cotton, wool) are one choice', () => {
+      expect(
+        choicesOf(pick('3-6m', 'blue', 0), pick('3-6m', 'blue', 1)),
+      ).toEqual([{ sizeKey: '3-6m', colorKey: 'blue', inStock: true }]);
+    });
+
+    it('nothing picked from a list: no choice. Only one of the two: null', () => {
+      expect(choicesOf(pick(null, null, 3), pick(null, 'red', 1))).toEqual([
+        { sizeKey: null, colorKey: 'red', inStock: true },
+      ]);
+      expect(choicesOf(variant(100, 1))).toEqual([]);
+    });
+  });
+
+  describe('sameSummary', () => {
+    const summary = computeProductSummary(noDiscount, [
+      variant(100, 1, { sizeKey: '3-6m' }),
+      variant(100, 1, { sizeKey: '6-9m' }),
+    ]);
+
+    it('sees a missing, a different and an equal list of choices', () => {
+      expect(sameSummary(summary, structuredClone(summary))).toBe(true);
+      expect(sameSummary({ ...summary, choices: undefined }, summary)).toBe(
+        false,
+      );
+      const [first, second] = summary.choices;
+      expect(
+        sameSummary(
+          { ...summary, choices: [first, { ...second, inStock: false }] },
+          summary,
+        ),
+      ).toBe(false);
+    });
+
+    it('a product made before the field, with nothing to pick, is not wrong', () => {
+      const none = computeProductSummary(noDiscount, [variant(100, 1)]);
+      expect(sameSummary({ ...none, choices: undefined }, none)).toBe(true);
     });
   });
 });

@@ -5,6 +5,7 @@ import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { Category } from '../../categories/schemas/category.schema';
 import { ProductGender, Season } from '../enums/audience.enum';
 import { ProductStatus } from '../enums/product-status.enum';
+import type { ProductChoice } from '../product-summary';
 import {
   type ImageColor,
   ImageSetItemSchemaDef,
@@ -128,6 +129,25 @@ export class Product {
   /** The product or an active variant has a discount. */
   @Prop({ type: Boolean, default: false })
   hasDiscount!: boolean;
+
+  /**
+   * Every size and color that can be picked, for the website's filters
+   * (Step 2). Not loaded unless asked for: the API shows `variants`, which
+   * say the same and more.
+   */
+  @Prop({
+    type: [
+      {
+        sizeKey: { type: String, default: null },
+        colorKey: { type: String, default: null },
+        inStock: { type: Boolean, required: true },
+        _id: false,
+      },
+    ],
+    default: [],
+    select: false,
+  })
+  choices!: ProductChoice[];
 
   /**
    * Both names in one clean form for search (Phase 6, Step 6): lowercase, no
