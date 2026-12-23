@@ -128,27 +128,13 @@ describe('Migrations: the lists, and the variants that use them (e2e)', () => {
       expect(texts[2].options).toEqual({ size: 'XL', color: 'لبني' });
     });
 
-    it('a second run changes nothing; after the size joins the list, it is filled', async () => {
+    it('a second run changes nothing', async () => {
       await run(addLists);
       await add({ size: '6-9 months' }, { size: '7-8 years' });
       await run(fillKeys);
       const before = await everything();
       expect(await run(fillKeys)).toContain('size: 0 filled');
       expect(await everything()).toBe(before);
-
-      const admin = await t.loginAsAdmin();
-      const { _id } = (await attributes()).find((a) => a.kind === 'size')!;
-      await t
-        .http()
-        .post(`/attributes/${String(_id)}/values`)
-        .set(bearer(admin))
-        .send({ name: '7-8 years', nameAr: '7-8 سنين', ageGroup: '3-7y' })
-        .expect(201);
-      expect(await run(fillKeys)).toContain('size: 1 filled, 0 not');
-      expect(await keys()).toEqual([
-        ['6-9m', null],
-        ['7-8-years', null],
-      ]);
     });
 
     it('never touches a size that somebody already picked', async () => {

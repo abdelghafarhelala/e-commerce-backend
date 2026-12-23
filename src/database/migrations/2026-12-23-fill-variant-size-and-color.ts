@@ -4,8 +4,9 @@
  * key or name is exactly that text, in either language.
  *
  * A text that is not in the list ("XL") is counted and shown, never guessed:
- * the variant keeps its text and has no key. Add the value to the list and
- * run this again, or pick another one for the variant in the dashboard.
+ * the variant keeps its text and has no key. Then a person decides: add that
+ * text to the list (the app gives it to these variants at once), or pick
+ * another size for the variant.
  *
  * `options` is not changed. Batches of 1,000 by _id. Only variants without a
  * key are touched, so a second run changes nothing.

@@ -200,6 +200,33 @@ describe('Variants pick a size and a color (e2e)', () => {
       expect(back.body.data.sizeKey).toBe('2-3y');
     });
 
+    it('when the shop adds that text to the list, its variants get it at once', async () => {
+      const { slug } = (
+        await create([
+          { price: 1000, options: { size: 'xl', color: 'blue' } },
+          { price: 1000, options: { size: 'XXL' } },
+        ]).expect(201)
+      ).body.data;
+      const read = async () =>
+        (await t.http().get(`/store/products/${slug}`).expect(200)).body.data
+          .variants;
+      expect((await read())[0].size).toBeNull(); // cached now
+      await t
+        .http()
+        .post(`/attributes/${lists.size}/values`)
+        .set(shop.admin())
+        .send({ name: 'XL', nameAr: 'كبير', ageGroup: '3-7y' })
+        .expect(201);
+      const [xl, xxl] = await read();
+      expect(xl).toMatchObject({
+        sizeKey: 'xl',
+        size: { nameAr: 'كبير' },
+        colorKey: 'blue',
+        options: { size: 'xl' },
+      });
+      expect(xxl.size).toBeNull();
+    });
+
     it('works in a shop that has no lists yet', async () => {
       await t.getModel('Attribute').deleteMany({});
       const { variant } = await made({ options: { size: '6-9 months' } });

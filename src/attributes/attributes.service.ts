@@ -16,6 +16,7 @@ import {
 } from './dto/attribute-value.dto';
 import {
   byOrder,
+  findByText,
   findTwin,
   ListKind,
   type OptionLists,
@@ -284,6 +285,7 @@ export class AttributesService {
         this.checkValue(kind, value);
         const twin = findTwin(next, value);
         if (twin) throw this.valueExists(twin);
+        await this.pickForTypedText({ kind, slug }, value, session);
       }
       attribute.values = next.sort(byOrder);
       return attribute.save({ session });
@@ -292,6 +294,34 @@ export class AttributesService {
     await this.cache.invalidate([LISTS_CACHE_KEY]);
     await this.cache.invalidatePrefix('product:');
     return saved;
+  }
+
+  /**
+   * Variants with a typed text that was in no list ("XL") have no key. Now the
+   * shop says what "XL" is: they get it. Exactly this text only.
+   */
+  private async pickForTypedText(
+    { kind, slug }: { kind: ListKind; slug: string },
+    value: OptionValue,
+    session: ClientSession,
+  ): Promise<void> {
+    const field = `${kind}Key`;
+    const text = `options.${slug}`;
+    const typed: unknown[] = await this.variants().distinct(
+      text,
+      { [field]: null },
+      { session },
+    );
+    const same = typed.filter(
+      (one) => typeof one === 'string' && findByText([value], one),
+    );
+    if (same.length) {
+      await this.variants().updateMany(
+        { [field]: null, [text]: { $in: same } },
+        { $set: { [field]: value.key } },
+        { session },
+      );
+    }
   }
 
   /** What a size needs, and what a color needs. */
