@@ -8,6 +8,8 @@ import { migration as markUsersVerified } from './2026-12-20-mark-users-verified
 import { migration as countDanglingReferences } from './2026-12-21-count-dangling-references';
 import { migration as fillDiscountObject } from './2026-12-21-fill-discount-object';
 import { migration as dropOldDiscountFields } from './2026-12-22-drop-old-discount-fields';
+import { migration as addSizeAndColorLists } from './2026-12-23-add-size-and-color-lists';
+import { migration as fillVariantSizeAndColor } from './2026-12-23-fill-variant-size-and-color';
 
 /**
  * Every migration, in the order they run (by id; the runner sorts them too).
@@ -24,4 +26,6 @@ export const MIGRATIONS: Migration[] = [
   countDanglingReferences,
   fillDiscountObject,
   dropOldDiscountFields,
+  addSizeAndColorLists,
+  fillVariantSizeAndColor,
 ];
