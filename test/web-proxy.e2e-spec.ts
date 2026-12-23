@@ -25,6 +25,7 @@ describe('WEB_PROXY_SECRET: the visitor behind our own web site (e2e)', () => {
     t = await createTestApp({ controllers: [ProbeController] });
   });
   afterAll(() => t.close());
+  beforeEach(() => t.resetDb()); // also empties every rate counter
 
   const ask = async (headers: Record<string, string>) => {
     const res = await t
