@@ -69,6 +69,14 @@ describe('Query plans (e2e)', () => {
         maxPrice: 1000 * ((i % 50) + 1),
         inStock: i % 3 !== 0,
         hasDiscount: i % 4 === 0,
+        // 12 products, all published, have the smallest size.
+        choices: [
+          {
+            sizeKey: i % 50 === 3 ? '0-3m' : '2-3y',
+            colorKey: 'blue',
+            inStock: i % 3 !== 0,
+          },
+        ],
         createdAt,
         updatedAt: createdAt,
       };
@@ -244,6 +252,29 @@ describe('Query plans (e2e)', () => {
     expect(main.keysRead).toBeLessThanOrEqual(1);
   });
 
+  it('a size that few products have reads only those products', async () => {
+    const queries = await captureQueries(connection(), () =>
+      t.http().get(`/store/products?limit=${PAGE}&size=0-3m`).expect(200),
+    );
+    const main = onlyFind(queries, 'products');
+
+    // Without its index: every published product (480), to find 12.
+    expect(main.returned).toBe(12);
+    expect(main.docsRead).toBeLessThanOrEqual(12);
+    expect(main.sortInMemory).toBe(false);
+  });
+
+  it('two sizes are two sorted runs, merged: no sort in memory', async () => {
+    const queries = await captureQueries(connection(), () =>
+      t.http().get(`/store/products?limit=${PAGE}&size=0-3m,2-3y`).expect(200),
+    );
+    const main = onlyFind(queries, 'products');
+
+    expect(main.plan).not.toContain('COLLSCAN');
+    expect(main.sortInMemory).toBe(false);
+    expect(main.docsRead).toBeLessThanOrEqual((PAGE + 1) * 2);
+  });
+
   it('the admin brand filter (all statuses) does not sort in memory either', async () => {
     const token = await t.loginAsAdmin();
     const queries = await captureQueries(connection(), () =>
@@ -287,6 +318,8 @@ describe('Query plans (e2e)', () => {
         { status: 1, searchText: 1 }, // suggestions
         { status: 1, searchTextAr: 1 }, // suggestions typed in Arabic
         { status: 1, brandKey: 1, createdAt: -1, _id: -1 }, // brand filter
+        // size and age filters (website, Step 2)
+        { status: 1, 'choices.sizeKey': 1, createdAt: -1, _id: -1 },
         { imageIds: 1 }, // "is this upload still used?" (Phase 7 cleanup)
       ]
         .map((k) => JSON.stringify(k))

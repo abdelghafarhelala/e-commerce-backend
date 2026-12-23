@@ -233,6 +233,18 @@ ProductSchema.index({ status: 1, searchTextAr: 1 });
  */
 ProductSchema.index({ status: 1, brandKey: 1, createdAt: -1, _id: -1 });
 /**
+ * Size and age filters, newest first (website, Step 2). When few products
+ * match, the date index above reads the whole shop to find them; this one
+ * reads that size only. Measured with 100,000 products (docs/11-performance.md),
+ * which is also why color, gender, season and price have none.
+ */
+ProductSchema.index({
+  status: 1,
+  'choices.sizeKey': 1,
+  createdAt: -1,
+  _id: -1,
+});
+/**
  * Phase 7 cleanup: "does any product still show this upload?" A multikey
  * index (one entry per image id). Used by the nightly job only, but it
  * must never read 100,000 products to answer.

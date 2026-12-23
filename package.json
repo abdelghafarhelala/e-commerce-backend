@@ -38,6 +38,7 @@
     "migrate:string-refs": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only string-refs-to-objectid",
     "bench": "node bench/storefront.mjs",
     "bench:explain": "node bench/explain.mjs",
+    "bench:filters": "ts-node -r tsconfig-paths/register bench/filters.ts",
     "migrate:product-summary": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only product-summary",
     "migrate:product-search-text": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only product-search-text",
     "migrate:drop-unused-indexes": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only drop-unused-indexes",
