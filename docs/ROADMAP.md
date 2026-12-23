@@ -266,6 +266,8 @@ Also review the existing `ProductVariantSchema.index({ product, price, stock, is
 
 📄 Guide for part 1, the admin dashboard: [frontend-1-dashboard.md](./frontend-1-dashboard.md). Done before Phase 12, which is paused. The code lives in its own repository.
 
+📄 Guide for part 2, the website: [frontend-2-website.md](./frontend-2-website.md).
+
 ---
 
 ## Phase 12 — Learn SQL / PostgreSQL (≈ 3–4 weeks, important for jobs)

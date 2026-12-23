@@ -312,7 +312,7 @@ If Stitch changes only one screen, select each of the others and paste it again.
 - [ ] Is the Arabic Egyptian, and is the page really mirrored?
 - [ ] Is every text easy to read, also on the sky blue and the soft colors?
 
-Save each approved picture in [screens](./screens) (`S1-home.png`, `S4-product.png`, ...). Then [DESIGN.md](./DESIGN.md) gets the new rules: white instead of cream, sky blue instead of yellow, the age colors and the growth ruler.
+The approved pictures are in [screens](./screens) (`S01` to `S35`), with what to fix while building. The plan is in [frontend-2-website.md](../frontend-2-website.md).
 
 ## What the backend and the dashboard need
 
