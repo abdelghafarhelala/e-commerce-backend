@@ -22,7 +22,8 @@ const PURPOSE_OF: Record<ImageOwnerKind, UploadPurpose> = {
  * fails, the claim is rolled back too, and the other way round.
  *
  * Rule: one image, one owner. That makes cleanup (Step 7) simple: an image
- * is used if and only if `attachedTo` is set (or an order shows it).
+ * is used if and only if `attachedTo` is set (or an order shows it). Only the
+ * sample data breaks it, so the cleanup also looks at what is really shown.
  */
 @Injectable()
 export class ImageAttachmentsService {
@@ -35,12 +36,17 @@ export class ImageAttachmentsService {
    * Makes `ids` (in this order) the images of the owner: checks them,
    * claims them, and frees the owner's images that are not in the list any
    * more. Returns their public links, in the same order.
+   *
+   * `shown`: what the owner shows now, read in the same transaction. Those may
+   * stay, even when another owner has them: the sample data shares pictures.
+   * Only a NEW use of somebody else's image is refused.
    */
   async replace(
     kind: ImageOwnerKind,
     ownerId: Types.ObjectId,
     ids: string[],
     session: ClientSession,
+    shown: Types.ObjectId[],
   ): Promise<ImageSetItem[]> {
     const owner = { kind, id: ownerId };
     const objectIds = ids.map((id) => new Types.ObjectId(id));
@@ -73,10 +79,11 @@ export class ImageAttachmentsService {
         { imageIds: wrongPurpose },
       );
     }
-    const inUse = ids.filter((id) => {
+    const ofOthers = ids.filter((id) => {
       const at = byId.get(id)!.attachedTo;
       return at && !(at.kind === kind && at.id.equals(ownerId));
     });
+    const inUse = ofOthers.filter((id) => !shown.some((s) => s.equals(id)));
     if (inUse.length) {
       throw this.inUse(inUse);
     }
@@ -84,9 +91,10 @@ export class ImageAttachmentsService {
     // Claim: ONE update whose filter repeats the rules. If another request
     // claimed one of them since we read it, fewer match: 409, and the
     // transaction (with this owner's save) is rolled back.
+    const toClaim = objectIds.filter((id) => !ofOthers.includes(id.toString()));
     const claimed = await this.uploads.updateMany(
       {
-        _id: { $in: objectIds },
+        _id: { $in: toClaim },
         status: UploadStatus.Ready,
         $or: [
           { attachedTo: null },
@@ -96,7 +104,7 @@ export class ImageAttachmentsService {
       { $set: { attachedTo: owner, orphanedAt: null } },
       { session },
     );
-    if (claimed.matchedCount !== ids.length) {
+    if (claimed.matchedCount !== toClaim.length) {
       throw this.inUse(ids);
     }
     await this.freeAllBut(kind, [ownerId], objectIds, session);

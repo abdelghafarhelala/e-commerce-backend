@@ -124,11 +124,15 @@ export class ProductsService {
     imageIds: string[],
     session: ClientSession,
   ) {
+    const now = await this.productModel
+      .findById(productId, { imageIds: 1 }, { session })
+      .lean();
     const imageSet = await this.attachments.replace(
       'product',
       productId,
       imageIds,
       session,
+      now?.imageIds ?? [],
     );
     return {
       imageIds: imageIds.map((id) => new Types.ObjectId(id)),
@@ -144,11 +148,15 @@ export class ProductsService {
     imageIds: string[],
     session: ClientSession,
   ) {
+    const now = await this.variantModel
+      .findById(variantId, { imageIds: 1 }, { session })
+      .lean();
     const imageSet: ImageSetItem[] = await this.attachments.replace(
       'variant',
       variantId,
       imageIds,
       session,
+      now?.imageIds ?? [],
     );
     return {
       imageIds: imageIds.map((id) => new Types.ObjectId(id)),
