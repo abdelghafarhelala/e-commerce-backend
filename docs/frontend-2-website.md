@@ -49,7 +49,7 @@ Product list and page, search suggestions, category tree, a cart without login (
 
 ## Decisions
 
-My recommendation is always **A**. Tell me if you want another one.
+**Decided (December 2026): option A in each.**
 
 | # | Question | Options |
 |---|---|---|
