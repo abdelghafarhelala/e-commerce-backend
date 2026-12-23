@@ -42,6 +42,8 @@ One value:
 | `minHeightCm`, `maxHeightCm` | the child's height, 30 to 200: both, or none (`null`) | `null` |
 | `hex` | `null` | required, `"#BFE3F7"` |
 
+Shoppers read both lists, without a login, from `GET /store/filters` ([05-products.md](./05-products.md)).
+
 The starter sizes have **no heights**: they come from the supplier's size chart, not from us.
 
 ## Auth
@@ -88,6 +90,6 @@ Duplicate name/slug → `409`. Deleting one that sizes use, or changing its slug
 ## What happens to products when a list changes
 
 - **A new name** shows on every product at once: products keep the key, not the name. Their English text in `options` is updated in the same transaction.
-- **A new value** ("XL") is picked at once for variants that already had exactly this typed text and no key.
+- **A new value** ("XL") is picked at once for variants that already had exactly this typed text and no key. Their products are then found by the size and color filters too.
 - **Orders never change.** They keep the names as they were on the day of the order.
 - The lists are cached in Redis (10 minutes) and forgotten on every change, together with the cached product pages.

@@ -8,13 +8,13 @@ How the catalog stays fast with 100,000 products, and how we check that it does.
 |------|------|
 | [`src/products/schemas/product.schema.ts`](../src/products/schemas/product.schema.ts) | The product indexes, each with the query it serves (ESR order) |
 | [`src/common/pagination/cursor.ts`](../src/common/pagination/cursor.ts) | Cursor pagination: `encodeCursor` / `decodeCursor` (400 `INVALID_CURSOR`), `cursorFilter`, `NEWEST_FIRST`, `toCursorPage` (the "limit + 1" trick) |
-| [`src/products/product-summary.ts`](../src/products/product-summary.ts) | `computeProductSummary()`: `minPrice`, `maxPrice`, `inStock`, `hasDiscount` from a product's variants |
+| [`src/products/product-summary.ts`](../src/products/product-summary.ts) | `computeProductSummary()`: `minPrice`, `maxPrice`, `inStock`, `hasDiscount`, `choices` from a product's variants |
 | [`src/products/product-summary.service.ts`](../src/products/product-summary.service.ts) | `refresh()` (in the same transaction as the change), `afterStockChange()`, nightly `checkAll()`. Also deletes the cached product page |
 | [`src/common/text/search-text.ts`](../src/common/text/search-text.ts) | `normalizeSearchText()`: lowercase, Arabic vowel marks and tatweel removed, أ إ آ ٱ → ا, ى → ي, ة → ه |
 | [`src/cache/cache.service.ts`](../src/cache/cache.service.ts) | Redis cache-aside: `getOrBuild()` (TTL ±10%, one rebuild at a time), `invalidate()` (after the commit), `invalidatePrefix()`. Redis errors → ask MongoDB |
 | [`src/cache/cache.module.ts`](../src/cache/cache.module.ts) | The cache's own fail-fast Redis connection (`CACHE_REDIS`) |
-| [`src/database/migrations/`](../src/database/migrations) | `migrate:product-summary`, `migrate:product-search-text`, `migrate:drop-unused-indexes`, `migrate:product-brand-key` |
-| [`bench/`](../bench) | `npm run bench` (autocannon load test, p50/p95/p99), `npm run bench:explain` (the plan of every database question), `index-write-cost.mongosh.js`, and every result in `bench/results/` |
+| [`src/database/migrations/`](../src/database/migrations) | `migrate:product-summary`, `migrate:product-search-text`, `migrate:drop-unused-indexes`, `migrate:product-brand-key`, `migrate:product-choices` |
+| [`bench/`](../bench) | `npm run bench` (autocannon load test, p50/p95/p99), `npm run bench:explain` (the plan of every database question), `npm run bench:filters` (the website's filters, with and without each index), `index-write-cost.mongosh.js`, and every result in `bench/results/` |
 
 ## Indexes
 
@@ -30,6 +30,7 @@ Products (each one used; the list is pinned by `test/query-plans.e2e-spec.ts`):
 | `{status, searchText}` | Suggestions (anchored prefix), English letters |
 | `{status, searchTextAr}` | Suggestions, Arabic letters (website, Step 1) |
 | `{status, brandKey, createdAt: -1, _id: -1}` | Brand filter (storefront; the admin list asks `status $in [all]` to use it too) |
+| `{status, choices.sizeKey, createdAt: -1, _id: -1}` | Size and age filters (website, Step 2) |
 | `{slug}` unique | Product page; unique slugs |
 
 Variants: `{product}` and `{sku}` (unique). Removed in Step 9 (unused): products `{status}`, `{category}`, `{brand}`, `{name}`, `{category, brand, status}`; variants `{product, price, stock, isActive}`.
@@ -59,10 +60,48 @@ Variants: `{product}` and `{sku}` (unique). Removed in Step 9 (unused): products
 | Key | TTL | Deleted when |
 |---|---|---|
 | `{QUEUE_PREFIX}:cache:option-lists` | 10 min ±10% | Any change to a size or a color (the product pages go too) |
+| `{QUEUE_PREFIX}:cache:store-numbers:<hash of the filters>` | 60 s ±10% | Never: it expires. Almost every sale could change a number |
 | `{QUEUE_PREFIX}:cache:categories:tree` | 10 min ±10% | Any category create, update or delete |
 | `{QUEUE_PREFIX}:cache:product:<slug>` | 10 min ±10% | `ProductSummaryService.refresh()` (every product, variant and stock-crossing-zero change), the old slug on a slug change, every product page on any category change, the nightly fix |
 
 Rules: only answers that are the same for everyone (never a cart or an order); save in MongoDB first, then delete the note, after the commit; never cache a 404. If Redis is down, every request asks MongoDB, with at most one warning in the log every 10 s.
+
+## The website's filters (Step 2)
+
+Measured with `npm run bench:filters`: 100,000 made-up products (about 80,000 published) in a throwaway database, on a laptop, one request at a time, 9 times each. All numbers: [`bench/results/filters.json`](../bench/results/filters.json).
+
+**The list** (20 products). "Read" is how many products MongoDB opened:
+
+| Filters | No new index | With the size index |
+|---|---|---|
+| One size | read 70, 3.3 ms | read 21, 2.9 ms |
+| Size + color + in stock | read 872, 4.6 ms | read 317, 3.7 ms |
+| Main category + size | read 60, 3.2 ms | read 107, 3.1 ms |
+| Six filters, few found | read 79,884, 95 ms (p95 318) | read 10,000, 17 ms (p95 92) |
+| Size, no color, few found | read 79,884, 113 ms (p95 317) | read 10,000, 22 ms (p95 105) |
+| Nothing found | read 79,884, 88 ms (p95 262) | read 10,000, 17 ms (p95 94) |
+| A rare color, no size | read 11,865, 20 ms (p95 101) | the same (p95 109) |
+
+Common filters were fast already: walking the newest products finds 20 matches soon. The slow case is **few matches**: then MongoDB reads the whole shop. The size index makes it read one size.
+
+**One index, not three.** Each index is one more thing to update on every save:
+
+| Candidate | Size | Saving 3,000 products (137 ms without) | Decision |
+|---|---|---|---|
+| `choices.sizeKey` | 11.3 MB | 180 ms | **Added.** Parents choose by size or age first, and it brings the slow lists to about the 100 ms goal |
+| `choices.colorKey` | 3.8 MB | 154 ms | No. It helps only when a color is picked; without one the slow list stays at 367 ms |
+| size + color + stock in one | 17.6 MB | 243 ms | No. The fastest list, but the most expensive save, and every sold-out size would change it |
+
+**The numbers** read every matching product; no index avoids that, because every one must be counted:
+
+| Filters | 100,000 products | 3,000 products |
+|---|---|---|
+| None | 736 ms | 27 ms |
+| Main category | 142 ms | 6 ms |
+| Size + color + in stock | 285 ms (202 with the size index) | 9 ms |
+| Main category + size + girl | 82 ms | 4 ms |
+
+So they are kept in Redis for a minute: one visitor pays, the others get the note. If the shop ever has tens of thousands of products, this is the first place to look.
 
 ## Speed goals (p95, 20 connections, 100,000 products)
 
@@ -85,6 +124,8 @@ To measure: `npm run build`, `APP_ROLE=api npm run start:prod`, then `npm run be
 | `test/query-count.e2e-spec.ts` | A request asks more database questions for a longer list (N+1) |
 | `test/product-summary.e2e-spec.ts` | A write path leaves `minPrice` / `inStock`... out of date |
 | `test/storefront-cursor.e2e-spec.ts`, `test/storefront-search.e2e-spec.ts` | Paging or search contracts break |
+| `test/storefront-filter-numbers.e2e-spec.ts` | A number beside a filter is not what the list shows after picking it |
+| `test/product-choices.e2e-spec.ts` | A write path leaves the copied sizes and colors out of date |
 | `test/cache.e2e-spec.ts` | A cached answer stays stale after a change, the stampede lock fails, or the app fails without Redis |
 
 ## Flutter contract

@@ -15,6 +15,9 @@ src/products/
            create-variant.dto.ts, update-variant.dto.ts
            adjust-inventory.dto.ts
            inventory-movements-query.dto.ts
+  product-match.ts           (the filters every list shares)
+  store-filters.ts, store-filters.service.ts, store-numbers.ts
+                             (the website's filters, and their numbers)
   products.controller.ts
   products.service.ts
   products.module.ts
@@ -58,17 +61,19 @@ Money is always **integer cents** (e.g. `19999` = $199.99).
 | `minPrice`, `maxPrice` | **read-only summary** (Phase 6): cheapest / most expensive **active** variant **after discount**; null when no active variant |
 | `inStock` | **read-only summary**: ≥1 active variant with `stock > 0` |
 | `hasDiscount` | **read-only summary**: product discount, or ≥1 active variant with its own discount |
+| `choices` | **internal summary** (website, Step 2), never in an answer: `[{ sizeKey, colorKey, inStock }]`, one for each size + color of the **active** variants. The store's filters read it |
 | timestamps | yes |
 
 ### The variant summary (Phase 6, Step 5)
 
-`minPrice`, `maxPrice`, `inStock` and `hasDiscount` are **copies** of the variants, so list filters read products only (no `$lookup`).
+`minPrice`, `maxPrice`, `inStock`, `hasDiscount` and `choices` are **copies** of the variants, so list filters read products only (no `$lookup`).
 
 - Computed by **one** function, `computeProductSummary` ([product-summary.ts](../src/products/product-summary.ts)), and saved only by `ProductSummaryService.refresh(productId, session)`.
 - Every write that can change them calls `refresh` **in the same transaction**: product create / update, archive, variant add / edit / delete, inventory adjust, checkout, cancel (also the payment-deadline release), late-payment re-reservation.
 - Stock writes call it only when a variant **crosses 0** (`afterStockChange`), so normal checkouts stay cheap.
 - A nightly job (`check-product-summaries`, 03:30 shop time) recomputes all of them, logs each wrong one (`summary was wrong: stored …, expected …`) and fixes it. A log line means a write path forgot `refresh`.
-- `npm run migrate:product-summary` fills them for existing data (idempotent). The seed fills them with the same function.
+- A new value in the list of sizes or colors can be picked for many variants at once: `refreshMany`, in that transaction.
+- `npm run migrate:product-summary` and `npm run migrate:product-choices` fill them for existing data (idempotent). The seed fills them with the same function.
 
 ## Variant fields
 
@@ -206,6 +211,82 @@ GET /products?search=nike&category=<id>&brand=Nike&minPrice=10000&maxPrice=25000
 ```
 
 `quantity` is signed and required; `type` defaults to `adjustment`. Rejects zero quantity and negative resulting stock.
+
+## The store's filters (website, Step 2)
+
+Public, no login. Both routes take the **same** filters, so the numbers and the list always speak about the same products.
+
+| Route | Answer |
+|---|---|
+| `GET /store/products?<filters>` | The list, as before: `{ data, nextCursor, hasMore }` ([07-cart.md](./07-cart.md)) |
+| `GET /store/filters?<filters>` | Every size, color, age... with its number, and `total` for "show 14 products" |
+
+### The filters
+
+Inside one filter: **or**. Between filters: **and**. Several values: `size=6-9m,9-12m` (or `size=6-9m&size=9-12m`). An empty one (`size=`) is not used.
+
+| Parameter | Values | Finds |
+|---|---|---|
+| `size` | keys of the size list, at most 50 | Products with an active variant in one of them |
+| `color` | keys of the color list, at most 50 | The same, for colors |
+| `age` | `0-3m`, `3-6m`, `6-12m`, `1-3y`, `3-7y` | Every size of that age. With `size` too: the sizes that are in both |
+| `gender` | `girl`, `boy`, `both` | `girl` and `boy` also find `both`. `both` finds only products made for both |
+| `season` | `summer`, `winter`, `all_year` | `summer` and `winter` also find `all_year` |
+| `minPrice`, `maxPrice` | piasters | The "from" price on the card (after discount) |
+| `hasDiscount=true` | | On sale |
+| `inStock=true` | | **In stock in the chosen size and color.** Without a size or color: any variant |
+| `category` | category id | This category **and everything inside it**, at any depth. (The admin list: this category only) |
+| `brand`, `search` | | As in the admin list above |
+
+- **One variant must be all of it.** `size=6-9m&color=blue&inStock=true` asks for one variant that is 6-9 months, and blue, and in stock. A blue one in another size does not count. MongoDB's word for this is `$elemMatch`.
+- **Old products** that don't say it (`gender`, `season` or the size key is `null`) stay in the list, but are in **no** choice of that filter. We don't guess: a dress under "boy" is worse than a missing one. The cure is to fill the field in the dashboard.
+- A size or color that is in no list (an old link) finds nothing. It is not an error. An unknown `age`, `gender` or `season` is a `400`.
+
+### The numbers
+
+A number says how many products she would see **after picking that choice**. So each filter's own numbers ignore that filter, and respect all the others: with "blue" picked, "red" still shows how many red ones there are.
+
+```http
+GET /v1/store/filters?color=blue&inStock=true
+```
+
+```json
+{
+  "statusCode": 200,
+  "message": "filters retrieved successfully",
+  "data": {
+    "total": 14,
+    "sizes": [
+      { "key": "6-9m", "name": "6-9 months", "nameAr": "6-9 شهور", "order": 3, "ageGroup": "6-12m", "minHeightCm": null, "maxHeightCm": null, "count": 5 }
+    ],
+    "colors": [
+      { "key": "blue", "name": "Blue", "nameAr": "أزرق", "order": 13, "hex": "#2F6FB7", "count": 14 }
+    ],
+    "ages": [{ "key": "6-12m", "count": 8 }],
+    "genders": [{ "key": "girl", "count": 9 }, { "key": "boy", "count": 7 }, { "key": "both", "count": 2 }],
+    "seasons": [{ "key": "summer", "count": 6 }, { "key": "winter", "count": 10 }, { "key": "all_year", "count": 2 }],
+    "price": { "min": 12000, "max": 45000 }
+  }
+}
+```
+
+(Shortened: the real answer always has **every** size, color and age, also those with `count: 0`, in the order of the list.)
+
+- Products are counted, not variants. A product in two sizes counts in both, so **the numbers don't add up to `total`**, and girl + boy counts "both" twice.
+- `price`: the lowest and highest "from" price, ignoring `minPrice`/`maxPrice`. No product: both `null`.
+- **This is also the public list of sizes and colors.** `GET /store/filters` without filters gives both lists, with names, hex, age and height. One route instead of two: the filter screen needs the names and the numbers together.
+- The numbers are kept in Redis for **60 seconds**, so one can be a minute old. The names are not: a renamed color shows at once. The website may keep the answer for a minute too.
+
+### The website's addresses
+
+| The website | The API |
+|---|---|
+| `/shop?age=0-3m` | `age=0-3m` |
+| `/shop?for=girl`, `/shop?for=boy` | `gender=girl`, `gender=boy` |
+| `/shop?sale=1` | `hasDiscount=true` |
+| `/shop?season=winter` | `season=winter` |
+| `/shop?sort=newest` | nothing: newest first is the only order `/store/products` has |
+| `/shop/<category>?size=6-9m` | `category=<id>&size=6-9m`. The id comes from `/store/categories/tree`, by `slug` |
 
 ## Create body example
 
