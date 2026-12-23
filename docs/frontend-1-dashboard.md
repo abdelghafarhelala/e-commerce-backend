@@ -222,7 +222,9 @@ Most tests of the dashboard use a **pretend** backend. They are fast, but they c
 **On GitHub** they run for every pull request of `kids-store-web`, with the backend's `master`. So when a change needs both, merge the backend first.
 
 ### Step 9: Put it online
-The dashboard gets a real address at **Cloudflare**, and uses the **staging** backend. The code is ready; the clicks in Cloudflare, Railway and R2 are yours, once.
+The dashboard has a real address at **Cloudflare**, and uses the **staging** backend: https://kids-store-dashboard.abdelghafarhelala.workers.dev. Every merge to `main` puts the new version online. (done)
+
+Checked online on 23 December 2026: the login, a photo from upload to product, one counter per visitor (made-up addresses don't help), and the visitor's own address in the audit log.
 
 **How a request travels:**
 
@@ -273,7 +275,7 @@ A **Worker** is a small program that runs at Cloudflare. Ours does one thing: pa
 - [x] Products: create, edit, change stock, upload a photo from the browser
 - [x] Coupons, categories, attributes, reviews, users, audit log and jobs have screens
 - [x] A Playwright test does the main path in a real browser, in CI
-- [ ] It runs online against staging, and the rate limits still count each person separately
+- [x] It runs online against staging, and the rate limits still count each person separately
 
 ## After this: the website
 
