@@ -38,6 +38,7 @@ import { ApiException } from '../common/errors/api-exception';
 import {
   brandKeyOf,
   normalizeSearchText,
+  productSearchTexts,
   searchWords,
 } from '../common/text/search-text';
 import { AdjustInventoryDto } from './dto/adjust-inventory.dto';
@@ -231,9 +232,11 @@ export class ProductsService {
               {
                 _id: productId,
                 name: dto.name,
-                searchText: normalizeSearchText(dto.name),
+                nameAr: dto.nameAr ?? null,
+                ...productSearchTexts(dto.name, dto.nameAr),
                 slug,
                 description: dto.description,
+                descriptionAr: dto.descriptionAr,
                 ...images,
                 category: dto.category,
                 brand: dto.brand,
@@ -568,27 +571,51 @@ export class ProductsService {
    *
    * `^` + no "ignore case" option = a range in the { status, searchText }
    * index (searchText is already lowercase), so MongoDB jumps to it.
+   *
+   * Arabic letters can begin the Arabic name, or the `name` of a product
+   * made before there were two: two questions, each with its own index.
    */
   async suggest(q: string): Promise<Record<string, unknown>[]> {
     const prefix = normalizeSearchText(q);
     if (!prefix) {
       return [];
     }
-    const products = await this.productModel
-      .find(
-        {
-          status: ProductStatus.Published,
-          searchText: { $regex: `^${this.escapeRegex(prefix)}` },
-        },
-        { name: 1, slug: 1, coverImage: 1, minPrice: 1 },
-      )
-      .sort({ searchText: 1 })
-      .limit(10)
-      .lean()
-      .exec();
-    return products.map((p) => ({
-      id: p._id.toString(),
+    const fields = /\p{Script=Arabic}/u.test(prefix)
+      ? (['searchTextAr', 'searchText'] as const)
+      : (['searchText'] as const);
+    const startsWith = { $regex: `^${this.escapeRegex(prefix)}` };
+    const lists = await Promise.all(
+      fields.map(async (field) => {
+        const products = await this.productModel
+          .find(
+            { status: ProductStatus.Published, [field]: startsWith },
+            {
+              name: 1,
+              nameAr: 1,
+              slug: 1,
+              coverImage: 1,
+              minPrice: 1,
+              [field]: 1,
+            },
+          )
+          .sort({ [field]: 1 })
+          .limit(10)
+          .lean()
+          .exec();
+        return products.map((product) => ({ product, text: product[field]! }));
+      }),
+    );
+    // One list again: A to Z, and nobody twice.
+    const found = lists
+      .flat()
+      .sort((a, b) => (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
+    const byId = new Map(
+      found.map(({ product }) => [product._id.toString(), product]),
+    );
+    return [...byId].slice(0, 10).map(([id, p]) => ({
+      id,
       name: p.name,
+      nameAr: p.nameAr ?? null,
       slug: p.slug,
       coverImage: p.coverImage ?? null,
       minPrice: p.minPrice ?? null,
@@ -659,9 +686,6 @@ export class ProductsService {
     if (dto.slug) {
       payload.slug = dto.slug.trim().toLowerCase();
     }
-    if (dto.name !== undefined) {
-      payload.searchText = normalizeSearchText(dto.name);
-    }
     if (dto.brand !== undefined) {
       payload.brandKey = brandKeyOf(dto.brand);
     }
@@ -681,6 +705,20 @@ export class ProductsService {
       // A discount change changes the shown prices: product + summary in
       // one transaction.
       await this.connection.transaction(async (session) => {
+        if (dto.name !== undefined || dto.nameAr !== undefined) {
+          // Read again inside the transaction: the search text needs BOTH
+          // names, and somebody may be changing the other one right now.
+          const now = await this.productModel
+            .findById(id, { name: 1, nameAr: 1 }, { session })
+            .lean();
+          Object.assign(
+            payload,
+            productSearchTexts(
+              dto.name ?? now?.name ?? '',
+              dto.nameAr === undefined ? now?.nameAr : dto.nameAr,
+            ),
+          );
+        }
         if (dto.imageIds) {
           Object.assign(
             payload,
@@ -697,10 +735,11 @@ export class ProductsService {
         if (!updated) {
           throw new NotFoundException(`Product ${id} not found`);
         }
-        // Derived fields (searchText, brandKey) follow name/brand: not listed.
+        // Derived fields follow the names and the brand: not listed.
         const asked = Object.fromEntries(
           Object.entries(payload).filter(
-            ([field]) => field !== 'searchText' && field !== 'brandKey',
+            ([field]) =>
+              !['searchText', 'searchTextAr', 'brandKey'].includes(field),
           ),
         );
         await this.audit.record(

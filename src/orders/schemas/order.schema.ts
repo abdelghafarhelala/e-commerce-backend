@@ -36,6 +36,10 @@ export class OrderItem {
   @Prop({ required: true })
   name!: string;
 
+  /** null: bought before products had one. Show `name` instead. */
+  @Prop({ type: String, default: null })
+  nameAr!: string | null;
+
   @Prop({ required: true })
   sku!: string;
 

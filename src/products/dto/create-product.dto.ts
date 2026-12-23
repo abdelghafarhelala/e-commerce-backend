@@ -9,6 +9,7 @@ import {
   IsMongoId,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
   MinLength,
   ValidateIf,
@@ -17,12 +18,21 @@ import {
 import { Type } from 'class-transformer';
 import { DiscountType } from '../enums/discount-type.enum';
 import { ProductStatus } from '../enums/product-status.enum';
+import { Trim } from '../../common/validators/trim';
 import { CreateVariantDto } from './create-variant.dto';
 
 export class CreateProductDto {
   @IsString()
   @MinLength(1)
   name!: string;
+
+  /** Shown in Arabic. Without it (or null), `name` is shown there too. */
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  nameAr?: string | null;
 
   @IsOptional()
   @IsString()
@@ -31,6 +41,11 @@ export class CreateProductDto {
   @IsOptional()
   @IsString()
   description?: string;
+
+  /** Shown in Arabic. */
+  @IsOptional()
+  @IsString()
+  descriptionAr?: string;
 
   /** Old way (before Phase 7, Step 8): refused with 400 USE_IMAGE_IDS. */
   @Allow()

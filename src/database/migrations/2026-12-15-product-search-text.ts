@@ -1,6 +1,7 @@
 /**
- * Migration (Phase 6, Step 6): fill Product.searchText (the name in one
- * clean form, see normalizeSearchText) for every existing product.
+ * Migration (Phase 6, Step 6): fill Product.searchText (the names in one
+ * clean form, see productSearchTexts) for every existing product. Running it
+ * again today keeps the Arabic names searchable too.
  *
  * Batches of 1,000 by _id. Only writes products whose searchText is not
  * already right, so it is safe to run more than once.
@@ -9,7 +10,7 @@
  *   npm run migrate:product-search-text    # only this one, by hand
  */
 import type { Types } from 'mongoose';
-import { normalizeSearchText } from '../../common/text/search-text';
+import { productSearchTexts } from '../../common/text/search-text';
 import type { Migration } from '../migration-runner';
 
 const BATCH = 1000;
@@ -21,7 +22,9 @@ export const migration: Migration = {
     const products = db.collection<{
       _id: Types.ObjectId;
       name: string;
+      nameAr?: string | null;
       searchText?: string;
+      searchTextAr?: string | null;
     }>('products');
 
     let checked = 0;
@@ -30,7 +33,7 @@ export const migration: Migration = {
     for (;;) {
       const batch = await products
         .find(lastId ? { _id: { $gt: lastId } } : {}, {
-          projection: { name: 1, searchText: 1 },
+          projection: { name: 1, nameAr: 1, searchText: 1, searchTextAr: 1 },
         })
         .sort({ _id: 1 })
         .limit(BATCH)
@@ -40,13 +43,17 @@ export const migration: Migration = {
       checked += batch.length;
 
       const writes = batch
-        .map((p) => ({ p, value: normalizeSearchText(p.name ?? '') }))
+        .map((p) => ({ p, texts: productSearchTexts(p.name ?? '', p.nameAr) }))
         // undefined (field missing) must be written too.
-        .filter(({ p, value }) => p.searchText !== value)
-        .map(({ p, value }) => ({
+        .filter(
+          ({ p, texts }) =>
+            p.searchText !== texts.searchText ||
+            (p.searchTextAr ?? null) !== texts.searchTextAr,
+        )
+        .map(({ p, texts }) => ({
           updateOne: {
             filter: { _id: p._id },
-            update: { $set: { searchText: value } },
+            update: { $set: texts },
           },
         }));
       if (writes.length) {

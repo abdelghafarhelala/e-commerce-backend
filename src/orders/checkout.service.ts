@@ -474,6 +474,7 @@ export class CheckoutService {
         variant: variant._id,
         product: product._id,
         name: product.name,
+        nameAr: product.nameAr ?? null,
         sku: variant.sku,
         options,
         // The small picture, and which upload it is: the cleanup (Step 7)

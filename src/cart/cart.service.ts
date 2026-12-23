@@ -52,6 +52,8 @@ export interface CartLineView {
   variantId: string;
   productId: string | null;
   name: string | null;
+  /** null: the product has no Arabic name. Show `name` instead. */
+  nameAr: string | null;
   slug: string | null;
   sku: string | null;
   options: Record<string, string>;
@@ -620,6 +622,7 @@ export class CartService {
         variantId,
         productId: product ? product._id.toString() : null,
         name: product?.name ?? null,
+        nameAr: product?.nameAr ?? null,
         slug: product?.slug ?? null,
         sku: variant?.sku ?? null,
         options: (variant?.options as Record<string, string>) ?? {},
