@@ -17,6 +17,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { DiscountType } from '../enums/discount-type.enum';
+import { ProductGender, Season } from '../enums/audience.enum';
 import { ProductStatus } from '../enums/product-status.enum';
 import { Trim } from '../../common/validators/trim';
 import { CreateVariantDto } from './create-variant.dto';
@@ -76,6 +77,16 @@ export class CreateProductDto {
   @IsOptional()
   @IsEnum(ProductStatus)
   status?: ProductStatus;
+
+  /** Who it is for. null: not said. */
+  @IsOptional()
+  @IsEnum(ProductGender)
+  gender?: ProductGender | null;
+
+  /** null: not said. */
+  @IsOptional()
+  @IsEnum(Season)
+  season?: Season | null;
 
   @IsOptional()
   @ValidateIf((_, value) => value !== null)

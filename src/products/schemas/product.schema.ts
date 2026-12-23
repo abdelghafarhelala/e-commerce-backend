@@ -3,6 +3,7 @@ import { DiscountSchema } from './discount.schema';
 import { discountForApi, type Discount } from '../discount';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { Category } from '../../categories/schemas/category.schema';
+import { ProductGender, Season } from '../enums/audience.enum';
 import { ProductStatus } from '../enums/product-status.enum';
 import {
   ImageSetItemSchemaDef,
@@ -75,6 +76,13 @@ export class Product {
     default: ProductStatus.Draft,
   })
   status!: ProductStatus;
+
+  /** null: not said (every product made before the website). */
+  @Prop({ type: String, enum: ProductGender, default: null })
+  gender!: ProductGender | null;
+
+  @Prop({ type: String, enum: Season, default: null })
+  season!: Season | null;
 
   /**
    * The discount: { type, value } (percentage 1-100, or an amount in minor

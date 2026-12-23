@@ -242,6 +242,8 @@ export class ProductsService {
                 brand: dto.brand,
                 brandKey: brandKeyOf(dto.brand),
                 status: dto.status ?? ProductStatus.Draft,
+                gender: dto.gender ?? null,
+                season: dto.season ?? null,
                 ...discountFields(dto.discountType, dto.discountValue),
               },
             ],
