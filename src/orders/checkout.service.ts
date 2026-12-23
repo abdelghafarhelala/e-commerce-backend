@@ -14,6 +14,8 @@ import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
 import { RATE_LIMITS } from '../common/rate-limit/rate-limits';
 import { InventoryMovementType } from '../products/enums/inventory-movement-type.enum';
 import { ProductStatus } from '../products/enums/product-status.enum';
+import { AttributesService } from '../attributes/attributes.service';
+import { shownColor, shownSize } from '../attributes/option-lists';
 import {
   computeEffectivePrice,
   effectiveDiscountFor,
@@ -84,6 +86,7 @@ export class CheckoutService {
     private readonly summaries: ProductSummaryService,
     private readonly rateLimiter: RateLimiterService,
     private readonly coupons: CouponsService,
+    private readonly attributes: AttributesService,
     config: ConfigService,
   ) {
     this.paymentDeadlineMs =
@@ -435,6 +438,7 @@ export class CheckoutService {
       .find({ _id: { $in: variants.map((v) => v.product) } })
       .lean<LeanProduct[]>()
       .exec();
+    const lists = await this.attributes.listsFor(variants);
     const variantById = new Map(variants.map((v) => [v._id.toString(), v]));
     const productById = new Map(products.map((p) => [p._id.toString(), p]));
 
@@ -474,8 +478,12 @@ export class CheckoutService {
         variant: variant._id,
         product: product._id,
         name: product.name,
+        nameAr: product.nameAr ?? null,
         sku: variant.sku,
         options,
+        // The schema keeps their names only, not the heights.
+        size: shownSize(lists, variant.sizeKey),
+        color: shownColor(lists, variant.colorKey),
         // The small picture, and which upload it is: the cleanup (Step 7)
         // must never delete a picture an order still shows.
         ...lineImage(variant, product),

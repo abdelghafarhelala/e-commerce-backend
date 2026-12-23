@@ -36,6 +36,17 @@ export class ProductVariant {
   @Prop({ type: Map, of: String, default: {} })
   options!: Map<string, string> | Record<string, string>;
 
+  /**
+   * The size and the color picked from the lists (attributes of a kind):
+   * "6-9m", "blue". null: none, or a typed text that is not in the list.
+   * Written only by pickOptions, together with `options`.
+   */
+  @Prop({ type: String, default: null })
+  sizeKey!: string | null;
+
+  @Prop({ type: String, default: null })
+  colorKey!: string | null;
+
   /** Minor units (piasters). 15050 = 150.50 EGP. */
   @Prop({ required: true, min: 0, validate: integerMinorUnits })
   price!: number;

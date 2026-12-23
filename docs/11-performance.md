@@ -27,7 +27,8 @@ Products (each one used; the list is pinned by `test/query-plans.e2e-spec.ts`):
 | `{createdAt: -1, _id: -1}` | Admin list (every status) |
 | `{category, createdAt: -1, _id: -1}` | Admin list filtered by category |
 | `{searchText: 'text'}`, `default_language: 'none'` | Search (whole words, all of them) |
-| `{status, searchText}` | Suggestions (anchored prefix) |
+| `{status, searchText}` | Suggestions (anchored prefix), English letters |
+| `{status, searchTextAr}` | Suggestions, Arabic letters (website, Step 1) |
 | `{status, brandKey, createdAt: -1, _id: -1}` | Brand filter (storefront; the admin list asks `status $in [all]` to use it too) |
 | `{slug}` unique | Product page; unique slugs |
 
@@ -47,8 +48,8 @@ Variants: `{product}` and `{sku}` (unique). Removed in Step 9 (unused): products
 
 ## Search
 
-- `?search=` → text index on `searchText` (the cleaned name). Whole words, all of them must match. No stemming: `mugs` doesn't find `mug`.
-- `GET /store/products/suggest?q=` → up to 10 `{ id, name, slug, coverImage, minPrice }` whose cleaned name **starts with** `q`.
+- `?search=` → text index on `searchText` (the cleaned words of both names, English and Arabic). Whole words, all of them must match. No stemming: `mugs` doesn't find `mug`.
+- `GET /store/products/suggest?q=` → up to 10 `{ id, name, nameAr, slug, coverImage, minPrice }` whose cleaned name **starts with** `q`. With Arabic letters in `q`, both `nameAr` and `name` are searched (products made before `nameAr` may have an Arabic `name`).
 - Arabic: ignores vowel marks, tatweel, alef forms, ى/ي and ة/ه, on both sides.
 - Cost: grows with the number of matches, not with the size of the shop. A word nobody has costs nothing.
 - `?brand=` matches `brandKey` (the brand cleaned the same way) **exactly**: whole brand, any case, Arabic variants ignored. A brand nobody has reads nothing.
@@ -57,6 +58,7 @@ Variants: `{product}` and `{sku}` (unique). Removed in Step 9 (unused): products
 
 | Key | TTL | Deleted when |
 |---|---|---|
+| `{QUEUE_PREFIX}:cache:option-lists` | 10 min ±10% | Any change to a size or a color (the product pages go too) |
 | `{QUEUE_PREFIX}:cache:categories:tree` | 10 min ±10% | Any category create, update or delete |
 | `{QUEUE_PREFIX}:cache:product:<slug>` | 10 min ±10% | `ProductSummaryService.refresh()` (every product, variant and stock-crossing-zero change), the old slug on a slug change, every product page on any category change, the nightly fix |
 

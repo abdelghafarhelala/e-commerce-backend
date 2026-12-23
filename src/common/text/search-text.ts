@@ -32,6 +32,20 @@ export function normalizeSearchText(text: string): string {
     .replace(/\s+/g, ' ');
 }
 
+/**
+ * What a product saves for search, from its two names: `searchText` holds the
+ * words of both, `searchTextAr` only the Arabic ones (for suggestions).
+ */
+export function productSearchTexts(
+  name: string,
+  nameAr: string | null | undefined,
+): { searchText: string; searchTextAr: string | null } {
+  return {
+    searchText: normalizeSearchText(`${name} ${nameAr ?? ''}`),
+    searchTextAr: normalizeSearchText(nameAr ?? '') || null,
+  };
+}
+
 /** The unique words of the clean text, in order. */
 export function searchWords(text: string): string[] {
   const clean = normalizeSearchText(text);

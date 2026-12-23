@@ -74,7 +74,10 @@ describe('Attaching images (e2e)', () => {
       expect(p.coverImage).toBe(imageUrls(a).medium);
       expect(p.images).toEqual([imageUrls(b).medium]);
       // New app versions read every size:
-      expect(p.imageSet).toEqual([imageSetItem(a), imageSetItem(b, 800, 600)]);
+      expect(p.imageSet).toEqual([
+        { ...imageSetItem(a), colorKey: null }, // no color: photo-colors tests
+        { ...imageSetItem(b, 800, 600), colorKey: null },
+      ]);
 
       expect((await uploadOf(a)).attachedTo).toEqual(owner('product', p.id));
       expect((await uploadOf(b)).attachedTo).toEqual(owner('product', p.id));

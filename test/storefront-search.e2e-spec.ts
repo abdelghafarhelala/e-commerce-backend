@@ -120,13 +120,14 @@ describe('Storefront search (e2e)', () => {
       expect(await suggest('mug')).toEqual([]);
     });
 
-    it('answers small: at most 10, with only name, slug and price', async () => {
+    it('answers small: at most 10, with only the names, slug and price', async () => {
       const res = await t.http().get('/store/products/suggest?q=b').expect(200);
       expect(Object.keys(res.body.data[0]).sort()).toEqual([
         'coverImage',
         'id',
         'minPrice',
         'name',
+        'nameAr',
         'slug',
       ]);
     });

@@ -15,12 +15,15 @@ import { NestFactory } from '@nestjs/core';
 import { getModelToken } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { AppModule } from '../app.module';
+import type { OptionValue } from '../attributes/option-lists';
+import { STARTER_LISTS } from '../attributes/starter-lists';
 import { Attribute } from '../attributes/schemas/attribute.schema';
 import { Category } from '../categories/schemas/category.schema';
 import { DiscountType } from '../products/enums/discount-type.enum';
 import { discountFields } from '../products/discount';
 import { InventoryMovementType } from '../products/enums/inventory-movement-type.enum';
-import { brandKeyOf, normalizeSearchText } from '../common/text/search-text';
+import { brandKeyOf, productSearchTexts } from '../common/text/search-text';
+import { ProductGender, Season } from '../products/enums/audience.enum';
 import { ProductStatus } from '../products/enums/product-status.enum';
 import {
   computeProductSummary,
@@ -43,8 +46,17 @@ const NORMAL_USERS = 20;
 /** Sample product pictures, shared by all products (Phase 7, Step 8). */
 const PRODUCT_PICTURES = 12;
 
-const COLORS = ['Black', 'White', 'Red', 'Blue', 'Green', 'Grey', 'Beige'];
-const SIZES = ['XS', 'S', 'M', 'L', 'XL'];
+const COLORS = STARTER_LISTS.color.values;
+/**
+ * Usual heights in centimeters, for the sample shop only. A real shop takes
+ * them from its supplier: see starter-lists.ts.
+ */
+const HEIGHTS = [50, 62, 68, 74, 80, 86, 92, 98, 104, 110, 116, 122];
+const SIZES: OptionValue[] = STARTER_LISTS.size.values.map((size, i) => ({
+  ...size,
+  minHeightCm: HEIGHTS[i],
+  maxHeightCm: HEIGHTS[i + 1],
+}));
 const BRANDS = Array.from({ length: 25 }, () => faker.company.name());
 
 /**
@@ -76,6 +88,19 @@ const ARABIC_NAMES = [
   'مَكتبة خشب',
   'إبريق شاي',
 ];
+
+/** Arabic names for the products that faker named in English. */
+const NAMES_AR = [
+  'بيجامة قطن دبدوب',
+  'سلوبيت نجوم',
+  'فستان ورد',
+  'طقم خروج',
+  'تيشيرت قطن',
+  'بنطلون مريح',
+  'كوتشي خفيف',
+  'طاقية شتوي',
+];
+const SEASONS = Object.values(Season);
 
 /** About 4% mugs, 10% Arabic names, the rest from faker. */
 function productName(): string {
@@ -180,8 +205,8 @@ async function bootstrap() {
 
   // 3. Attributes (option keys on variants use these slugs).
   await attributeModel.insertMany([
-    { name: 'Color', slug: 'color' },
-    { name: 'Size', slug: 'size' },
+    STARTER_LISTS.color,
+    { ...STARTER_LISTS.size, values: SIZES },
   ]);
 
   // 3b. Sample pictures (Phase 7, Step 8), through the same path as an
@@ -205,6 +230,8 @@ async function bootstrap() {
 
   // 4. Categories: parents first, so children can reference parent._id.
   const leafCategoryIds: Types.ObjectId[] = [];
+  /** Things in Girls are for girls, in Boys for boys, the rest for both. */
+  const genderOf = new Map<string, ProductGender>();
   for (const [p, { main, inside }] of SEED_CATEGORIES.entries()) {
     const [parentName, parentNameAr] = main;
     const picture = categoryPictures[p];
@@ -227,6 +254,16 @@ async function bootstrap() {
       })),
     );
     leafCategoryIds.push(...created.map((c) => c._id));
+    for (const { _id } of created) {
+      genderOf.set(
+        _id.toString(),
+        parentName === 'Girls'
+          ? ProductGender.Girl
+          : parentName === 'Boys'
+            ? ProductGender.Boy
+            : ProductGender.Both,
+      );
+    }
   }
 
   // 5. Products + variants + initial-stock movements.
@@ -255,20 +292,20 @@ async function bootstrap() {
     // Phase 6 measured this exact data).
     const description = faker.commerce.productDescription();
     faker.image.urlPicsumPhotos({ width: 600, height: 600 });
-    const picture = productPictures[i % productPictures.length];
-    own(picture.id, 'product', productId);
+    // The new fields (website, Step 1) make no faker call, for the same reason.
+    const nameAr = /\p{Script=Arabic}/u.test(name)
+      ? name
+      : NAMES_AR[i % NAMES_AR.length];
     const product: Record<string, unknown> = {
       _id: productId,
       name,
+      nameAr,
       // Same function the app uses on create / rename (Phase 6, Step 6).
-      searchText: normalizeSearchText(name),
+      ...productSearchTexts(name, nameAr),
       slug,
       description,
-      // Same fields the app writes for imageIds (products.service.ts).
-      coverImage: picture.item.medium,
-      images: [],
-      imageIds: [new Types.ObjectId(picture.id)],
-      imageSet: [picture.item],
+      descriptionAr: 'قطن ناعم على بشرة الأطفال، ومريح في اللعب والنوم.',
+      season: SEASONS[i % SEASONS.length],
       category: faker.helpers.arrayElement(leafCategoryIds),
       brand: faker.helpers.weightedArrayElement(WEIGHTED_BRANDS),
       status: faker.helpers.weightedArrayElement([
@@ -286,12 +323,29 @@ async function bootstrap() {
     // Same function the app uses (brandKeyOf). Set here, not above, so the
     // faker calls stay in the same order (same data as before).
     product.brandKey = brandKeyOf(product.brand as string);
+    product.gender = genderOf.get(String(product.category));
     products.push(product);
     const productVariants: SummaryVariant[] = [];
 
     const basePrice = randomPrice(5_000, 500_000); // 50.00 - 5,000.00 EGP
     const colors = faker.helpers.arrayElements(COLORS, { min: 1, max: 2 });
     const sizes = faker.helpers.arrayElements(SIZES, { min: 1, max: 2 });
+    // One picture for each color. Same fields the app writes for imageIds and
+    // imageColors (products.service.ts).
+    const pictures = colors.map(
+      (_, c) => productPictures[(i + c) % productPictures.length],
+    );
+    for (const { id } of pictures) own(id, 'product', productId);
+    Object.assign(product, {
+      coverImage: pictures[0].item.medium,
+      images: pictures.slice(1).map(({ item }) => item.medium),
+      imageIds: pictures.map(({ id }) => new Types.ObjectId(id)),
+      imageSet: pictures.map(({ item }) => item),
+      imageColors: colors.map(({ key }, c) => ({
+        imageId: new Types.ObjectId(pictures[c].id),
+        colorKey: key,
+      })),
+    });
     let v = 0;
     for (const color of colors) {
       for (const size of sizes) {
@@ -304,7 +358,10 @@ async function bootstrap() {
           _id: variantId,
           product: productId,
           sku: `${slug.replace(/-/g, '_').toUpperCase()}_${v}`,
-          options: { color: color.toLowerCase(), size },
+          // Same fields as pickOptions (variant-options.ts).
+          sizeKey: size.key,
+          colorKey: color.key,
+          options: { color: color.name, size: size.name },
           // Bigger sizes cost a bit more: 0-10% on top of the base price.
           price:
             basePrice +

@@ -3,8 +3,10 @@ import { DiscountSchema } from './discount.schema';
 import { discountForApi, type Discount } from '../discount';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { Category } from '../../categories/schemas/category.schema';
+import { ProductGender, Season } from '../enums/audience.enum';
 import { ProductStatus } from '../enums/product-status.enum';
 import {
+  type ImageColor,
   ImageSetItemSchemaDef,
   type ImageSetItem,
 } from '../../uploads/image-set';
@@ -22,6 +24,10 @@ export class Product {
   @Prop({ required: true, trim: true })
   name!: string;
 
+  /** null: made before there were two names. Show `name` instead. */
+  @Prop({ type: String, trim: true, default: null })
+  nameAr!: string | null;
+
   @Prop({
     required: true,
     unique: true,
@@ -32,6 +38,9 @@ export class Product {
 
   @Prop({ trim: true })
   description?: string;
+
+  @Prop({ trim: true })
+  descriptionAr?: string;
 
   @Prop({ trim: true })
   coverImage?: string;
@@ -52,6 +61,22 @@ export class Product {
   @Prop({ type: [ImageSetItemSchemaDef], default: [] })
   imageSet!: ImageSetItem[];
 
+  /**
+   * Which photos belong to a color of the list. A photo that is not here
+   * shows every color. The API also says it on each item of imageSet.
+   */
+  @Prop({
+    type: [
+      {
+        imageId: { type: MongooseSchema.Types.ObjectId, required: true },
+        colorKey: { type: String, required: true },
+        _id: false,
+      },
+    ],
+    default: [],
+  })
+  imageColors!: ImageColor[];
+
   @Prop({
     type: MongooseSchema.Types.ObjectId,
     ref: Category.name,
@@ -68,6 +93,13 @@ export class Product {
     default: ProductStatus.Draft,
   })
   status!: ProductStatus;
+
+  /** null: not said (every product made before the website). */
+  @Prop({ type: String, enum: ProductGender, default: null })
+  gender!: ProductGender | null;
+
+  @Prop({ type: String, enum: Season, default: null })
+  season!: Season | null;
 
   /**
    * The discount: { type, value } (percentage 1-100, or an amount in minor
@@ -98,12 +130,19 @@ export class Product {
   hasDiscount!: boolean;
 
   /**
-   * The name in one clean form for search (Phase 6, Step 6): lowercase, no
-   * Arabic vowel marks, one alef... See normalizeSearchText. Set from the
-   * name on create / rename: never set it anywhere else.
+   * Both names in one clean form for search (Phase 6, Step 6): lowercase, no
+   * Arabic vowel marks, one alef... English first. Set by productSearchTexts
+   * on create / rename: never set it anywhere else.
    */
   @Prop({ type: String, default: '' })
   searchText!: string;
+
+  /**
+   * The Arabic name alone, in the same clean form. Suggestions look for names
+   * that BEGIN with what was typed, and searchText begins with the English one.
+   */
+  @Prop({ type: String, default: null })
+  searchTextAr!: string | null;
 
   /**
    * The brand in the same clean form (Phase 6 follow-up), so the brand
@@ -165,6 +204,8 @@ ProductSchema.index(
  * index. Published first (equality), then searchText (sort + range).
  */
 ProductSchema.index({ status: 1, searchText: 1 });
+/** The same, for what was typed in Arabic. */
+ProductSchema.index({ status: 1, searchTextAr: 1 });
 /**
  * Brand filter, newest first (ESR: status and brandKey equal, then the
  * sort). The admin list (any status) uses it too: it asks for

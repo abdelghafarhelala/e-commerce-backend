@@ -285,6 +285,7 @@ describe('Query plans (e2e)', () => {
         { category: 1, createdAt: -1, _id: -1 }, // admin list by category
         { searchText: 'text' }, // search
         { status: 1, searchText: 1 }, // suggestions
+        { status: 1, searchTextAr: 1 }, // suggestions typed in Arabic
         { status: 1, brandKey: 1, createdAt: -1, _id: -1 }, // brand filter
         { imageIds: 1 }, // "is this upload still used?" (Phase 7 cleanup)
       ]

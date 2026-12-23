@@ -30,7 +30,7 @@ const isDuplicateKey = (error: unknown) =>
 type LeanItem = WishlistItem & { _id: Types.ObjectId; createdAt: Date };
 type LeanProduct = Pick<
   Product,
-  'name' | 'slug' | 'coverImage' | 'minPrice' | 'inStock' | 'status'
+  'name' | 'nameAr' | 'slug' | 'coverImage' | 'minPrice' | 'inStock' | 'status'
 > & { _id: Types.ObjectId };
 
 @Injectable()
@@ -106,7 +106,15 @@ export class WishlistService {
     const products = await this.productModel
       .find(
         { _id: { $in: page.data.map((r) => r.product) } },
-        { name: 1, slug: 1, coverImage: 1, minPrice: 1, inStock: 1, status: 1 },
+        {
+          name: 1,
+          nameAr: 1,
+          slug: 1,
+          coverImage: 1,
+          minPrice: 1,
+          inStock: 1,
+          status: 1,
+        },
       )
       .lean<LeanProduct[]>()
       .exec();
@@ -122,6 +130,7 @@ export class WishlistService {
           productId: String(row.product),
           addedAt: row.createdAt,
           name: p?.name ?? null,
+          nameAr: p?.nameAr ?? null,
           slug: p?.slug ?? null,
           coverImage: p?.coverImage ?? null,
           price: p?.minPrice ?? null,

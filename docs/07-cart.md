@@ -19,7 +19,7 @@ src/products/pricing.ts            shared price/discount math (products + cart)
 | Method | Path | Returns |
 |--------|------|---------|
 | GET | `/store/products` | Published products only (status forced, `?status` stripped), same filters as the admin list. Paging by cursor (see below) |
-| GET | `/store/products/suggest?q=` | Search as you type: up to 10 published products whose clean name **starts with** `q`, A to Z; only `id`, `name`, `slug`, `coverImage`, `minPrice`. Empty `q` → 400 |
+| GET | `/store/products/suggest?q=` | Search as you type: up to 10 published products whose clean name **starts with** `q`, A to Z; in English or in Arabic; only `id`, `name`, `nameAr`, `slug`, `coverImage`, `minPrice`. Empty `q` → 400 |
 | GET | `/store/products/:slug` | One published product by slug; draft/archived/unknown → 404 |
 | GET | `/store/categories/tree` | Category tree |
 
@@ -56,8 +56,9 @@ All responses return the same cart view:
 
 ```json
 {
-  "items": [{ "variantId": "…", "productId": "…", "name": "…", "slug": "…", "sku": "…",
-              "options": { "size": "M" }, "image": "…", "quantity": 2,
+  "items": [{ "variantId": "…", "productId": "…", "name": "…", "nameAr": "…", "slug": "…", "sku": "…",
+              "options": { "size": "6-9 months" }, "size": { "key": "6-9m", "name": "…", "nameAr": "…", … },
+              "color": null, "image": "…", "quantity": 2,
               "unitPrice": 15050, "priceAtAdd": 14000, "lineTotal": 30100, "status": "ok" }],
   "notices": [{ "code": "PRICE_CHANGED", "variantId": "…", "oldPrice": 14000, "newPrice": 15050 }],
   "subtotal": 30100,
@@ -69,6 +70,7 @@ All responses return the same cart view:
 ```
 
 - Money is integer minor units (piasters). `subtotal`/`itemCount` count only `status: "ok"` lines.
+- `nameAr`, `size` and `color` can be `null` (no Arabic name yet, or nothing picked from the lists): show `name` and `options` then.
 - Line `status`: `ok` | `insufficient_stock` | `out_of_stock` | `unavailable` (inactive variant, unpublished or deleted product).
 - Notice codes: `PRICE_CHANGED`, `QUANTITY_EXCEEDS_STOCK` (`requested`, `available`), `OUT_OF_STOCK`, `ITEM_UNAVAILABLE`, `QUANTITY_CAPPED_ON_MERGE` (`requested`, `quantity`), `LINES_DROPPED_ON_MERGE` (`dropped`).
 
@@ -94,7 +96,7 @@ Indexes: partial unique `{ user }` (only real users: a plain unique index would 
 - **Atomic add:** `$inc` on the matching line (`$elemMatch` + positional `$`), otherwise `$push` guarded by `'items.variant': { $ne }` and `'items.49': { $exists: false }`; retried if another request pushed the line in between.
 - **User cart creation:** atomic upsert; the partial unique index turns a rare double-create into E11000, which is retried as a read.
 - **GET is safe:** reading never updates `priceAtAdd` or removes lines. `priceAtAdd` is refreshed when the line is changed.
-- **Read cost:** cart + variants (`$in`) + products (`$in`) = 3 queries for any cart size.
+- **Read cost:** cart + variants (`$in`) + products (`$in`) = 3 queries for any cart size. The names of sizes and colors come from Redis (one more query every 10 minutes).
 
 ### Merge rule (`POST /cart/merge`)
 

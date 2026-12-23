@@ -87,6 +87,9 @@ Same rhythm as before: **test first, one commit per step, a PR you merge.** When
 **You learn:** server and client components, and why we test the risky thing first.
 
 ### Step 1: Products that know their size and color (backend + dashboard)
+
+> **Backend done, dashboard form next.** What the form sends and gets: [05-products.md](./05-products.md), the lists: [06-attributes.md](./06-attributes.md), photos of a color: [12-files.md](./12-files.md). Still open: the **heights in centimeters** of each size, from your supplier's chart.
+
 - Arabic and English name and description. Girl/boy/both, season.
 - Lists of **sizes** (with centimeters) and **colors** (with both names and the color itself). A product picks from them; nobody types "blu" again.
 - Photos that belong to a color.

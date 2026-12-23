@@ -9,6 +9,7 @@ import {
   IsMongoId,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
   MinLength,
   ValidateIf,
@@ -16,13 +17,24 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { DiscountType } from '../enums/discount-type.enum';
+import { ProductGender, Season } from '../enums/audience.enum';
 import { ProductStatus } from '../enums/product-status.enum';
+import { Trim } from '../../common/validators/trim';
+import { ImageColorDto } from './image-color.dto';
 import { CreateVariantDto } from './create-variant.dto';
 
 export class CreateProductDto {
   @IsString()
   @MinLength(1)
   name!: string;
+
+  /** Shown in Arabic. Without it (or null), `name` is shown there too. */
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  nameAr?: string | null;
 
   @IsOptional()
   @IsString()
@@ -31,6 +43,11 @@ export class CreateProductDto {
   @IsOptional()
   @IsString()
   description?: string;
+
+  /** Shown in Arabic. */
+  @IsOptional()
+  @IsString()
+  descriptionAr?: string;
 
   /** Old way (before Phase 7, Step 8): refused with 400 USE_IMAGE_IDS. */
   @Allow()
@@ -51,6 +68,18 @@ export class CreateProductDto {
   @IsMongoId({ each: true })
   imageIds?: string[];
 
+  /**
+   * The photos that belong to a color; the others show every color. On update
+   * it replaces the whole list. Not sent: photos that stay keep their color.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ArrayUnique((one?: ImageColorDto) => one?.imageId)
+  @ValidateNested({ each: true })
+  @Type(() => ImageColorDto)
+  imageColors?: ImageColorDto[];
+
   @IsMongoId()
   category!: string;
 
@@ -61,6 +90,16 @@ export class CreateProductDto {
   @IsOptional()
   @IsEnum(ProductStatus)
   status?: ProductStatus;
+
+  /** Who it is for. null: not said. */
+  @IsOptional()
+  @IsEnum(ProductGender)
+  gender?: ProductGender | null;
+
+  /** null: not said. */
+  @IsOptional()
+  @IsEnum(Season)
+  season?: Season | null;
 
   @IsOptional()
   @ValidateIf((_, value) => value !== null)

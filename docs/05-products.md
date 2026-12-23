@@ -41,6 +41,10 @@ Money is always **integer cents** (e.g. `19999` = $199.99).
 |-------|--------|
 | `name`, `slug` | required; slug unique, lowercase; auto from name if omitted |
 | `description` | optional |
+| `nameAr`, `descriptionAr` | optional Arabic twins (website, Step 1). `null` removes them. Empty: show the English one |
+| `gender` | optional: `girl` \| `boy` \| `both`; `null` = not said |
+| `season` | optional: `summer` \| `winter` \| `all_year`; `null` = not said |
+| `imageColors` | optional `[{ imageId, colorKey }]`: photos that show one color. A photo that is not in it shows every color. See [12-files.md](./12-files.md) |
 | `imageIds` | upload ids (`ready`, purpose `product-image`), max 10, in order; the first is the cover. Phase 7, see [12-files.md](./12-files.md) |
 | `coverImage` / `images` / `imageSet` | **read-only copies** written from `imageIds` (medium URL of the first; mediums of the rest; every size). Sending `coverImage` or `images` → `400 USE_IMAGE_IDS` |
 | `category` | ObjectId ref Category, required; **populated** on GET list/detail/create/update responses (object with `id`, `name`, …) |
@@ -48,7 +52,8 @@ Money is always **integer cents** (e.g. `19999` = $199.99).
 | `status` | `draft` \| `published` \| `archived` (default `draft`) |
 | `discountType` | `amount` \| `percentage` \| null |
 | `discountValue` | cents if amount; 1–100 if percentage; null when none |
-| `searchText` | **read-only**: the name in one clean form for search (`normalizeSearchText`), set on create and rename |
+| `searchText` | **read-only**: the words of both names in one clean form for search (`normalizeSearchText`), set on create and rename |
+| `searchTextAr` | **read-only**: the Arabic name alone, in the same form, or null; for suggestions |
 | `brandKey` | **read-only**: the brand in the same clean form (`brandKeyOf`), or null; set on create and when `brand` changes. The brand filter matches it |
 | `minPrice`, `maxPrice` | **read-only summary** (Phase 6): cheapest / most expensive **active** variant **after discount**; null when no active variant |
 | `inStock` | **read-only summary**: ≥1 active variant with `stock > 0` |
@@ -72,7 +77,9 @@ Money is always **integer cents** (e.g. `19999` = $199.99).
 | `product` | ObjectId ref Product |
 | `sku` | unique, stored uppercase; **optional on create** — auto from product slug + sorted option values if omitted |
 | `barcode` | optional |
-| `options` | map/object e.g. `{ color, size }`; `{}` for default |
+| `sizeKey`, `colorKey` | optional: the key of a value in the lists of sizes and colors ([06-attributes.md](./06-attributes.md)). `null` = none |
+| `size`, `color` | **read-only**, in responses: the picked value itself (both names, order, height or hex), or `null` |
+| `options` | map/object e.g. `{ color, size }`; `{}` for default. Every option as English text; see below |
 | `price` | int cents, required |
 | `compareAtPrice` | optional int cents |
 | `stock` | cached qty; never negative; change via inventory adjust |
@@ -80,6 +87,21 @@ Money is always **integer cents** (e.g. `19999` = $199.99).
 | `isActive` | default `true` |
 | `imageIds` | optional upload ids (variant's own pictures); `images` / `imageSet` are read-only copies. Sending `images` → `400 USE_IMAGE_IDS` |
 | `discountType` / `discountValue` | optional override; both null → inherit product |
+
+### Size and color: picked, not typed (website, Step 1)
+
+A typed text can be "Blue", "blue" or "blu". A **key** (`"blue"`) points to one value in a list, so it is always the same color, in both languages. Until the dashboard's form sends keys, both ways work ([variant-options.ts](../src/products/variant-options.ts)):
+
+| You send | What is saved |
+|---|---|
+| `sizeKey: "6-9m"` | The key, and its English name in `options.size` (the emails, the SKU maker and today's dashboard read `options`) |
+| A key that is in no list | Nothing: `400 UNKNOWN_SIZE` with `data: { sizeKey }`, or `400 UNKNOWN_COLOR` with `data: { colorKey }` |
+| Only `options: { size: "6-9 months" }` | The text. It is exactly a listed key or name (English or Arabic, any case): that value is picked too |
+| Only `options: { size: "XL" }`, not in the list | The text as typed, `sizeKey: null`. Never guessed |
+| A key **and** a text | The key wins |
+| `sizeKey: null` | No size. The text goes too if it came from the list; a text somebody typed stays |
+
+On update, `options` replaces the **whole** map: send every option back, or leave `options` out.
 
 ## Inventory movements
 
@@ -153,7 +175,7 @@ All optional and combinable:
 | Param | Behavior |
 |-------|----------|
 | `page`, `limit` | pagination (defaults 1, 10) |
-| `search` | **whole words** in the name, **all** of them (text index on `searchText`, Phase 6). Ignores case, Arabic alef forms (أ إ آ → ا), ى/ي, ة/ه and vowel marks. On `/store/products`: no partial words (`mu` ≠ `mug`), no English plurals (`mugs` ≠ `mug`). On this admin list the **beginning** of each word is enough (`mu` finds `mug`), because the dashboard searches while typing |
+| `search` | **whole words** in the English or the Arabic name, **all** of them (text index on `searchText`, Phase 6). Ignores case, Arabic alef forms (أ إ آ → ا), ى/ي, ة/ه and vowel marks. On `/store/products`: no partial words (`mu` ≠ `mug`), no English plurals (`mugs` ≠ `mug`). On this admin list the **beginning** of each word is enough (`mu` finds `mug`), because the dashboard searches while typing |
 | `category` | ObjectId |
 | `brand` | the **whole** brand, exact (on `brandKey`, Phase 6). Ignores case, spaces around it, Arabic alef forms and vowel marks. No partial brands (`acm` ≠ `ACME`) |
 | `status` | product status |
@@ -189,17 +211,24 @@ GET /products?search=nike&category=<id>&brand=Nike&minPrice=10000&maxPrice=25000
 
 ```json
 {
-  "name": "Nike Air Max",
+  "name": "Cotton Pajamas",
+  "nameAr": "بيجامة قطن",
+  "description": "Soft cotton",
+  "descriptionAr": "قطن ناعم",
+  "gender": "girl",
+  "season": "winter",
   "category": "<categoryId>",
   "imageIds": ["<uploadId1>", "<uploadId2>"],
-  "brand": "Nike",
+  "imageColors": [{ "imageId": "<uploadId2>", "colorKey": "pink" }],
+  "brand": "Soghanan",
   "status": "published",
   "discountType": "percentage",
   "discountValue": 10,
   "variants": [
     {
-      "sku": "NIKE-AM-RED-42",
-      "options": { "color": "Red", "size": "42" },
+      "sku": "PAJAMAS-PINK-6-9M",
+      "sizeKey": "6-9m",
+      "colorKey": "pink",
       "price": 19999,
       "stock": 20,
       "discountType": "amount",

@@ -23,6 +23,20 @@ export const ImageSetItemSchemaDef = {
   _id: false,
 } as const;
 
+/** A product's photo that shows one color (the website, Step 1). */
+export interface ImageColor {
+  imageId: Types.ObjectId;
+  colorKey: string;
+}
+
+/** null: a photo of every color, or nobody said. */
+export const colorOfImage = (
+  colors: ImageColor[] | undefined,
+  imageId: Types.ObjectId | undefined,
+): string | null =>
+  colors?.find((one) => String(one.imageId) === String(imageId))?.colorKey ??
+  null;
+
 interface WithImages {
   imageIds?: Types.ObjectId[];
   imageSet?: ImageSetItem[];
@@ -32,17 +46,27 @@ interface WithImages {
 
 /**
  * The picture of a cart line or an order line: the variant's first image,
- * else the product's cover, in the SMALL size. Old products (typed URLs,
+ * else the product's first photo of the variant's color, else the product's
+ * cover, in the SMALL size. Old products (typed URLs,
  * before Phase 7) fall back to their URL, with no upload id.
  */
 export function lineImage(
-  variant: WithImages | null | undefined,
-  product: WithImages | null | undefined,
+  variant: (WithImages & { colorKey?: string | null }) | null | undefined,
+  product: (WithImages & { imageColors?: ImageColor[] }) | null | undefined,
 ): { image: string | null; imageId: Types.ObjectId | null } {
-  for (const owner of [variant, product]) {
-    const first = owner?.imageSet?.[0];
-    if (first) {
-      return { image: first.small, imageId: owner.imageIds?.[0] ?? null };
+  const ofColor = variant?.colorKey
+    ? (product?.imageIds ?? []).findIndex(
+        (id) => colorOfImage(product?.imageColors, id) === variant.colorKey,
+      )
+    : -1;
+  for (const [owner, index] of [
+    [variant, 0],
+    [product, ofColor],
+    [product, 0],
+  ] as const) {
+    const image = owner?.imageSet?.[index];
+    if (image) {
+      return { image: image.small, imageId: owner.imageIds?.[index] ?? null };
     }
   }
   return {

@@ -1,5 +1,6 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { AttributesModule } from '../attributes/attributes.module';
 import { AuthModule } from '../auth/auth.module';
 import {
   Category,
@@ -28,6 +29,7 @@ import { UploadsModule } from '../uploads/uploads.module';
       { name: Category.name, schema: CategorySchema },
     ]),
     forwardRef(() => AuthModule),
+    AttributesModule,
     ProductSummaryModule,
     UploadsModule,
   ],
