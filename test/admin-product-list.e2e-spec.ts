@@ -189,9 +189,13 @@ describe('Admin product list (e2e)', () => {
       ).body.data.map((p: { name: string }) => p.name);
     const all = await names('');
     expect(all).toEqual(['Hidden', 'One low', 'Plenty']);
-    // Unknown words are dropped, with the old paging too.
     for (const paging of ['', '&page=1']) {
-      expect(await names(`sort=stock_desc${paging}`)).toEqual(all);
+      // An order the shop doesn't have is refused...
+      await t
+        .http()
+        .get(`/store/products?sort=stock_desc${paging}`)
+        .expect(400);
+      // ...and a filter it doesn't know is dropped, with the old paging too.
       expect(await names(`stock=low${paging}`)).toEqual(all);
     }
   });

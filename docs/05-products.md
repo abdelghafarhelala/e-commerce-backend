@@ -238,7 +238,7 @@ Inside one filter: **or**. Between filters: **and**. Several values: `size=6-9m,
 | `category` | category id | This category **and everything inside it**, at any depth. (The admin list: this category only) |
 | `brand`, `search` | | As in the admin list above |
 
-**The order** (`/store/products` only): `sort=newest` (default), `price_asc` (cheapest first) or `price_desc`. By the "from" price on the card, also when a size is picked. Products with nothing for sale have no price, so they come last in both. It works with `after`, not with the old `page` (400 `INVALID_PAGINATION`), and a `nextCursor` only continues the order it came from (400 `INVALID_CURSOR`): **when she changes the order, start again from the first page.** Sorting by stock stays admin only.
+**The order** (`/store/products` only): `sort=newest` (default), `price_asc` (cheapest first) or `price_desc`. By the "from" price on the card, also when a size is picked. Products with nothing for sale have no price, so they come last in both. It works with `after`, not with the old `page` (400 `INVALID_PAGINATION`), and a `nextCursor` only continues the order it came from (400 `INVALID_CURSOR`): **when she changes the order, start again from the first page.** Any other value is a `400`; sorting by stock stays admin only.
 
 - **One variant must be all of it.** `size=6-9m&color=blue&inStock=true` asks for one variant that is 6-9 months, and blue, and in stock. A blue one in another size does not count. MongoDB's word for this is `$elemMatch`.
 - **Old products** that don't say it (`gender`, `season` or the size key is `null`) stay in the list, but are in **no** choice of that filter. We don't guess: a dress under "boy" is worse than a missing one. The cure is to fill the field in the dashboard.
