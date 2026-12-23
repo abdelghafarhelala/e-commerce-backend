@@ -30,7 +30,7 @@ export function encodeCursor(cursor: Cursor): string {
   return Buffer.from(json).toString('base64url');
 }
 
-function invalid(): ApiException {
+export function invalidCursor(): ApiException {
   return new ApiException(
     HttpStatus.BAD_REQUEST,
     'INVALID_CURSOR',
@@ -44,16 +44,16 @@ export function decodeCursor(raw: string): Cursor {
   try {
     parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
   } catch {
-    throw invalid();
+    throw invalidCursor();
   }
-  if (typeof parsed !== 'object' || parsed === null) throw invalid();
+  if (typeof parsed !== 'object' || parsed === null) throw invalidCursor();
   const { v, c, i } = parsed as Record<string, unknown>;
   if (v !== VERSION || typeof c !== 'string' || typeof i !== 'string') {
-    throw invalid();
+    throw invalidCursor();
   }
   const createdAt = new Date(c);
   if (Number.isNaN(createdAt.getTime()) || !isValidObjectId(i)) {
-    throw invalid();
+    throw invalidCursor();
   }
   return { createdAt, id: new Types.ObjectId(i) };
 }

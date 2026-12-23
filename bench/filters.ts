@@ -8,6 +8,8 @@
  *
  *   npm run bench:filters
  *
+ *   BENCH_PART=sort npm run bench:filters   # the lists sorted by price
+ *
  * Settings: BENCH_PRODUCTS (default 100000), BENCH_RUNS (default 9),
  *           BENCH_OUT=bench/results/filters.json to save the rows.
  *
@@ -25,12 +27,21 @@ import { AppModule } from '../src/app.module';
 import { STARTER_LISTS } from '../src/attributes/starter-lists';
 import { CACHE_REDIS } from '../src/cache/cache.constants';
 import { computeProductSummary } from '../src/products/product-summary';
-import { ProductsService } from '../src/products/products.service';
+import {
+  ProductsService,
+  type StorefrontListQuery,
+} from '../src/products/products.service';
 import { StoreFiltersService } from '../src/products/store-filters.service';
+import { encodePriceCursor, StoreSort } from '../src/products/store-sort';
 
 const PRODUCTS = Number(process.env.BENCH_PRODUCTS ?? 100_000);
 const RUNS = Number(process.env.BENCH_RUNS ?? 9);
+const SORT = process.env.BENCH_PART === 'sort';
 const TAIL = { createdAt: -1, _id: -1 } as const;
+const SORT_CANDIDATES: [string, Record<string, 1 | -1>][] = [
+  ['price', { status: 1, minPrice: 1, _id: -1 }],
+  ['category+price', { status: 1, category: 1, minPrice: 1, _id: -1 }],
+];
 const CANDIDATES: [string, Record<string, 1 | -1>][] = [
   ['size', { status: 1, 'choices.sizeKey': 1, ...TAIL }],
   ['color', { status: 1, 'choices.colorKey': 1, ...TAIL }],
@@ -61,8 +72,13 @@ async function main() {
       await model.createIndexes();
     }
     const products = db.collection('products');
-    // The one this bench led to: out, so the first round is the "before".
-    await products.dropIndex('status_1_choices.sizeKey_1_createdAt_-1__id_-1');
+    // The ones this bench led to: out, so the first round is the "before".
+    const names = Object.keys(await products.indexInformation());
+    for (const led of SORT
+      ? ['status_1_minPrice_1__id_-1']
+      : ['status_1_choices.sizeKey_1_createdAt_-1__id_-1']) {
+      if (names.includes(led)) await products.dropIndex(led);
+    }
 
     // ---- 1. The shop. A small generator with a fixed start: same data always.
     let state = 42;
@@ -198,6 +214,29 @@ async function main() {
       ['a rare color', { color: ['mint'] }],
       ['nothing found', { size: ['0-3m'], color: ['no-such-color'] }],
     ];
+    const cheapest = { sort: StoreSort.PriceAsc };
+    const leaf = leaves[0]._id.toString();
+    const id = new Types.ObjectId();
+    const SORT_LISTS: [string, Query & StorefrontListQuery][] = [
+      ['whole shop, cheapest', cheapest],
+      ['whole shop, most expensive', { sort: StoreSort.PriceDesc }],
+      [
+        'whole shop, halfway down',
+        {
+          ...cheapest,
+          after: encodePriceCursor(StoreSort.PriceAsc, { price: 50_000, id }),
+        },
+      ],
+      ['main category', { ...cheapest, category: parent }],
+      ['small category', { ...cheapest, category: leaf }],
+      ['one size', { ...cheapest, size: ['6-9m'] }],
+      [
+        'girl + winter + in stock',
+        { ...cheapest, gender: ['girl'], season: ['winter'], inStock: true },
+      ] as [string, Query & StorefrontListQuery],
+      ['a rare color', { ...cheapest, color: ['mint'] }],
+      ['nothing found', { ...cheapest, color: ['no-such-color'] }],
+    ];
     const NUMBERS: [string, Query][] = [
       ['no filter', {}],
       ['main category', { category: parent }],
@@ -252,7 +291,7 @@ async function main() {
     const rows: Record<string, unknown>[] = [];
     const round = async (indexes: string) => {
       const all = [
-        ...LISTS.map(
+        ...(SORT ? SORT_LISTS : LISTS).map(
           ([name, q]) =>
             [
               'list',
@@ -264,7 +303,8 @@ async function main() {
         // Without a size or a color, a new index can't change them: once.
         ...NUMBERS.filter(
           ([, q]) =>
-            q.size || !rows.some((r) => r.sizeMb || r.indexes !== indexes),
+            !SORT &&
+            (q.size || !rows.some((r) => r.sizeMb || r.indexes !== indexes)),
         ).map(
           ([name, q]) =>
             [
@@ -308,7 +348,7 @@ async function main() {
     const plain = await saveCost();
     console.log(`3,000 new products: ${plain} ms`);
 
-    for (const [name, keys] of CANDIDATES) {
+    for (const [name, keys] of SORT ? SORT_CANDIDATES : CANDIDATES) {
       await products.createIndex(keys, { name });
       await round(`+ ${name}`);
       const { indexSizes } = await db.command({ collStats: 'products' });

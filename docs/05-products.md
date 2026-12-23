@@ -187,7 +187,7 @@ All optional and combinable:
 | `minPrice` / `maxPrice` | cents; the product's **"from" price** (summary `minPrice`: cheapest active variant **after discount**) is in the range |
 | `hasDiscount=true` | summary `hasDiscount` |
 | `inStock=true` | summary `inStock` |
-| `sort` | `newest` (default), `oldest`, `price_asc`, `price_desc` (the "from" price), `stock_asc`, `stock_desc` (all active sizes together). A product with nothing for sale is last. **Not on `/store/products`** |
+| `sort` | `newest` (default), `oldest`, `price_asc`, `price_desc` (the "from" price), `stock_asc`, `stock_desc` (all active sizes together). A product with nothing for sale is last. `/store/products` has only `newest` and the two by price |
 | `stock` | `in` (a size can be bought), `low` (in stock, but ≥1 active size is at or under its `lowStockThreshold`), `out` (every active size is at 0). **Not on `/store/products`** |
 
 `sort` by price or stock, `stock` and the totals add the stock up **when asked** ([admin-product-list.ts](../src/products/admin-product-list.ts)): about half a second with 100,000 products. We don't keep a copy on the product, because every sale would then have to update it.
@@ -238,6 +238,8 @@ Inside one filter: **or**. Between filters: **and**. Several values: `size=6-9m,
 | `category` | category id | This category **and everything inside it**, at any depth. (The admin list: this category only) |
 | `brand`, `search` | | As in the admin list above |
 
+**The order** (`/store/products` only): `sort=newest` (default), `price_asc` (cheapest first) or `price_desc`. By the "from" price on the card, also when a size is picked. Products with nothing for sale have no price, so they come last in both. It works with `after`, not with the old `page` (400 `INVALID_PAGINATION`), and a `nextCursor` only continues the order it came from (400 `INVALID_CURSOR`): **when she changes the order, start again from the first page.** Any other value is a `400`; sorting by stock stays admin only.
+
 - **One variant must be all of it.** `size=6-9m&color=blue&inStock=true` asks for one variant that is 6-9 months, and blue, and in stock. A blue one in another size does not count. MongoDB's word for this is `$elemMatch`.
 - **Old products** that don't say it (`gender`, `season` or the size key is `null`) stay in the list, but are in **no** choice of that filter. We don't guess: a dress under "boy" is worse than a missing one. The cure is to fill the field in the dashboard.
 - A size or color that is in no list (an old link) finds nothing. It is not an error. An unknown `age`, `gender` or `season` is a `400`.
@@ -285,7 +287,7 @@ GET /v1/store/filters?color=blue&inStock=true
 | `/shop?for=girl`, `/shop?for=boy` | `gender=girl`, `gender=boy` |
 | `/shop?sale=1` | `hasDiscount=true` |
 | `/shop?season=winter` | `season=winter` |
-| `/shop?sort=newest` | nothing: newest first is the only order `/store/products` has |
+| `/shop?sort=newest`, `price_asc`, `price_desc` | the same `sort`, for `/store/products`. `/store/filters` ignores it |
 | `/shop/<category>?size=6-9m` | `category=<id>&size=6-9m`. The id comes from `/store/categories/tree`, by `slug` |
 
 ## Create body example

@@ -31,6 +31,7 @@ Products (each one used; the list is pinned by `test/query-plans.e2e-spec.ts`):
 | `{status, searchTextAr}` | Suggestions, Arabic letters (website, Step 1) |
 | `{status, brandKey, createdAt: -1, _id: -1}` | Brand filter (storefront; the admin list asks `status $in [all]` to use it too) |
 | `{status, choices.sizeKey, createdAt: -1, _id: -1}` | Size and age filters (website, Step 2) |
+| `{status, minPrice, _id: -1}` | Cheapest first; read from its other end, most expensive first (website) |
 | `{slug}` unique | Product page; unique slugs |
 
 Variants: `{product}` and `{sku}` (unique). Removed in Step 9 (unused): products `{status}`, `{category}`, `{brand}`, `{name}`, `{category, brand, status}`; variants `{product, price, stock, isActive}`.
@@ -40,6 +41,7 @@ Variants: `{product}` and `{sku}` (unique). Removed in Step 9 (unused): products
 ## Paging
 
 - Storefront list: `?after=<cursor>` → `{ data, nextCursor, hasMore }`. A cursor holds the last item's `createdAt` and `_id`. The next page starts right after it, so page 2,000 reads 22 index entries, like page 1.
+- `sort=price_asc` / `price_desc`: the same idea, but the cursor holds the price, the `_id` and the order it belongs to. With another order it is a 400 `INVALID_CURSOR`. If a price changes while somebody scrolls, that product can appear twice or be skipped.
 - `?page=N` still works for old app versions (the old `skip`, with a total count). `page` + `after` together → 400 `INVALID_PAGINATION`.
 - Admin lists keep `page` and the total.
 
@@ -102,6 +104,25 @@ Common filters were fast already: walking the newest products finds 20 matches s
 | Main category + size + girl | 82 ms | 4 ms |
 
 So they are kept in Redis for a minute: one visitor pays, the others get the note. If the shop ever has tens of thousands of products, this is the first place to look.
+
+## Sorting by price (website)
+
+Measured with `BENCH_PART=sort npm run bench:filters`, the same made-up shop. All numbers: [`bench/results/sort.json`](../bench/results/sort.json).
+
+| Cheapest first | Without an index | With `{status, minPrice, _id: -1}` |
+|---|---|---|
+| Whole shop | read 79,884, 89 ms (p95 306) | read 21, 3 ms (p95 4) |
+| Halfway down the list | read 79,884, 88 ms (p95 290) | read 21, 3 ms (p95 4) |
+| Main category | read 13,413, 28 ms (p95 139) | read 87, 3 ms (p95 6) |
+| Small category | read 1,690, 7 ms (p95 19) | read 966, 5 ms (p95 19) |
+| One size | read 29,905, 58 ms (p95 299) | read 48, 3 ms (p95 4) |
+| Girl + winter + in stock | read 79,884, 109 ms (p95 335) | read 64, 3 ms (p95 5) |
+| A rare color | read 79,884, 102 ms (p95 331) | read 11,307, 31 ms (p95 125) |
+| Nothing found | read 159,768, 175 ms (p95 396) | read 79,884, 134 ms (p95 142) |
+
+The index is 2.2 MB, and saving 3,000 products goes from 190 to 204 ms. **Added.** A second one with the category in it (2.5 MB, 228 ms) helps only category pages, which are at 3 to 5 ms already: **no**.
+
+"Nothing found" stays the slow case: MongoDB reads the whole shop to be sure. The numbers beside the choices keep it rare: the website can switch off a choice that would show 0.
 
 ## Speed goals (p95, 20 connections, 100,000 products)
 
