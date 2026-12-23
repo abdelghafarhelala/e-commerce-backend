@@ -1,0 +1,183 @@
+# Frontend 2: The website (Next.js + TypeScript)
+
+> Comes after [the dashboard](./frontend-1-dashboard.md), which is online. The React words (component, state, hook...) are explained there. This page explains only the new ones. If a sentence doesn't make sense, that's a bug in this guide: ask, and we fix it.
+
+This is the shop your customers see: `صغنن`, in Egyptian Arabic first and English second. They look, choose a size, pay cash or by card, and follow their order.
+
+The design is ready: 33 pictures in [design/screens](./design/screens) (`S01` to `S35`). How it was made, and its ideas: [design/stitch-website.md](./design/stitch-website.md).
+
+---
+
+## New words
+
+| Word | In plain words | In Flutter |
+|---|---|---|
+| **Next.js** | React, plus a server that prepares pages before they reach the phone | (no twin) |
+| **Server rendering** | The server sends a finished page with text and prices in it. The customer sees something at once, and Google can read it | (no twin: an app is already on the phone) |
+| **Server component** | A component that runs only on the server. Its code never travels to the phone | (no twin) |
+| **Client component** | A component that also runs in the browser, because something happens when you tap it | A normal `StatefulWidget` |
+| **Hydration** | The finished page arrives first, then React wakes it up so the buttons work | (no twin) |
+| **Cache** | Keep the finished page, and give the same one to the next visitor | `CachedNetworkImage`, for a page |
+| **SEO** | Everything that helps Google understand and show our pages | Store listing |
+| **Open Graph** | Small hidden texts that make a link in WhatsApp show a photo, a name and a price | (no twin) |
+| **Responsive** | One page that arranges itself for a phone or a computer | `LayoutBuilder` |
+| **Facet** | A filter choice with a number beside it: "6-9 شهور (14)" | (no twin) |
+| **Guest** | A customer who buys without an account | |
+
+**The biggest difference from the dashboard:** the dashboard's visitors are you and your team, so it may load for a second. A website visitor comes from a Facebook link, on a phone, maybe with slow internet, and leaves if nothing appears. So **speed and Google matter here**, and that is why we use Next.js.
+
+---
+
+## What the backend already gives us
+
+Product list and page, search suggestions, category tree, a cart without login (a guest cart that joins the account after login), coupons, favourites, reviews by real buyers, addresses, checkout with cash or card, my orders, cancelling, email verification and password reset. The web login we built for the dashboard works for customers too.
+
+## What is missing (found by reading the code)
+
+| # | Gap | What would happen | Step |
+|---|---|---|---|
+| 1 | A product has one name and one description | English names on an Arabic page | 1 |
+| 2 | Color and size are free text (`{ "size": "6-9M" }`) | "Blue", "blue" and "لبني" are three colors, so a filter can't work | 1 |
+| 3 | No girl/boy and no season on a product | Half of the filter panel is empty | 1 |
+| 4 | Photos of a color can't be chosen | Tapping "blue" still shows the brown pajamas | 1 |
+| 5 | The product list can't filter by size, color or age | Parents choose by size first | 2 |
+| 6 | An order needs an account **and** a confirmed email | A mother must open her email before buying pajamas. Many will leave | 7 |
+| 7 | One delivery price for all of Egypt | Aswan costs the same as Cairo | 7 |
+| 8 | Our emails are only in English, and their links (`/verify-email`, `/reset-password`) open a page that doesn't exist | You saw this yourself: a 404 | 8 |
+
+---
+
+## Decisions
+
+**Decided (December 2026): option A in each.**
+
+| # | Question | Options |
+|---|---|---|
+| 1 | How big is the first version? | **A. Part 1 (Steps 0 to 10) opens the shop. Part 2 adds the rest while it is already selling.** B. Everything first: opens much later, and we guess instead of learning from customers |
+| 2 | Can she buy without an account? | **A. Yes: name, mobile and address.** B. An account first: safer data, fewer orders |
+| 3 | How does a guest find her order again? | **A. A secret link on the thank-you page, plus order number and mobile together.** The number alone is never enough: anyone could try `000001`, `000002`... B. Only by calling the shop |
+| 4 | Where does it run? | **A. Try Cloudflare in Step 0 and measure.** Its [free plan](https://developers.cloudflare.com/workers/platform/limits/) gives each request 10 ms of computing time and 3 MB for the program. Next.js may need more. Then we choose between Cloudflare's paid plan ([from $5 a month](https://developers.cloudflare.com/workers/platform/pricing/)) and Railway. B. Pay from the first day |
+| 5 | How do addresses look? | **A. Arabic at `/`, English at `/en`.** Each language has its own address, so Google shows the right one. B. One address and a switch: Google sees only one language |
+| 6 | Which sizes are in the filter? | **A. The real sizes** (3-6, 6-9, 9-12 months...). The five age groups on the home page are shortcuts to several sizes. B. Only the five groups: easy, but "6-12" doesn't say if 6-9 is in stock |
+
+### Only you can answer these
+
+We can build without them, but not **open the shop** without them.
+
+| What | Needed before |
+|---|---|
+| A size chart in centimeters from your supplier | Step 4 |
+| Delivery price and days for each governorate | Step 7 |
+| Exchange and return rules (check Egyptian consumer law) | Step 8 |
+| A WhatsApp number, and who answers it | Step 3 |
+| A domain, for example `soghanan.com` (paid yearly) | Step 10 |
+| Real products and photos. Everything in the pictures is invented | Step 10 |
+
+---
+
+## Part 1: open the shop
+
+Same rhythm as before: **test first, one commit per step, a PR you merge.** When a step changes both repositories, the backend merges first.
+
+### Step 0: An empty website, online
+- `apps/website` in the `kids-store-web` repository: Next.js, strict TypeScript, the same checks and CI.
+- The new look in `packages/brand`: white page, sky blue instead of yellow, the age colors. The dashboard keeps its own colors.
+- One page with the logo, put online at once. We **measure** the computing time and the size (Decision 4).
+
+**You learn:** server and client components, and why we test the risky thing first.
+
+### Step 1: Products that know their size and color (backend + dashboard)
+- Arabic and English name and description. Girl/boy/both, season.
+- Lists of **sizes** (with centimeters) and **colors** (with both names and the color itself). A product picks from them; nobody types "blu" again.
+- Photos that belong to a color.
+- Migrations for the products you already have, in the "expand, fill, contract" way of Phase 9.
+- The dashboard's product form gets these fields.
+
+**You learn:** turning free text into real data without stopping the shop.
+
+### Step 2: Filters with numbers (backend)
+- Filter by size, color, girl/boy, season, price and "in stock". **In stock means in the chosen size.**
+- The number beside each choice. Indexes, and a measurement with many products as in Phase 6.
+
+**You learn:** facets, and why they are harder than they look.
+
+### Step 3: The frame and the home page (`S01`, `S27`, `S31`)
+- Header, bottom bar on phones, footer, two languages, right-to-left.
+- The winter banner: our own picture **without words**, one for phones and one for computers. The words are real text on top.
+- The growth ruler with the ages, categories, new products, promises.
+
+**You learn:** one page for a phone and a computer.
+
+### Step 4: Categories, list, filter, search, product (`S02` to `S09`, `S28`, `S32`, `S33`)
+- The filter lives in the address (`/pajamas?size=6-9m`), so a filtered page can be sent on WhatsApp and "back" works.
+- The product page: photos, colors, the ruler with sizes, "which size?" from height and age. Yassin's size is remembered on her phone, without an account.
+- Google and WhatsApp: titles, a photo and a price in shared links, a list of all pages for Google.
+
+**You learn:** caching pages, and showing a price that is never old.
+
+### Step 5: The cart (`S10`, `S11`, `S34`)
+- Works without login. A guest's cart joins her account after login.
+- Free-delivery line, coupon, "the price changed", "only one left".
+
+### Step 6: Accounts (`S20`, `S21`)
+- Sign up, log in, `/verify-email`, `/reset-password`, my addresses, favourites (`S22`).
+- With email and password for now. Mobile codes cost money for each message.
+
+### Step 7: Checkout (`S12` to `S14`, `S35`)
+- *Backend:* orders without an account, delivery price and days by governorate. The dashboard shows "guest" and edits the prices.
+- Protection against fake orders: limits for each visitor and each mobile number, and your staff confirms by phone before sending.
+- Cash, or card on the payment company's own page. We never see a card number.
+
+**You learn:** opening a door to everyone without opening it to abuse.
+
+### Step 8: After the order (`S15`, `S16`)
+- My orders, tracking for guests, cancelling, order again.
+- Emails in Egyptian Arabic, with links that work. Pages for delivery, exchanges and privacy.
+
+### Step 9: When things go wrong (`S23`)
+- Nothing found, no internet, loading, page not found, sold out while paying.
+- Keyboard, screen reader, large text.
+
+### Step 10: Test it like a customer, then open
+- Playwright in a real browser: a mother finds pajamas, chooses a size and pays cash, on a phone screen, in both languages.
+- Speed measured with a slow phone and slow internet.
+- A separate production: its own database, keys and domain. Staging stays for practice.
+
+---
+
+## Part 2: while the shop is selling
+
+Each is its own small step. The order can change after we hear from customers.
+
+| | What | Pictures |
+|---|---|---|
+| 11 | **عيالي**: saved children, height marks, "the next size is near" | `S18`, `S19` |
+| 12 | Banners and occasions edited from the dashboard, with dates | `S01`, `S31` |
+| 13 | Exchanges and returns asked for on the website | `S17` |
+| 14 | Reviews with fit, the child's height and photos | `S06`, `S33` |
+| 15 | "كمّلي الطقم", "قوليلي لما يرجع", gift wrap | `S06`, `S04`, `S10` |
+| 16 | Login with Google, mobile wallets (if the payment company has them) | `S21`, `S13` |
+| 17 | The app, in Flutter: you know this part already | `S24` to `S26` |
+
+A button for something in Part 2 is **not shown** in Part 1. An empty promise is worse than no button.
+
+---
+
+## Rules for every page
+
+- **No invented promises.** No "24 hours", "free returns", "1,200 orders" or "our branches" until it is true.
+- Reviews and stars come only from real buyers. With no reviews yet, we show none.
+- No countdown clocks, no "11 people are watching", no pop-up asking for an email.
+- About children we keep a first name, a birthday and a height, and a mother can delete them. Never a photo.
+- Every price, name and stock number is checked again by the backend at checkout. The page only shows them.
+
+## When Part 1 is done
+
+- [ ] A customer can buy without an account, in Arabic and English, on a phone and a computer
+- [ ] The filters show only sizes that are really in stock
+- [ ] Delivery has the right price for her governorate, before she confirms
+- [ ] A guest can follow her order, and nobody else can
+- [ ] A product link in WhatsApp shows its photo, name and price
+- [ ] Emails are in Egyptian Arabic and every link works
+- [ ] The main path is tested in a real browser, in CI
+- [ ] It is online with its own domain, database and keys

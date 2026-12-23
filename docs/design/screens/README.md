@@ -24,3 +24,19 @@ Drawn with Google Stitch in December 2026. Follow them for **layout and order**.
 | D4 products | One font: this one was drawn with another. It offers search by SKU, but the backend searches by name only |
 | D5 edit product | The save bar hides the "Variants" title and "Add variant": leave space under the content. The photo limit is the backend's (`UPLOAD_MAX_BYTES`, 10 MB by default), not 5 MB |
 | D6 login | Cream background, one font |
+
+## The website, second design (`S01` to `S35`)
+
+Drawn in Stitch in December 2026 from [stitch-website.md](../stitch-website.md). They **replace W1 to W5**. `S01` to `S23` are the phone, `S24` to `S26` only the app, `S27` and `S28` English, `S31` to `S35` the computer. All names, prices, reviews and photos in them are invented.
+
+| Screen | Fix while building |
+|---|---|
+| All | Stars are yellow, never pale blue. "في الطريق" is blue, not pink. One name for each category (`سلوبيت`, `أطقم`, `مستلزمات`) |
+| S01, S27 home | The button hides the children's boots: move them up |
+| S01, S25, S31 ages | "1-3" then "4-7" forgets a child of 3 and a half: the last group is "3-7 سنين" |
+| S05 filter | The blue circle says "أصفر" and the pink one "سماوي". Sizes are the real ones, as in S32 |
+| S12, S35 address | The arrow of the governorate field sits on top of the word |
+| S15 orders | A delivered order also needs "بدّلي أو رجّعي" (with Step 13) |
+| S24 app | The three children of the banner instead of a photo |
+| S31 home | Invented promises: 24-48 hours, free returns, 4.8 from 1,200 orders, 100% Egyptian cotton |
+| S31 to S33 footer | "فروعنا", Vodafone Cash and InstaPay only if they are true |

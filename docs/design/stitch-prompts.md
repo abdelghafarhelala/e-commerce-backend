@@ -14,6 +14,8 @@ Use the **mobile** size for W prompts and **web** for D prompts.
 
 ## Website (phone, Egyptian Arabic, right to left)
 
+> **Replaced** by [stitch-website.md](./stitch-website.md): a new look, more screens, the app and the computer. W1 to W5 stay here as history.
+
 ### W1. Home
 ```
 Mobile home page, 390px wide, for an Egyptian children's clothes shop called "صغنن". All text in Egyptian Arabic, right-to-left layout, menu icon on the right.
