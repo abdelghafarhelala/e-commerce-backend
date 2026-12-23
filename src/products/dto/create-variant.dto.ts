@@ -11,6 +11,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
   MinLength,
   ValidateIf,
@@ -27,9 +28,31 @@ export class CreateVariantDto {
   @IsString()
   barcode?: string;
 
+  /**
+   * Other options as text ({ "material": "cotton" }). On update it replaces
+   * all of them. Size and color belong in sizeKey and colorKey; their English
+   * names are added here by the server.
+   */
   @IsOptional()
   @IsTextMap()
   options?: Record<string, string>;
+
+  /**
+   * The key of a size in the list ("6-9m"). Not in the list: 400 UNKNOWN_SIZE.
+   * null: no size.
+   */
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(60)
+  sizeKey?: string | null;
+
+  /** The same for the color ("light-blue"): 400 UNKNOWN_COLOR. */
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(60)
+  colorKey?: string | null;
 
   @Type(() => Number)
   @IsInt()

@@ -33,7 +33,14 @@ import {
   toCursorPage,
 } from '../common/pagination/cursor';
 import { CacheService } from '../cache/cache.service';
+import { AttributesService } from '../attributes/attributes.service';
+import {
+  type OptionLists,
+  shownColor,
+  shownSize,
+} from '../attributes/option-lists';
 import { discountFields, discountOf } from './discount';
+import { pickOptions } from './variant-options';
 import { ApiException } from '../common/errors/api-exception';
 import {
   brandKeyOf,
@@ -113,6 +120,7 @@ export class ProductsService {
     private readonly cache: CacheService,
     private readonly attachments: ImageAttachmentsService,
     private readonly audit: AuditService,
+    private readonly attributes: AttributesService,
   ) {}
 
   /**
@@ -216,6 +224,12 @@ export class ProductsService {
           },
         ];
 
+    const lists = await this.attributes.lists();
+    const picked = variantInputs.map((input) => ({
+      ...input,
+      ...pickOptions(input, lists),
+    }));
+
     try {
       // All-or-nothing: product + every variant + their initial-stock
       // movements. If any write fails (e.g. duplicate SKU on variant 2),
@@ -252,7 +266,7 @@ export class ProductsService {
 
           // Sequential on purpose: no Promise.all inside one session.
           const variants: ProductVariantDocument[] = [];
-          for (const input of variantInputs) {
+          for (const input of picked) {
             variants.push(
               await this.createVariantDoc(
                 product._id,
@@ -290,7 +304,7 @@ export class ProductsService {
         .findById(product._id)
         .populate('category')
         .exec();
-      return this.toProductResponse(populated ?? product, variants);
+      return await this.withVariants(populated ?? product, variants);
     } catch (error) {
       this.throwIfDuplicate(error);
       throw error;
@@ -653,7 +667,7 @@ export class ProductsService {
       .find({ product: product._id, isActive: true })
       .sort({ createdAt: 1 })
       .exec();
-    return this.toStorefrontProduct(this.toProductResponse(product, variants));
+    return this.toStorefrontProduct(await this.withVariants(product, variants));
   }
 
   async findOne(id: string): Promise<Record<string, unknown>> {
@@ -662,7 +676,7 @@ export class ProductsService {
       .find({ product: product._id })
       .sort({ createdAt: 1 })
       .exec();
-    return this.toProductResponse(product, variants);
+    return await this.withVariants(product, variants);
   }
 
   async update(
@@ -772,7 +786,7 @@ export class ProductsService {
       const variants = await this.variantModel
         .find({ product: updated._id })
         .exec();
-      return this.toProductResponse(updated, variants);
+      return await this.withVariants(updated, variants);
     } catch (error) {
       if (error instanceof NotFoundException) {
         throw error;
@@ -839,7 +853,7 @@ export class ProductsService {
     const refreshed = await this.variantModel
       .find({ product: product._id })
       .exec();
-    return this.toProductResponse(product, refreshed);
+    return await this.withVariants(product, refreshed);
   }
 
   async addVariant(
@@ -851,6 +865,10 @@ export class ProductsService {
     const product = await this.findProductOrThrow(productId);
     this.assertDiscountPair(dto.discountType, dto.discountValue, 'variant');
     this.assertVariantDiscountVsPrice(dto);
+    const input = {
+      ...dto,
+      ...pickOptions(dto, await this.attributes.lists()),
+    };
 
     try {
       // Variant + its initial-stock movement: both or neither.
@@ -859,7 +877,7 @@ export class ProductsService {
         const created = await this.createVariantDoc(
           product._id,
           product.slug,
-          dto,
+          input,
           createdBy,
           session,
         );
@@ -879,7 +897,11 @@ export class ProductsService {
         );
         return created;
       });
-      return this.toVariantResponse(variant, product);
+      return this.toVariantResponse(
+        variant,
+        product,
+        await this.attributes.listsFor([variant]),
+      );
     } catch (error) {
       this.throwIfDuplicate(error);
       throw error;
@@ -915,7 +937,17 @@ export class ProductsService {
       );
     }
 
-    const payload: Record<string, unknown> = { ...dto };
+    const payload: Record<string, unknown> = {
+      ...dto,
+      ...pickOptions(dto, await this.attributes.lists(), {
+        sizeKey: variant.sizeKey,
+        colorKey: variant.colorKey,
+        options: variant.toObject({ flattenMaps: true }).options as Record<
+          string,
+          string
+        >,
+      }),
+    };
     delete payload.stock;
     delete payload.imageIds; // replaced by the claimed images below
     if (dto.sku) {
@@ -962,7 +994,11 @@ export class ProductsService {
         await this.summaries.refresh(product._id, session);
         return changed;
       });
-      return this.toVariantResponse(updated, product);
+      return this.toVariantResponse(
+        updated,
+        product,
+        await this.attributes.listsFor([updated]),
+      );
     } catch (error) {
       if (error instanceof NotFoundException) {
         throw error;
@@ -1159,6 +1195,8 @@ export class ProductsService {
           sku,
           barcode: dto.barcode,
           options,
+          sizeKey: dto.sizeKey ?? null,
+          colorKey: dto.colorKey ?? null,
           price: dto.price,
           compareAtPrice: dto.compareAtPrice,
           stock,
@@ -1208,10 +1246,12 @@ export class ProductsService {
       list.push(variant);
       byProduct.set(key, list);
     }
+    const lists = await this.attributes.listsFor(variants);
     return products.map((product) =>
       this.toProductResponse(
         product,
         byProduct.get(product._id.toString()) ?? [],
+        lists,
       ),
     );
   }
@@ -1250,24 +1290,39 @@ export class ProductsService {
     return shown;
   }
 
+  /** One product; a list of them loads the lists once (attachVariants). */
+  private async withVariants(
+    product: ProductDocument,
+    variants: ProductVariantDocument[],
+  ): Promise<Record<string, unknown>> {
+    const lists = await this.attributes.listsFor(variants);
+    return this.toProductResponse(product, variants, lists);
+  }
+
   private toProductResponse(
     product: ProductDocument,
     variants: ProductVariantDocument[],
+    lists: OptionLists,
   ): Record<string, unknown> {
     const json = product.toJSON() as unknown as Record<string, unknown>;
-    json.variants = variants.map((v) => this.toVariantResponse(v, product));
+    json.variants = variants.map((v) =>
+      this.toVariantResponse(v, product, lists),
+    );
     return json;
   }
 
   private toVariantResponse(
     variant: ProductVariantDocument,
     product: DiscountSource,
+    lists: OptionLists,
   ): Record<string, unknown> {
     // From the document, not its JSON: the JSON has the API's shape
     // (discountType, discountValue), where discountOf() finds nothing.
     const effectiveDiscount = effectiveDiscountFor(variant, product);
     return {
       ...this.variantToJson(variant),
+      size: shownSize(lists, variant.sizeKey),
+      color: shownColor(lists, variant.colorKey),
       effectiveDiscount,
       effectivePrice: computeEffectivePrice(variant.price, effectiveDiscount),
     };

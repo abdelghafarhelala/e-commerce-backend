@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AddressesModule } from '../addresses/addresses.module';
+import { AttributesModule } from '../attributes/attributes.module';
 import { AuthModule } from '../auth/auth.module';
 import { CartModule } from '../cart/cart.module';
 import { CouponsModule } from '../coupons/coupons.module';
@@ -40,6 +41,7 @@ import { Order, OrderSchema } from './schemas/order.schema';
       { name: User.name, schema: UserSchema },
     ]),
     AuthModule,
+    AttributesModule,
     CartModule,
     CouponsModule,
     AddressesModule,

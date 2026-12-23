@@ -11,6 +11,25 @@ import { OrderPaymentStatus, OrderStatus, PaymentMethod } from '../order-state';
 
 export type OrderDocument = HydratedDocument<Order>;
 
+/** The size and color as the list called them on the day of buying. */
+const PickedValueSchemaDef = {
+  key: { type: String, required: true },
+  name: { type: String, required: true },
+  nameAr: { type: String, required: true },
+};
+const PickedSizeSchema = new MongooseSchema(PickedValueSchemaDef, {
+  _id: false,
+});
+const PickedColorSchema = new MongooseSchema(
+  { ...PickedValueSchemaDef, hex: { type: String, default: null } },
+  { _id: false },
+);
+interface PickedValue {
+  key: string;
+  name: string;
+  nameAr: string;
+}
+
 /**
  * An order is a HISTORICAL RECORD. Everything shown on it is COPIED
  * (snapshotted) at checkout, never re-read from the catalog: renaming or
@@ -45,6 +64,13 @@ export class OrderItem {
 
   @Prop({ type: Object, default: {} })
   options!: Record<string, string>;
+
+  /** null: the variant had none from the list (or an old order). */
+  @Prop({ type: PickedSizeSchema, default: null })
+  size!: PickedValue | null;
+
+  @Prop({ type: PickedColorSchema, default: null })
+  color!: (PickedValue & { hex: string | null }) | null;
 
   @Prop({ type: String, default: null })
   image!: string | null;

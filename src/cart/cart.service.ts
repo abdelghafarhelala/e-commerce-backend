@@ -15,6 +15,13 @@ import {
   Types,
 } from 'mongoose';
 import { ProductStatus } from '../products/enums/product-status.enum';
+import { AttributesService } from '../attributes/attributes.service';
+import {
+  shownColor,
+  type ShownColor,
+  shownSize,
+  type ShownSize,
+} from '../attributes/option-lists';
 import {
   computeEffectivePrice,
   effectiveDiscountFor,
@@ -57,6 +64,8 @@ export interface CartLineView {
   slug: string | null;
   sku: string | null;
   options: Record<string, string>;
+  size: ShownSize;
+  color: ShownColor;
   image: string | null;
   quantity: number;
   unitPrice: number | null;
@@ -95,6 +104,7 @@ export class CartService {
     private readonly variantModel: Model<ProductVariantDocument>,
     @InjectModel(Product.name)
     private readonly productModel: Model<ProductDocument>,
+    private readonly attributes: AttributesService,
   ) {}
 
   // ===================================================================== read
@@ -546,7 +556,8 @@ export class CartService {
 
   /**
    * Step 5: recompute everything from the catalog. Exactly 2 queries for any
-   * number of items ($in), never one per item (N+1). Read-only.
+   * number of items ($in), never one per item (N+1). The names of sizes and
+   * colors come from Redis. Read-only.
    */
   private async buildView(cart: LeanCart | null): Promise<CartView> {
     const view: CartView = {
@@ -569,6 +580,7 @@ export class CartService {
       .find({ _id: { $in: variants.map((v) => v.product) } })
       .lean<LeanProduct[]>()
       .exec();
+    const lists = await this.attributes.listsFor(variants);
     const variantById = new Map(variants.map((v) => [v._id.toString(), v]));
     const productById = new Map(products.map((p) => [p._id.toString(), p]));
 
@@ -626,6 +638,8 @@ export class CartService {
         slug: product?.slug ?? null,
         sku: variant?.sku ?? null,
         options: (variant?.options as Record<string, string>) ?? {},
+        size: shownSize(lists, variant?.sizeKey),
+        color: shownColor(lists, variant?.colorKey),
         image: lineImage(variant, product).image,
         quantity: item.quantity,
         unitPrice,
