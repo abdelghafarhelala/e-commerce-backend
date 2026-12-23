@@ -47,7 +47,6 @@ import {
   brandKeyOf,
   normalizeSearchText,
   productSearchTexts,
-  searchWords,
 } from '../common/text/search-text';
 import { AdjustInventoryDto } from './dto/adjust-inventory.dto';
 import { CreateProductDto } from './dto/create-product.dto';
@@ -59,7 +58,8 @@ import {
   productTotalsPipeline,
 } from './admin-product-list';
 import { AdminProductQueryDto } from './dto/admin-product-query.dto';
-import { ProductQueryDto } from './dto/product-query.dto';
+import { buildProductMatch } from './product-match';
+import { StoreFiltersService, type StoreQuery } from './store-filters.service';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { UpdateVariantDto } from './dto/update-variant.dto';
 import { DiscountType } from './enums/discount-type.enum';
@@ -88,8 +88,10 @@ export function productPageCacheKey(slug: string): string {
   return `product:${slug}`;
 }
 
-/** Storefront list query: the admin filters minus status, plus a cursor. */
-export type StorefrontListQuery = Omit<ProductQueryDto, 'status'> & {
+/** Storefront list query: the store's filters, plus paging. */
+export type StorefrontListQuery = StoreQuery & {
+  page?: number;
+  limit?: number;
   after?: string;
 };
 
@@ -122,6 +124,7 @@ export class ProductsService {
     private readonly attachments: ImageAttachmentsService,
     private readonly audit: AuditService,
     private readonly attributes: AttributesService,
+    private readonly storeFilters: StoreFiltersService,
   ) {}
 
   /**
@@ -329,8 +332,7 @@ export class ProductsService {
   }> {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
-    const skip = (page - 1) * limit;
-    const productMatch = this.buildProductMatch(query, search);
+    const productMatch = buildProductMatch(query, search);
     const { sort = ProductSort.Newest, stock } = query;
     const byDate = sort === ProductSort.Newest || sort === ProductSort.Oldest;
     if (stock || !byDate) {
@@ -342,17 +344,26 @@ export class ProductsService {
         limit,
       });
     }
+    return this.findPage(productMatch, sort, page, limit);
+  }
 
+  /** One numbered page by date, and a count of every match. */
+  private async findPage(
+    match: Record<string, unknown>,
+    sort: ProductSort.Newest | ProductSort.Oldest,
+    page: number,
+    limit: number,
+  ) {
     const [products, total] = await Promise.all([
       this.productModel
-        .find(productMatch)
+        .find(match)
         .populate('category')
         // The same index, read from its other end.
         .sort(sort === ProductSort.Oldest ? OLDEST_FIRST : NEWEST_FIRST)
-        .skip(skip)
+        .skip((page - 1) * limit)
         .limit(limit)
         .exec(),
-      this.productModel.countDocuments(productMatch).exec(),
+      this.productModel.countDocuments(match).exec(),
     ]);
     const data = await this.attachVariants(products);
     return { data, page, totalPages: Math.ceil(total / limit) || 1 };
@@ -474,13 +485,15 @@ export class ProductsService {
         'Send either page or after, not both.',
       );
     }
-    const { after, ...filters } = query;
-    const published = { ...filters, status: ProductStatus.Published };
+    const { page, after, limit = 10 } = query;
+    // Decode first: a bad cursor is a 400 before any database work.
+    const from = after === undefined ? {} : cursorFilter(decodeCursor(after));
+    const match = await this.storeFilters.match(query);
 
     const result =
-      query.page !== undefined
-        ? await this.findAll(published)
-        : await this.findCursorPage(published, after);
+      page !== undefined
+        ? await this.findPage(match, ProductSort.Newest, page, limit)
+        : await this.findCursorPage({ ...match, ...from }, limit);
     return {
       ...result,
       data: result.data.map((product) => this.toStorefrontProduct(product)),
@@ -492,16 +505,9 @@ export class ProductsService {
    * only says "there is more", which is much cheaper than counting.
    */
   private async findCursorPage(
-    query: ProductQueryDto,
-    after: string | undefined,
+    match: Record<string, unknown>,
+    limit: number,
   ): Promise<CursorPage<Record<string, unknown>>> {
-    const limit = query.limit ?? 10;
-    const match = this.buildProductMatch(query);
-    // Decode first: a bad cursor is a 400 before any database work.
-    if (after !== undefined) {
-      Object.assign(match, cursorFilter(decodeCursor(after)));
-    }
-
     const products = await this.productModel
       .find(match)
       .populate('category')
@@ -510,81 +516,6 @@ export class ProductsService {
       .exec();
     const page = toCursorPage(products, limit);
     return { ...page, data: await this.attachVariants(page.data) };
-  }
-
-  /** The product-level filters shared by every list (no paging, no variants). */
-  private buildProductMatch(
-    query: ProductQueryDto,
-    search: 'words' | 'typing' = 'words',
-  ): Record<string, unknown> {
-    if (
-      query.minPrice !== undefined &&
-      query.maxPrice !== undefined &&
-      query.minPrice > query.maxPrice
-    ) {
-      throw new BadRequestException('minPrice cannot be greater than maxPrice');
-    }
-
-    const productMatch: Record<string, unknown> = {};
-
-    if (query.search?.trim()) {
-      // Text index on the clean name (Phase 6, Step 6). Each word in quotes:
-      // a product must contain ALL the words (without quotes, $text means
-      // ANY of them). The words only hold letters and digits, so they can't
-      // break out of the quotes.
-      const words = searchWords(query.search);
-      if (words.length && search === 'typing') {
-        // The dashboard searches at every pause in the typing: "paj" must
-        // already find "pajamas". The text index knows whole words only, so
-        // this reads every name. Fine for a few admins, not for the shop.
-        productMatch.$and = words.map((word) => ({
-          searchText: { $regex: `(^| )${word}` },
-        }));
-      } else if (words.length) {
-        productMatch.$text = {
-          $search: words.map((word) => `"${word}"`).join(' '),
-        };
-      } else {
-        productMatch._id = { $in: [] }; // only punctuation: nothing to find
-      }
-    }
-    if (query.category) {
-      if (!isValidObjectId(query.category)) {
-        throw new BadRequestException('Invalid category id');
-      }
-      productMatch.category = new Types.ObjectId(query.category);
-    }
-    const brandKey = brandKeyOf(query.brand);
-    if (brandKey) {
-      productMatch.brandKey = brandKey;
-    } else if (query.brand?.trim()) {
-      productMatch._id = { $in: [] }; // only punctuation: no brand is that
-    }
-    if (query.status) {
-      productMatch.status = query.status;
-    } else if (brandKey) {
-      // Admin list (any status): naming every status lets MongoDB use
-      // { status, brandKey, createdAt, _id } and merge the three sorted
-      // runs, instead of sorting this brand's products in memory.
-      productMatch.status = { $in: Object.values(ProductStatus) };
-    }
-
-    // Price, stock and discount read the variant SUMMARY saved on the
-    // product (Phase 6, Step 5), not the variants: no join, one collection.
-    // The price is the "from" price the shopper sees (after discount).
-    if (query.minPrice !== undefined || query.maxPrice !== undefined) {
-      const range: Record<string, number> = {};
-      if (query.minPrice !== undefined) range.$gte = query.minPrice;
-      if (query.maxPrice !== undefined) range.$lte = query.maxPrice;
-      productMatch.minPrice = range;
-    }
-    if (query.inStock === true) {
-      productMatch.inStock = true;
-    }
-    if (query.hasDiscount === true) {
-      productMatch.hasDiscount = true;
-    }
-    return productMatch;
   }
 
   /**

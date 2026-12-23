@@ -2,11 +2,13 @@ import { Module, forwardRef } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AttributesModule } from '../attributes/attributes.module';
 import { AuthModule } from '../auth/auth.module';
+import { CategoriesModule } from '../categories/categories.module';
 import {
   Category,
   CategorySchema,
 } from '../categories/schemas/category.schema';
 import { ProductSummaryModule } from './product-summary.module';
+import { StoreFiltersService } from './store-filters.service';
 import { ProductsController } from './products.controller';
 import { ProductsService } from './products.service';
 import {
@@ -30,11 +32,12 @@ import { UploadsModule } from '../uploads/uploads.module';
     ]),
     forwardRef(() => AuthModule),
     AttributesModule,
+    CategoriesModule,
     ProductSummaryModule,
     UploadsModule,
   ],
   controllers: [ProductsController],
-  providers: [ProductsService],
-  exports: [ProductsService],
+  providers: [ProductsService, StoreFiltersService],
+  exports: [ProductsService, StoreFiltersService],
 })
 export class ProductsModule {}
