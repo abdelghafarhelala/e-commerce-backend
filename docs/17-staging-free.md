@@ -156,7 +156,7 @@ On Railway you type every setting yourself, including the ones Render takes from
    NODE_ENV=production
    APP_ENV=staging
    APP_ROLE=all
-   TRUST_PROXY=1
+   TRUST_PROXY=2
    MIGRATE_ON_START=true
    NODE_OPTIONS=--max-old-space-size=320
    STORAGE_REGION=auto
@@ -168,7 +168,17 @@ On Railway you type every setting yourself, including the ones Render takes from
    Then the values from your notes, as in the table above, with your Railway address in place of the `onrender.com` one, and `BREVO_API_KEY` in place of `SMTP_URL`. Render would have created two more; make each with `openssl rand -hex 32`: `JWT_ACCESS_SECRET` and `QUEUE_DASHBOARD_PASSWORD`.
 4. **Deploy**, and check the logs as in step 6.5. Put the new address in the XPay webhook too.
 
-5. **When the dashboard is online:** add `WEB_PROXY_SECRET` (make it with `openssl rand -hex 32`). Put the same value in Cloudflare as `PROXY_SECRET`. `TRUST_PROXY` stays `1`. *Why:* [frontend-1-dashboard.md](./frontend-1-dashboard.md), Step 9.
+5. **When the dashboard is online:** add `WEB_PROXY_SECRET` (make it with `openssl rand -hex 32`). Put the same value in Cloudflare as `PROXY_SECRET`. `TRUST_PROXY` stays as it is. *Why:* [frontend-1-dashboard.md](./frontend-1-dashboard.md), Step 9.
+
+**Is `TRUST_PROXY` right?** Railway passes a request through two machines of its own, so it is `2` (measured in December 2026; `1` counted Railway's machines, not people). A host can change this, so measure it. Run this a few times:
+
+   ```bash
+   curl -s -o /dev/null -w "%header{x-ratelimit-remaining}\n" "https://YOUR-ADDRESS/v1/store/products?limit=1"
+   ```
+
+   - It goes down by one each time (299, 298, 297): right.
+   - It jumps (299, 298, 299): the number is too low.
+   - Add `-H "X-Forwarded-For: 203.0.113.1"`, with another last number each time. If it starts at 299 again and again, the number is too high: anybody can make up an address.
 
 **Limits:** the trial is $5 or 30 days, then the Free plan. The app talks to Redis all the time, so it never sleeps; if the month's credit runs out, it stops until the next month.
 

@@ -52,11 +52,15 @@ export class CategoriesService {
     imageId: string | null,
     session: ClientSession,
   ) {
+    const now = await this.categoryModel
+      .findById(categoryId, { imageId: 1 }, { session })
+      .lean();
     const [item] = await this.attachments.replace(
       'category',
       categoryId,
       imageId ? [imageId] : [],
       session,
+      now?.imageId ? [now.imageId] : [],
     );
     return {
       imageId: imageId ? new Types.ObjectId(imageId) : null,

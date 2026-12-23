@@ -49,6 +49,13 @@ describe('Attaching images (e2e)', () => {
   const updateProduct = (id: string, body: Record<string, unknown>) =>
     t.http().patch(`/products/${id}`).set(shop.admin()).send(body);
 
+  const createCategory = (body: Record<string, unknown>) =>
+    t
+      .http()
+      .post('/categories')
+      .set(shop.admin())
+      .send({ name: `C ${new Types.ObjectId().toString()}`, ...body });
+
   const imageSetItem = (id: string, width = 1200, height = 1600) => ({
     ...imageUrls(id),
     width,
@@ -247,13 +254,6 @@ describe('Attaching images (e2e)', () => {
   });
 
   describe('categories', () => {
-    const createCategory = (body: Record<string, unknown>) =>
-      t
-        .http()
-        .post('/categories')
-        .set(shop.admin())
-        .send({ name: `C ${new Types.ObjectId().toString()}`, ...body });
-
     it('imageId → image (medium URL) + imageSet; product images are refused', async () => {
       const id = await ready({ purpose: 'category-image' });
       const res = await createCategory({ imageId: id }).expect(201);
@@ -300,6 +300,73 @@ describe('Attaching images (e2e)', () => {
         .expect(200);
       await t.http().delete(`/categories/${id}`).set(shop.admin()).expect(200);
       expect((await uploadOf(b)).attachedTo).toBeNull();
+    });
+  });
+
+  /**
+   * The sample data shows one picture on many products, and only one of them
+   * owns it. Found online: such a product refused every new photo.
+   */
+  describe('a picture that several already show (the sample data)', () => {
+    /** Writes it past the rules, as the seed does. */
+    const showToo = (model: string, id: string, image: string) =>
+      t
+        .getModel<any>(model)
+        .updateOne(
+          { _id: id },
+          { imageIds: [new Types.ObjectId(image)], imageId: image },
+        );
+
+    it('a product keeps it, takes a new photo, and the owner stays the owner', async () => {
+      const [shared, photo] = [await ready(), await ready()];
+      const first = await createProduct({ imageIds: [shared] }).expect(201);
+      const { id } = (await createProduct({}).expect(201)).body.data;
+      await showToo('Product', id, shared);
+
+      const res = await updateProduct(id, { imageIds: [shared, photo] });
+      expect(res.status).toBe(200);
+      expect(res.body.data.imageIds).toEqual([shared, photo]);
+      expect((await uploadOf(photo)).attachedTo).toEqual(owner('product', id));
+      expect((await uploadOf(shared)).attachedTo).toEqual(
+        owner('product', first.body.data.id),
+      );
+
+      // Taken off: it still belongs to the other product...
+      await updateProduct(id, { imageIds: [photo] }).expect(200);
+      expect((await uploadOf(shared)).attachedTo).toEqual(
+        owner('product', first.body.data.id),
+      );
+      // ...so it can't come back: that would be a new use.
+      const again = await updateProduct(id, { imageIds: [photo, shared] });
+      expect(again.status).toBe(409);
+      expect(again.body.code).toBe('IMAGE_IN_USE');
+    });
+
+    it('a size keeps it too', async () => {
+      const [shared, photo] = [await ready(), await ready()];
+      await createProduct({ imageIds: [shared] }).expect(201);
+      const product = (await createProduct({}).expect(201)).body.data;
+      const variant = product.variants[0].id as string;
+      await showToo('ProductVariant', variant, shared);
+      const res = await t
+        .http()
+        .patch(`/products/${product.id}/variants/${variant}`)
+        .set(shop.admin())
+        .send({ imageIds: [shared, photo] });
+      expect(res.status).toBe(200);
+    });
+
+    it('a category keeps it too', async () => {
+      const shared = await ready({ purpose: 'category-image' });
+      await createCategory({ imageId: shared }).expect(201);
+      const { id } = (await createCategory({}).expect(201)).body.data;
+      await showToo('Category', id, shared);
+      const res = await t
+        .http()
+        .patch(`/categories/${id}`)
+        .set(shop.admin())
+        .send({ imageId: shared });
+      expect(res.status).toBe(200);
     });
   });
 
