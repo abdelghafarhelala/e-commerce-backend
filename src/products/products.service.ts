@@ -60,6 +60,17 @@ import {
 import { AdminProductQueryDto } from './dto/admin-product-query.dto';
 import { buildProductMatch } from './product-match';
 import { StoreFiltersService, type StoreQuery } from './store-filters.service';
+import {
+  decodePriceCursor,
+  encodePriceCursor,
+  PRICE_ORDER,
+  type PriceCursor,
+  pricedAfter,
+  type PriceSort,
+  StoreSort,
+  UNPRICED_ORDER,
+  unpricedAfter,
+} from './store-sort';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { UpdateVariantDto } from './dto/update-variant.dto';
 import { DiscountType } from './enums/discount-type.enum';
@@ -93,6 +104,7 @@ export type StorefrontListQuery = StoreQuery & {
   page?: number;
   limit?: number;
   after?: string;
+  sort?: StoreSort;
 };
 
 const OLDEST_FIRST = { createdAt: 1, _id: 1 } as const;
@@ -471,6 +483,8 @@ export class ProductsService {
    *   versions. Costs a count of every matching product.
    * - otherwise (first request, or `?after=<cursor>`): { data, nextCursor,
    *   hasMore }. No count, and a far page costs the same as page 2.
+   *
+   * `sort` by price works with cursors only: no old app asks for it.
    */
   async findPublished(
     query: StorefrontListQuery,
@@ -485,18 +499,98 @@ export class ProductsService {
         'Send either page or after, not both.',
       );
     }
-    const { page, after, limit = 10 } = query;
-    // Decode first: a bad cursor is a 400 before any database work.
-    const from = after === undefined ? {} : cursorFilter(decodeCursor(after));
-    const match = await this.storeFilters.match(query);
-
-    const result =
-      page !== undefined
-        ? await this.findPage(match, ProductSort.Newest, page, limit)
-        : await this.findCursorPage({ ...match, ...from }, limit);
+    const { page, after, limit = 10, sort = StoreSort.Newest } = query;
+    if (page !== undefined && sort !== StoreSort.Newest) {
+      throw new ApiException(
+        HttpStatus.BAD_REQUEST,
+        'INVALID_PAGINATION',
+        'Sorting by price works with after, not with page.',
+      );
+    }
+    const result = await this.findStorePage(query, {
+      page,
+      after,
+      limit,
+      sort,
+    });
     return {
       ...result,
       data: result.data.map((product) => this.toStorefrontProduct(product)),
+    };
+  }
+
+  private async findStorePage(
+    query: StoreQuery,
+    {
+      page,
+      after,
+      limit,
+      sort,
+    }: { page?: number; after?: string; limit: number; sort: StoreSort },
+  ) {
+    // Decode first: a bad cursor is a 400 before any database work.
+    if (sort !== StoreSort.Newest) {
+      const from =
+        after === undefined ? undefined : decodePriceCursor(after, sort);
+      const match = await this.storeFilters.match(query);
+      return this.findPricePage(match, sort, from, limit);
+    }
+    const from = after === undefined ? {} : cursorFilter(decodeCursor(after));
+    const match = await this.storeFilters.match(query);
+    return page !== undefined
+      ? this.findPage(match, ProductSort.Newest, page, limit)
+      : this.findCursorPage({ ...match, ...from }, limit);
+  }
+
+  /**
+   * One cursor page by price. Two questions when the first doesn't fill it:
+   * the products with a price, then the ones without. (MongoDB puts "no
+   * price" before the cheapest; a shopper expects it at the end.)
+   */
+  private async findPricePage(
+    match: Record<string, unknown>,
+    sort: PriceSort,
+    from: PriceCursor | undefined,
+    limit: number,
+  ): Promise<CursorPage<Record<string, unknown>>> {
+    const find = (
+      part: Record<string, unknown>,
+      order: Record<string, 1 | -1>,
+      count: number,
+    ) =>
+      this.productModel
+        // $and: the price filter is about the same field.
+        .find({ $and: [match, part] })
+        .populate('category')
+        .sort(order)
+        .limit(count)
+        .exec();
+
+    const rows: ProductDocument[] = [];
+    if (from?.price !== null) {
+      const after = from && { price: from.price, id: from.id };
+      rows.push(
+        ...(await find(pricedAfter(sort, after), PRICE_ORDER[sort], limit + 1)),
+      );
+    }
+    const missing = limit + 1 - rows.length;
+    if (missing > 0) {
+      rows.push(...(await find(unpricedAfter(from), UNPRICED_ORDER, missing)));
+    }
+
+    const hasMore = rows.length > limit;
+    const products = rows.slice(0, limit);
+    const last = products.at(-1);
+    return {
+      data: await this.attachVariants(products),
+      nextCursor:
+        hasMore && last
+          ? encodePriceCursor(sort, {
+              price: last.minPrice ?? null,
+              id: last._id,
+            })
+          : null,
+      hasMore,
     };
   }
 

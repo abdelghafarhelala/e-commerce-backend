@@ -15,6 +15,7 @@ import {
 import { AgeGroup } from '../../attributes/option-lists';
 import { ProductQueryDto } from '../../products/dto/product-query.dto';
 import { ProductGender, Season } from '../../products/enums/audience.enum';
+import { StoreSort } from '../../products/store-sort';
 
 /**
  * "6-9m,9-12m", or size=6-9m&size=9-12m: a list, each value once, in order
@@ -129,4 +130,13 @@ export class StorefrontProductQueryDto extends StorefrontFiltersDto {
   @MinLength(1)
   @MaxLength(512)
   after?: string;
+
+  @ApiPropertyOptional({
+    enum: StoreSort,
+    description:
+      'newest (default), price_asc, price_desc: by the "from" price. A cursor only continues the order it came from.',
+  })
+  @IsOptional()
+  @IsEnum(StoreSort)
+  sort?: StoreSort;
 }

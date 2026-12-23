@@ -275,6 +275,28 @@ describe('Query plans (e2e)', () => {
     expect(main.docsRead).toBeLessThanOrEqual((PAGE + 1) * 2);
   });
 
+  it.each(['price_asc', 'price_desc'])(
+    '%s: page 1 and a later page read about 20 products, already in order',
+    async (sort) => {
+      const url = `/store/products?limit=${PAGE}&sort=${sort}`;
+      let after = '';
+      for (let page = 1; page <= 3; page++) {
+        let next = '';
+        const queries = await captureQueries(connection(), async () => {
+          const { body } = await t.http().get(`${url}${after}`).expect(200);
+          next = body.nextCursor as string;
+        });
+        const main = onlyFind(queries, 'products');
+        expect(main.plan).not.toContain('COLLSCAN');
+        expect(main.sortInMemory).toBe(false);
+        expect(main.returned).toBe(PAGE + 1);
+        // Slack for the bookmark's own price: up to 10 products share one.
+        expect(main.docsRead).toBeLessThanOrEqual(PAGE * 2);
+        after = `&after=${encodeURIComponent(next)}`;
+      }
+    },
+  );
+
   it('the admin brand filter (all statuses) does not sort in memory either', async () => {
     const token = await t.loginAsAdmin();
     const queries = await captureQueries(connection(), () =>
@@ -320,6 +342,8 @@ describe('Query plans (e2e)', () => {
         { status: 1, brandKey: 1, createdAt: -1, _id: -1 }, // brand filter
         // size and age filters (website, Step 2)
         { status: 1, 'choices.sizeKey': 1, createdAt: -1, _id: -1 },
+        // cheapest and most expensive first (website)
+        { status: 1, minPrice: 1, _id: -1 },
         { imageIds: 1 }, // "is this upload still used?" (Phase 7 cleanup)
       ]
         .map((k) => JSON.stringify(k))

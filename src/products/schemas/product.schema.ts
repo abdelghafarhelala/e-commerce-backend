@@ -245,6 +245,12 @@ ProductSchema.index({
   _id: -1,
 });
 /**
+ * "Cheapest first", and read from its other end "most expensive first"
+ * (website). Without it, MongoDB sorted every published product for each
+ * page: 89 ms instead of 3 with 100,000 products.
+ */
+ProductSchema.index({ status: 1, minPrice: 1, _id: -1 });
+/**
  * Phase 7 cleanup: "does any product still show this upload?" A multikey
  * index (one entry per image id). Used by the nightly job only, but it
  * must never read 100,000 products to answer.
