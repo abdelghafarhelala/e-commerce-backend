@@ -6,6 +6,7 @@ import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { RejectOperatorsPipe } from './common/pipes/reject-operators.pipe';
 import { enableApiVersions } from './common/versioning';
+import { visitorBehindWebProxy } from './common/web-proxy';
 import { requestContext } from './common/request-context';
 
 const LOCALHOST = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
@@ -63,7 +64,9 @@ export function configureApp(app: INestApplication): void {
   const express = app.getHttpAdapter().getInstance() as Express;
   express.set('trust proxy', proxies > 0 ? proxies : false);
 
-  // First: everything after it (guards, services) can see which request it is.
+  // Before all others: they must see the visitor's address, not our site's.
+  app.use(visitorBehindWebProxy(config.get<string>('WEB_PROXY_SECRET')));
+  // First of the rest: everything after it (guards, services) can see which request it is.
   app.use(requestContext());
   app.use(securityHeaders());
   // /v1/... (Phase 11, Step 3). Before the routes are registered (init).

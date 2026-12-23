@@ -265,6 +265,27 @@ describe('env validation: TRUST_PROXY', () => {
   });
 });
 
+/** The dashboard online: a secret shared with our own web site. */
+describe('env validation: WEB_PROXY_SECRET', () => {
+  const validate = (secret?: string) =>
+    envValidationSchema.validate({
+      MONGO_URI: 'mongodb://localhost:27018/x',
+      REDIS_URL: 'redis://localhost:6379',
+      CORS_ORIGINS: 'http://localhost',
+      JWT_ACCESS_SECRET: 'x'.repeat(32),
+      JWT_ACCESS_EXPIRES: '15m',
+      ...(secret !== undefined && { WEB_PROXY_SECRET: secret }),
+    }) as { error?: { details: { path: (string | number)[] }[] } };
+
+  it('may be left out, but a short one is refused', () => {
+    expect(validate().error).toBeUndefined();
+    expect(validate('y'.repeat(32)).error).toBeUndefined();
+    expect(validate('short').error?.details.map((d) => d.path[0])).toEqual([
+      'WEB_PROXY_SECRET',
+    ]);
+  });
+});
+
 /** Phase 8, Step 4: short access tokens (decision 4). */
 describe('env validation: JWT_ACCESS_EXPIRES', () => {
   const base = {

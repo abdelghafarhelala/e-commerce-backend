@@ -205,6 +205,9 @@ export const envValidationSchema = Joi.object({
   // the client IP read from X-Forwarded-For (it's set by the LAST proxy).
   // 0 = no proxy: the header is ignored, since anybody can fake it.
   TRUST_PROXY: Joi.number().integer().min(0).default(0),
+  // Shared with our own web sites (the same value as PROXY_SECRET there): they
+  // pass requests on, and say whose they are. Unset: nobody is believed.
+  WEB_PROXY_SECRET: Joi.string().min(32).optional(),
 
   // Signs access tokens. In production, never the example from .env.example.
   JWT_ACCESS_SECRET: notAnExampleInProduction(Joi.string().min(32).required()),
