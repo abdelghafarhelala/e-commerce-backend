@@ -238,7 +238,7 @@ A **Worker** is a small program that runs at Cloudflare. Ours does one thing: pa
 **1. Whose request is it?** The backend counts requests per address. But now every request comes from the Worker, so all admins would share one limit. It's like a receptionist who brings every letter: you only ever see the receptionist.
 - The Worker writes the visitor's address in a header, `X-Visitor-IP`.
 - Anybody can write a header. So it also sends a **secret** that only the two of them know (`PROXY_SECRET` here, `WEB_PROXY_SECRET` in the backend). No secret, not believed.
-- *Why not just `TRUST_PROXY=2`?* The mobile app talks to the backend directly, with one proxy less. Then anybody could make up an address, and get around every limit.
+- *Why not just a higher `TRUST_PROXY`?* The mobile app talks to the backend directly, with one proxy less. Then anybody could make up an address, and get around every limit.
 
 **2. Security headers (CSP).** A **Content Security Policy** is a list for the browser: scripts only from our own site, photos only from our storage. If an attacker gets a script into a page, the browser refuses to run it.
 
@@ -251,6 +251,8 @@ A **Worker** is a small program that runs at Cloudflare. Ours does one thing: pa
 **What we learned:**
 1. **A test can pass for the wrong reason.** One compared "not a number" with "not a number", and was green before the feature existed. Always see a new test fail first.
 2. **A test must clean up before itself.** The new limit test failed in the full run: earlier runs had used up the hour's limit.
+3. **Measure online, don't assume.** Two things were wrong on staging, and nothing showed an error: the secret was not the same in both places, and `TRUST_PROXY=1` counted Railway's machines instead of people. We found both by watching one number, `x-ratelimit-remaining`. How to check it: [17-staging-free.md](./17-staging-free.md), "Is `TRUST_PROXY` right?".
+4. **Try it with old data too.** Every test made a new product, and adding a photo always worked. Online, the first try was on a sample product, whose picture is shared with others: refused. A product may now always keep the pictures it already shows.
 
 ---
 
