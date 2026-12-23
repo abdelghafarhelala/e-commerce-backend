@@ -175,6 +175,26 @@ export class CategoriesService {
     );
   }
 
+  /**
+   * This category and every one inside it, at any depth. An id that is in no
+   * tree comes back alone: no product will match it.
+   */
+  async withInside(id: string): Promise<string[]> {
+    type Node = { id: string; subCategories: Node[] };
+    const idsOf = (node: Node): string[] => [
+      node.id,
+      ...node.subCategories.flatMap(idsOf),
+    ];
+    const find = (nodes: Node[]): Node | undefined => {
+      for (const node of nodes) {
+        const found = node.id === id ? node : find(node.subCategories);
+        if (found) return found;
+      }
+    };
+    const found = find((await this.findTree()) as unknown as Node[]);
+    return found ? idsOf(found) : [id];
+  }
+
   private async buildTree(): Promise<Record<string, unknown>[]> {
     const categories = await this.categoryModel.find().sort({ name: 1 }).exec();
     const childrenByParent = new Map<string, CategoryDocument[]>();

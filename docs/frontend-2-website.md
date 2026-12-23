@@ -34,13 +34,15 @@ Product list and page, search suggestions, category tree, a cart without login (
 
 ## What is missing (found by reading the code)
 
+✅ = the backend has it now.
+
 | # | Gap | What would happen | Step |
 |---|---|---|---|
-| 1 | A product has one name and one description | English names on an Arabic page | 1 |
-| 2 | Color and size are free text (`{ "size": "6-9M" }`) | "Blue", "blue" and "لبني" are three colors, so a filter can't work | 1 |
-| 3 | No girl/boy and no season on a product | Half of the filter panel is empty | 1 |
-| 4 | Photos of a color can't be chosen | Tapping "blue" still shows the brown pajamas | 1 |
-| 5 | The product list can't filter by size, color or age | Parents choose by size first | 2 |
+| 1 ✅ | A product has one name and one description | English names on an Arabic page | 1 |
+| 2 ✅ | Color and size are free text (`{ "size": "6-9M" }`) | "Blue", "blue" and "لبني" are three colors, so a filter can't work | 1 |
+| 3 ✅ | No girl/boy and no season on a product | Half of the filter panel is empty | 1 |
+| 4 ✅ | Photos of a color can't be chosen | Tapping "blue" still shows the brown pajamas | 1 |
+| 5 ✅ | The product list can't filter by size, color or age | Parents choose by size first | 2 |
 | 6 | An order needs an account **and** a confirmed email | A mother must open her email before buying pajamas. Many will leave | 7 |
 | 7 | One delivery price for all of Egypt | Aswan costs the same as Cairo | 7 |
 | 8 | Our emails are only in English, and their links (`/verify-email`, `/reset-password`) open a page that doesn't exist | You saw this yourself: a 404 | 8 |
@@ -79,7 +81,10 @@ We can build without them, but not **open the shop** without them.
 
 Same rhythm as before: **test first, one commit per step, a PR you merge.** When a step changes both repositories, the backend merges first.
 
-### Step 0: An empty website, online
+### Step 0: An empty website, online ✅
+
+> **Done and online** on staging.
+
 - `apps/website` in the `kids-store-web` repository: Next.js, strict TypeScript, the same checks and CI.
 - The new look in `packages/brand`: white page, sky blue instead of yellow, the age colors. The dashboard keeps its own colors.
 - One page with the logo, put online at once. We **measure** the computing time and the size (Decision 4).
@@ -98,13 +103,19 @@ Same rhythm as before: **test first, one commit per step, a PR you merge.** When
 
 **You learn:** turning free text into real data without stopping the shop.
 
-### Step 2: Filters with numbers (backend)
+### Step 2: Filters with numbers (backend) ✅
+
+> **Backend done.** The parameters, the answer and the table "website address → API parameter": [05-products.md](./05-products.md#the-stores-filters-website-step-2). The measurement: [11-performance.md](./11-performance.md#the-websites-filters-step-2). The filter screen itself is Step 4.
+
 - Filter by size, color, girl/boy, season, price and "in stock". **In stock means in the chosen size.**
 - The number beside each choice. Indexes, and a measurement with many products as in Phase 6.
 
 **You learn:** facets, and why they are harder than they look.
 
-### Step 3: The frame and the home page (`S01`, `S27`, `S31`)
+### Step 3: The frame and the home page (`S01`, `S27`, `S31`) ✅
+
+> **Done and online** on staging.
+
 - Header, bottom bar on phones, footer, two languages, right-to-left.
 - The winter banner: our own picture **without words**, one for phones and one for computers. The words are real text on top.
 - The growth ruler with the ages, categories, new products, promises.
@@ -112,7 +123,7 @@ Same rhythm as before: **test first, one commit per step, a PR you merge.** When
 **You learn:** one page for a phone and a computer.
 
 ### Step 4: Categories, list, filter, search, product (`S02` to `S09`, `S28`, `S32`, `S33`)
-- The filter lives in the address (`/pajamas?size=6-9m`), so a filtered page can be sent on WhatsApp and "back" works.
+- The filter lives in the address (`/shop/<category>?size=6-9m`, for example `/shop/pajamas?size=6-9m`), so a filtered page can be sent on WhatsApp and "back" works.
 - The product page: photos, colors, the ruler with sizes, "which size?" from height and age. Yassin's size is remembered on her phone, without an account.
 - Google and WhatsApp: titles, a photo and a price in shared links, a list of all pages for Google.
 

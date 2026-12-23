@@ -7,6 +7,7 @@ import {
   computeProductSummary,
   ProductSummary,
   sameSummary,
+  StoredSummary,
   SummaryVariant,
 } from './product-summary';
 import { DiscountSource } from './pricing';
@@ -21,12 +22,32 @@ const VARIANT_FIELDS = {
   price: 1,
   stock: 1,
   isActive: 1,
+  sizeKey: 1,
+  colorKey: 1,
   ...DISCOUNT_PROJECTION,
+} as const;
+
+const SUMMARY_FIELDS = {
+  slug: 1,
+  ...DISCOUNT_PROJECTION,
+  minPrice: 1,
+  maxPrice: 1,
+  inStock: 1,
+  hasDiscount: 1,
+  choices: 1,
 } as const;
 
 type LeanSummaryVariant = SummaryVariant & { product: Types.ObjectId };
 type LeanSummaryProduct = DiscountSource &
-  Partial<ProductSummary> & { _id: Types.ObjectId; slug: string };
+  StoredSummary & { _id: Types.ObjectId; slug: string };
+
+const storedSummary = (product: LeanSummaryProduct): StoredSummary => ({
+  minPrice: product.minPrice,
+  maxPrice: product.maxPrice,
+  inStock: product.inStock,
+  hasDiscount: product.hasDiscount,
+  choices: product.choices,
+});
 
 /** Same key as ProductsService (kept here to avoid a circular import). */
 const pageKey = (slug: string) => `product:${slug}`;
@@ -122,68 +143,87 @@ export class ProductSummaryService {
     for (;;) {
       // Walk by _id (an index): each batch continues after the last one.
       const products: LeanSummaryProduct[] = await this.productModel
-        .find(lastId ? { _id: { $gt: lastId } } : {}, {
-          slug: 1,
-          ...DISCOUNT_PROJECTION,
-          minPrice: 1,
-          maxPrice: 1,
-          inStock: 1,
-          hasDiscount: 1,
-        })
+        .find(lastId ? { _id: { $gt: lastId } } : {}, SUMMARY_FIELDS)
         .sort({ _id: 1 })
         .limit(batchSize)
         .lean<LeanSummaryProduct[]>()
         .exec();
       if (!products.length) break;
       lastId = products[products.length - 1]._id;
-
-      // One query for the whole batch's variants ($in), not one per product.
-      const variants = await this.variantModel
-        .find({ product: { $in: products.map((p) => p._id) } }, VARIANT_FIELDS)
-        .lean<LeanSummaryVariant[]>()
-        .exec();
-      const byProduct = new Map<string, LeanSummaryVariant[]>();
-      for (const v of variants) {
-        const key = v.product.toString();
-        byProduct.set(key, [...(byProduct.get(key) ?? []), v]);
-      }
-
-      const fixes: Parameters<Model<ProductDocument>['bulkWrite']>[0] = [];
-      const fixedPages: string[] = [];
-      for (const product of products) {
-        checked += 1;
-        const expected = computeProductSummary(
-          product,
-          byProduct.get(product._id.toString()) ?? [],
-        );
-        const stored: ProductSummary = {
-          minPrice: product.minPrice ?? null,
-          maxPrice: product.maxPrice ?? null,
-          inStock: product.inStock ?? false,
-          hasDiscount: product.hasDiscount ?? false,
-        };
-        if (!sameSummary(stored, expected)) {
-          fixed += 1;
-          if (logDifferences) {
-            this.logger.warn(
-              `product ${product._id.toString()} summary was wrong: ` +
-                `stored ${JSON.stringify(stored)}, expected ${JSON.stringify(expected)}`,
-            );
-          }
-          fixedPages.push(pageKey(product.slug));
-          fixes.push({
-            updateOne: {
-              filter: { _id: product._id },
-              update: { $set: expected },
-            },
-          });
+      checked += products.length;
+      const wrong = await this.fixBatch(products, null);
+      fixed += wrong.length;
+      if (logDifferences) {
+        for (const { product, expected } of wrong) {
+          this.logger.warn(
+            `product ${product._id.toString()} summary was wrong: ` +
+              `stored ${JSON.stringify(storedSummary(product))}, expected ${JSON.stringify(expected)}`,
+          );
         }
       }
-      if (fixes.length) {
-        await this.productModel.bulkWrite(fixes, { ordered: false });
-        await this.cache.invalidate(fixedPages);
-      }
+      await this.cache.invalidate(
+        wrong.map(({ product }) => pageKey(product.slug)),
+      );
     }
     return { checked, fixed };
+  }
+
+  /**
+   * For a change of many variants at once (a new value in the list of sizes
+   * is picked for every variant that had its text). In the caller's
+   * transaction. The caller deletes the cached pages.
+   */
+  async refreshMany(
+    productIds: Types.ObjectId[],
+    session: ClientSession,
+  ): Promise<void> {
+    const BATCH = 1000;
+    for (let i = 0; i < productIds.length; i += BATCH) {
+      const products = await this.productModel
+        .find({ _id: { $in: productIds.slice(i, i + BATCH) } }, SUMMARY_FIELDS)
+        .session(session)
+        .lean<LeanSummaryProduct[]>()
+        .exec();
+      await this.fixBatch(products, session);
+    }
+  }
+
+  /** Saves the right summary on those that have a wrong one, and names them. */
+  private async fixBatch(
+    products: LeanSummaryProduct[],
+    session: ClientSession | null,
+  ) {
+    // One query for the whole batch's variants ($in), not one per product.
+    const variants = await this.variantModel
+      .find({ product: { $in: products.map((p) => p._id) } }, VARIANT_FIELDS)
+      .session(session)
+      .lean<LeanSummaryVariant[]>()
+      .exec();
+    const byProduct = new Map<string, LeanSummaryVariant[]>();
+    for (const v of variants) {
+      const key = v.product.toString();
+      byProduct.set(key, [...(byProduct.get(key) ?? []), v]);
+    }
+    const wrong = products
+      .map((product) => ({
+        product,
+        expected: computeProductSummary(
+          product,
+          byProduct.get(product._id.toString()) ?? [],
+        ),
+      }))
+      .filter(({ product, expected }) => !sameSummary(product, expected));
+    if (wrong.length) {
+      await this.productModel.bulkWrite(
+        wrong.map(({ product, expected }) => ({
+          updateOne: {
+            filter: { _id: product._id },
+            update: { $set: expected },
+          },
+        })),
+        { ordered: false, session: session ?? undefined },
+      );
+    }
+    return wrong;
   }
 }

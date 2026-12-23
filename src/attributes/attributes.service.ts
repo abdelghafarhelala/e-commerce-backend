@@ -8,8 +8,15 @@ import {
 import { ApiException } from '../common/errors/api-exception';
 import { slugify } from '../common/text/slug';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Connection, isValidObjectId, Model } from 'mongoose';
+import {
+  ClientSession,
+  Connection,
+  isValidObjectId,
+  Model,
+  Types,
+} from 'mongoose';
 import { CacheService } from '../cache/cache.service';
+import { ProductSummaryService } from '../products/product-summary.service';
 import {
   CreateAttributeValueDto,
   UpdateAttributeValueDto,
@@ -35,6 +42,7 @@ export class AttributesService {
     private readonly attributeModel: Model<AttributeDocument>,
     @InjectConnection() private readonly connection: Connection,
     private readonly cache: CacheService,
+    private readonly summaries: ProductSummaryService,
   ) {}
 
   async create(dto: CreateAttributeDto): Promise<Attribute> {
@@ -176,8 +184,13 @@ export class AttributesService {
     items: { sizeKey?: string | null; colorKey?: string | null }[],
   ): Promise<OptionLists> {
     return items.some(({ sizeKey, colorKey }) => sizeKey || colorKey)
-      ? this.cache.getOrBuild(LISTS_CACHE_KEY, 600, () => this.lists())
+      ? this.shownLists()
       : {};
+  }
+
+  /** Both lists as shoppers see them, from the same note in Redis. */
+  shownLists(): Promise<OptionLists> {
+    return this.cache.getOrBuild(LISTS_CACHE_KEY, 600, () => this.lists());
   }
 
   addValue(id: string, dto: CreateAttributeValueDto): Promise<Attribute> {
@@ -316,11 +329,18 @@ export class AttributesService {
       (one) => typeof one === 'string' && findByText([value], one),
     );
     if (same.length) {
+      const typedIt = { [field]: null, [text]: { $in: same } };
+      // Asked before the change: after it, they look like any other variant.
+      const products = (await this.variants().distinct('product', typedIt, {
+        session,
+      })) as Types.ObjectId[];
       await this.variants().updateMany(
-        { [field]: null, [text]: { $in: same } },
+        typedIt,
         { $set: { [field]: value.key } },
         { session },
       );
+      // The website's filters read a copy of the keys, on the product.
+      await this.summaries.refreshMany(products, session);
     }
   }
 

@@ -38,6 +38,7 @@
     "migrate:string-refs": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only string-refs-to-objectid",
     "bench": "node bench/storefront.mjs",
     "bench:explain": "node bench/explain.mjs",
+    "bench:filters": "ts-node -r tsconfig-paths/register bench/filters.ts",
     "migrate:product-summary": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only product-summary",
     "migrate:product-search-text": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only product-search-text",
     "migrate:drop-unused-indexes": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only drop-unused-indexes",
@@ -47,7 +48,8 @@
     "migrate:fill-discount-object": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only fill-discount-object",
     "migrate:drop-old-discount-fields": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only drop-old-discount-fields",
     "migrate:add-size-and-color-lists": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only add-size-and-color-lists",
-    "migrate:fill-variant-size-and-color": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only fill-variant-size-and-color"
+    "migrate:fill-variant-size-and-color": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only fill-variant-size-and-color",
+    "migrate:product-choices": "APP_ROLE=api JOBS_ENABLED=false ts-node -r tsconfig-paths/register src/database/migrate.ts only product-choices"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1194.0",

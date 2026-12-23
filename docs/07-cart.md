@@ -18,9 +18,10 @@ src/products/pricing.ts            shared price/discount math (products + cart)
 
 | Method | Path | Returns |
 |--------|------|---------|
-| GET | `/store/products` | Published products only (status forced, `?status` stripped), same filters as the admin list. Paging by cursor (see below) |
+| GET | `/store/products` | Published products only (status forced, `?status` stripped), the store's filters (size, color, age, girl/boy, season, price, on sale, in stock, category with its sub-categories: [05-products.md](./05-products.md)). Paging by cursor (see below) |
 | GET | `/store/products/suggest?q=` | Search as you type: up to 10 published products whose clean name **starts with** `q`, A to Z; in English or in Arabic; only `id`, `name`, `nameAr`, `slug`, `coverImage`, `minPrice`. Empty `q` → 400 |
 | GET | `/store/products/:slug` | One published product by slug; draft/archived/unknown → 404 |
+| GET | `/store/filters` | Every size, color, age, girl/boy and season with the number of products beside it, the price range and `total`. Takes the same filters. Without any: the public lists of sizes and colors. See [05-products.md](./05-products.md) |
 | GET | `/store/categories/tree` | Category tree |
 
 ### Product list paging (Phase 6)

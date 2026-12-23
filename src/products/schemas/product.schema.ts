@@ -5,6 +5,7 @@ import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { Category } from '../../categories/schemas/category.schema';
 import { ProductGender, Season } from '../enums/audience.enum';
 import { ProductStatus } from '../enums/product-status.enum';
+import type { ProductChoice } from '../product-summary';
 import {
   type ImageColor,
   ImageSetItemSchemaDef,
@@ -130,6 +131,25 @@ export class Product {
   hasDiscount!: boolean;
 
   /**
+   * Every size and color that can be picked, for the website's filters
+   * (Step 2). Not loaded unless asked for: the API shows `variants`, which
+   * say the same and more.
+   */
+  @Prop({
+    type: [
+      {
+        sizeKey: { type: String, default: null },
+        colorKey: { type: String, default: null },
+        inStock: { type: Boolean, required: true },
+        _id: false,
+      },
+    ],
+    default: [],
+    select: false,
+  })
+  choices!: ProductChoice[];
+
+  /**
    * Both names in one clean form for search (Phase 6, Step 6): lowercase, no
    * Arabic vowel marks, one alef... English first. Set by productSearchTexts
    * on create / rename: never set it anywhere else.
@@ -212,6 +232,18 @@ ProductSchema.index({ status: 1, searchTextAr: 1 });
  * status $in [all three], and MongoDB merges three sorted runs.
  */
 ProductSchema.index({ status: 1, brandKey: 1, createdAt: -1, _id: -1 });
+/**
+ * Size and age filters, newest first (website, Step 2). When few products
+ * match, the date index above reads the whole shop to find them; this one
+ * reads that size only. Measured with 100,000 products (docs/11-performance.md),
+ * which is also why color, gender, season and price have none.
+ */
+ProductSchema.index({
+  status: 1,
+  'choices.sizeKey': 1,
+  createdAt: -1,
+  _id: -1,
+});
 /**
  * Phase 7 cleanup: "does any product still show this upload?" A multikey
  * index (one entry per image id). Used by the nightly job only, but it
