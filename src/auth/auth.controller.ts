@@ -15,6 +15,7 @@ import { ResponseMessage } from '../common/decorators/response-message.decorator
 import { RATE_LIMITS, throttle } from '../common/rate-limit/rate-limits';
 import { AuthService } from './auth.service';
 import { clientInfo } from './client-info';
+import { GoogleLoginDto } from './dto/google-login.dto';
 import { LoginDto } from './dto/login.dto';
 import {
   ForgotPasswordDto,
@@ -24,6 +25,7 @@ import {
 import { EmailVerificationService } from './email-verification.service';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
+import { GoogleLoginService } from './google-login.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { PasswordResetService } from './password-reset.service';
 import type { AuthenticatedUser } from './strategies/jwt.strategy';
@@ -37,6 +39,7 @@ export class AuthController {
     private readonly authService: AuthService,
     private readonly passwordResets: PasswordResetService,
     private readonly emailVerification: EmailVerificationService,
+    private readonly googleLogin: GoogleLoginService,
   ) {}
 
   /** The link from the "Confirm your email" email. Public: no login needed. */
@@ -92,6 +95,25 @@ export class AuthController {
   @ResponseMessage('login successfully')
   login(@Body() loginDto: LoginDto, @Req() req: Request) {
     return this.authService.login(loginDto, clientInfo(req));
+  }
+
+  /** `clientId: null` = turned off: don't show the button. */
+  @Get('google')
+  @ResponseMessage('login options retrieved successfully')
+  googleOptions() {
+    return this.googleLogin.options();
+  }
+
+  /**
+   * "Continue with Google", for the page Google sent the customer back to.
+   * Logs in, or makes the account.
+   */
+  @Post('google')
+  @HttpCode(HttpStatus.OK)
+  @Throttle(throttle(RATE_LIMITS.login))
+  @ResponseMessage('login successfully')
+  google(@Body() dto: GoogleLoginDto, @Req() req: Request) {
+    return this.googleLogin.login(dto, clientInfo(req));
   }
 
   /** Rotates: returns a NEW refresh token; the one sent is now revoked. */

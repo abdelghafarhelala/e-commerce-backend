@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  HttpStatus,
   Injectable,
   NotFoundException,
   UnauthorizedException,
@@ -9,6 +10,7 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types, UpdateQuery } from 'mongoose';
 import { changesBetween } from '../audit/audit-changes';
 import { AuditService } from '../audit/audit.service';
+import { ApiException } from '../common/errors/api-exception';
 import { AccessRevocationService } from '../auth/access-revocation.service';
 import { assertStrongPassword } from '../auth/password-policy';
 import { Session, SessionDocument } from '../auth/schemas/session.schema';
@@ -279,6 +281,13 @@ export class UsersService {
       .findOne({ _id: id, ...NOT_DELETED })
       .select('+password')
       .exec();
+    if (user && !user.password) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        'NO_PASSWORD',
+        'This account has no password yet. Make one with "forgot password".',
+      );
+    }
     if (!user?.password || !(await bcrypt.compare(password, user.password))) {
       throw new UnauthorizedException('Wrong password');
     }
@@ -317,7 +326,7 @@ export class UsersService {
               phone: null,
               emailVerifiedAt: null,
             },
-            $unset: { password: 1 },
+            $unset: { password: 1, googleId: 1 },
           },
           { returnDocument: 'before', session },
         )

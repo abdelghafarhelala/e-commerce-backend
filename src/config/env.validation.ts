@@ -334,6 +334,12 @@ export const envValidationSchema = Joi.object({
     .messages({ 'any.custom': '{{#label}} must be an IANA time zone' }),
   // Bull Board at /admin/queues (basic auth, user "admin"). Unset: no dashboard.
   QUEUE_DASHBOARD_PASSWORD: Joi.string().min(16).optional(),
+  // "Continue with Google" (Google Cloud > Credentials > OAuth client, type
+  // "Web application"). Both or neither. Neither: no button.
+  GOOGLE_CLIENT_ID: Joi.string()
+    .pattern(/^[\w-]+\.apps\.googleusercontent\.com$/)
+    .optional(),
+  GOOGLE_CLIENT_SECRET: Joi.string().min(10).optional(),
   ...paymobKeys(),
   ...xpayKeys(),
   ...storageKeys(),
@@ -342,6 +348,7 @@ export const envValidationSchema = Joi.object({
   SEED_ADMIN_PASSWORD: Joi.string().min(8).optional(),
   SEED_PRODUCTS: Joi.number().integer().min(1).optional(),
 })
+  .and('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET')
   // Report ALL problems at once, not just the first one.
   // (@nestjs/config v12 takes a "Standard Schema"; Joi 18 implements it,
   // so Joi options are set on the schema itself.)

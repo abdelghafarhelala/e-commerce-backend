@@ -480,3 +480,25 @@ describe('env validation: stages (APP_ENV)', () => {
     ).toEqual(['APP_ENV']);
   });
 });
+
+describe('env validation: login with Google', () => {
+  const base = {
+    MONGO_URI: 'mongodb://localhost:27018/x',
+    REDIS_URL: 'redis://localhost:6379',
+    CORS_ORIGINS: 'http://localhost',
+    JWT_ACCESS_SECRET: 'x'.repeat(32),
+    JWT_ACCESS_EXPIRES: '15m',
+  };
+  const id = { GOOGLE_CLIENT_ID: '1-a.apps.googleusercontent.com' };
+  const secret = { GOOGLE_CLIENT_SECRET: 'a-long-secret' };
+
+  it('needs both settings or neither', () => {
+    const works = (more: object) =>
+      !envValidationSchema.validate({ ...base, ...more }).error;
+    expect(works({})).toBe(true);
+    expect(works({ ...id, ...secret })).toBe(true);
+    expect(works(id)).toBe(false);
+    expect(works(secret)).toBe(false);
+    expect(works({ ...secret, GOOGLE_CLIENT_ID: 'my shop' })).toBe(false);
+  });
+});

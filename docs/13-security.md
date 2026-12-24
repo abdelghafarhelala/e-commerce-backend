@@ -47,6 +47,7 @@ All counters are in Redis, so they hold across servers. Over a limit: `429 TOO_M
 |------|-------|-------------|
 | every route (default) | 300 / minute | IP + route |
 | `POST /auth/login` | 50 / 15 min | IP |
+| `POST /auth/google` | 50 / 15 min | IP |
 | login **failures** | 5 / 15 min | IP + email (reset by a success) |
 | login **failures** | 20 / hour | email (no lockout: the owner can still log in from elsewhere after it ends) |
 | `POST /auth/web/login`, `POST /auth/web/refresh` | as the two routes for apps (failures are counted together) | IP |
