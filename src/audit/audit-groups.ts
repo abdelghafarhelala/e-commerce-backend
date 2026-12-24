@@ -8,7 +8,8 @@ export const AUDIT_GROUPS = {
   users: ['user'],
   categories: ['category'],
   coupons: ['coupon'],
-  delivery: ['delivery'],
+  // And the other settings of the shop: together, "what the owner sets".
+  delivery: ['delivery', 'settings'],
   reviews: ['review'],
   system: ['uploads', 'job'],
 } as const satisfies Record<string, readonly string[]>;

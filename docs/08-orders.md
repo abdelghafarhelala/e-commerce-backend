@@ -98,11 +98,32 @@ One document (`delivery_settings`) with a price, days and an on/off switch for e
 
 | Method | Path | Who | What |
 |---|---|---|---|
-| GET | `/store/delivery` | public | `{ freeFrom, places: [{ governorate, fee, minDays, maxDays, isActive }] }` |
+| GET | `/store/delivery` | public | `{ freeFrom, places: [{ governorate, fee, minDays, maxDays, returnDays, isActive }] }` |
 | GET | `/admin/delivery` | admin | The same, never from the cache |
 | PUT | `/admin/delivery` | admin | `{ freeFrom?, places? }`. Only the places you send change. In the audit log as `delivery.update` |
 
-Until the first save, `SHIPPING_FEE` and `FREE_SHIPPING_THRESHOLD` count for every place. The order keeps the price and the days (`deliveryDays`) of the day it was placed.
+Until the first save, `SHIPPING_FEE` and `FREE_SHIPPING_THRESHOLD` count for every place. The order keeps the price and the days (`deliveryDays`, `returnDays`) of the day it was placed.
+
+`returnDays` is how long the customer has to exchange or return, counted from the day the order arrives (1 to 60). `null`: the website gives no number.
+
+## Shop settings (`src/shop-settings/`)
+
+What the owner changes without a programmer: one document (`shop_settings`), edited on the dashboard's "Settings" page.
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| GET | `/store/settings` | public | All the fields below. Kept 10 minutes in Redis, and thrown away at every save |
+| GET | `/admin/settings` | admin | The same, never from the cache |
+| PUT | `/admin/settings` | admin | Only the fields you send change. `null` or an empty text: shown nowhere. In the audit log as `settings.update` |
+
+| Field | What it is |
+|---|---|
+| `whatsapp` | An Egyptian mobile. Saved as `201012345678`, the way WhatsApp's links want it |
+| `phone`, `email`, `hoursAr`, `hoursEn` | How to reach the shop, and when somebody answers |
+| `facebook`, `instagram`, `tiktok` | `https` links to that site only: they become links on every page |
+| `announcementAr`, `announcementEn` | One line on top of every page (120 letters) |
+| `returnShipping` | `customer` (the default) or `shop`: who pays the courier when something comes back |
+| `returnRulesAr`, `returnRulesEn` | The shop's own return rules, one on each line |
 
 ## Order document
 

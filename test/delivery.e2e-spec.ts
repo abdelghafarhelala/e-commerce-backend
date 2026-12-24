@@ -22,6 +22,7 @@ describe('Delivery prices (e2e)', () => {
     fee: number;
     minDays: number | null;
     maxDays: number | null;
+    returnDays: number | null;
     isActive: boolean;
   }
   const read = async () =>
@@ -36,6 +37,7 @@ describe('Delivery prices (e2e)', () => {
     fee: 5000,
     minDays: null,
     maxDays: null,
+    returnDays: null,
     isActive: true,
     ...change,
   });
@@ -71,6 +73,26 @@ describe('Delivery prices (e2e)', () => {
       expect(after.freeFrom).toBe(100000);
     });
 
+    it('return days by place; a dashboard that does not know them keeps them', async () => {
+      await save({
+        places: [
+          place('cairo', { returnDays: 14 }),
+          place('aswan', { returnDays: 21 }),
+        ],
+      }).expect(200);
+      const older: Partial<Place> = place('cairo', { fee: 4500 });
+      delete older.returnDays;
+      await save({ places: [older] }).expect(200);
+      await save({ places: [place('aswan', { returnDays: null })] }).expect(
+        200,
+      );
+      const { places } = await read();
+      expect(places).toContainEqual(
+        place('cairo', { fee: 4500, returnDays: 14 }),
+      );
+      expect(places).toContainEqual(place('aswan'));
+    });
+
     it('null: delivery is never free', async () => {
       await save({ freeFrom: null }).expect(200);
       expect((await read()).freeFrom).toBeNull();
@@ -92,6 +114,8 @@ describe('Delivery prices (e2e)', () => {
         'only one of the two days',
         { places: [place('cairo', { minDays: 5, maxDays: null })] },
       ],
+      ['no return days', { places: [place('cairo', { returnDays: 0 })] }],
+      ['a year to return', { places: [place('cairo', { returnDays: 365 })] }],
       ['free from less than nothing', { freeFrom: -5 }],
     ])('refuses %s', async (_, body) => {
       await save(body).expect(400);
@@ -204,22 +228,31 @@ describe('Delivery prices (e2e)', () => {
     });
 
     it('the order takes the price of its address, and remembers the days', async () => {
-      await save(usual).expect(200);
+      await save({
+        ...usual,
+        places: [{ ...usual.places[0], returnDays: 14 }],
+      }).expect(200);
       const placed = await shop
         .checkout(s.token, { addressId: s.addressId, expectedTotal: 14000 })
         .expect(201);
       expect(placed.body.data).toMatchObject({
         shippingFee: 4000,
         deliveryDays: { min: 1, max: 2 },
+        returnDays: 14,
       });
       // Later prices never change an old order.
-      await save({ places: [place('cairo', { fee: 1 })] }).expect(200);
+      await save({
+        places: [place('cairo', { fee: 1, returnDays: 3 })],
+      }).expect(200);
       const read = await t
         .http()
         .get(`/orders/${placed.body.data.orderNumber}`)
         .set(bearer(s.token))
         .expect(200);
-      expect(read.body.data).toMatchObject({ shippingFee: 4000 });
+      expect(read.body.data).toMatchObject({
+        shippingFee: 4000,
+        returnDays: 14,
+      });
     });
 
     it('changed since she looked: TOTAL_CHANGED, with the new one', async () => {

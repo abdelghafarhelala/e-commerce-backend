@@ -162,7 +162,8 @@ Same rhythm as before: **test first, one commit per step, a PR you merge.** When
 - My orders, tracking for guests, cancelling, order again.
 - Emails in Egyptian Arabic, with links that work. Pages for delivery, exchanges and privacy.
 - *How a guest finds an order without the link, and what she sees then:* [08-orders.md](./08-orders.md). *The emails:* [10-jobs.md](./10-jobs.md#emails).
-- *Still yours to decide, before the shop opens:* the rules for exchanges and returns (the page only says what is sure), the shop's WhatsApp number (`packages/brand/src/brand.ts`; until then there is no button for it), and reading the privacy page once.
+- *Still yours to decide, before the shop opens:* reading the privacy page once.
+- *Decided after Step 8:* the days to exchange or return depend on the governorate, and the customer pays the courier. Both are changed on the dashboard, like the WhatsApp number, the phone, the email, the social links, the shop's own return rules and an announcement on top of every page.
 
 ### Step 9: When things go wrong (`S23`)
 - Nothing found, no internet, loading, page not found, sold out while paying.

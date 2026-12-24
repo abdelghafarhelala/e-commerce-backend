@@ -65,12 +65,13 @@ export class DeliveryService {
       freeFrom: saved ? saved.freeFrom : this.standardFreeFrom,
       places: Object.values(Governorate).map((governorate) => ({
         governorate,
-        ...(saved?.places?.[governorate] ?? {
-          fee: this.standardFee,
-          minDays: null,
-          maxDays: null,
-          isActive: true,
-        }),
+        fee: this.standardFee,
+        minDays: null,
+        maxDays: null,
+        returnDays: null,
+        isActive: true,
+        // Places saved before `returnDays` don't have it.
+        ...saved?.places?.[governorate],
       })),
     };
   }
@@ -96,9 +97,12 @@ export class DeliveryService {
   }
 
   /** For checkout: never from the cache. Refuses a place we don't go to. */
-  async forOrder(
-    governorate: Governorate,
-  ): Promise<ShippingRules & { days: { min: number; max: number } | null }> {
+  async forOrder(governorate: Governorate): Promise<
+    ShippingRules & {
+      days: { min: number; max: number } | null;
+      returnDays: number | null;
+    }
+  > {
     const { freeFrom, places } = await this.load();
     const place = places.find((one) => one.governorate === governorate);
     if (!place?.isActive) {
@@ -116,6 +120,7 @@ export class DeliveryService {
         place.minDays !== null && place.maxDays !== null
           ? { min: place.minDays, max: place.maxDays }
           : null,
+      returnDays: place.returnDays,
     };
   }
 
@@ -138,7 +143,14 @@ export class DeliveryService {
         freeFrom: dto.freeFrom === undefined ? before.freeFrom : dto.freeFrom,
       };
       for (const { governorate, ...place } of dto.places ?? []) {
-        set[`places.${governorate}`] = place;
+        const old = before.places.find((p) => p.governorate === governorate);
+        set[`places.${governorate}`] = {
+          ...place,
+          returnDays:
+            place.returnDays === undefined
+              ? (old?.returnDays ?? null)
+              : place.returnDays,
+        };
       }
       await this.model
         .updateOne(
@@ -182,9 +194,16 @@ function whatChanged(before: Delivery, after: Delivery): Changes {
   return changes;
 }
 
-const plain = ({ fee, minDays, maxDays, isActive }: DeliveryPlace) => ({
+const plain = ({
   fee,
   minDays,
   maxDays,
+  returnDays,
+  isActive,
+}: DeliveryPlace) => ({
+  fee,
+  minDays,
+  maxDays,
+  returnDays,
   isActive,
 });

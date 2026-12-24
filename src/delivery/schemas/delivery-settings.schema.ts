@@ -12,6 +12,8 @@ export interface DeliveryPlace {
   /** Days until it arrives, both or none. null: we promise nothing. */
   minDays: number | null;
   maxDays: number | null;
+  /** Days to exchange or return, from the day it arrives. null: we say nothing. */
+  returnDays: number | null;
   /** false: we don't deliver there (now). */
   isActive: boolean;
 }
