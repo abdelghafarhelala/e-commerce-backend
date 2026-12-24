@@ -4,6 +4,7 @@ import {
   Category,
   CategorySchema,
 } from '../categories/schemas/category.schema';
+import { Banner, BannerSchema } from '../banners/schemas/banner.schema';
 import { Coupon, CouponSchema } from '../coupons/schemas/coupon.schema';
 import {
   ProductVariant,
@@ -30,6 +31,7 @@ import { AuditLog, AuditLogSchema } from './schemas/audit-log.schema';
       { name: Category.name, schema: CategorySchema },
       { name: Coupon.name, schema: CouponSchema },
       { name: Review.name, schema: ReviewSchema },
+      { name: Banner.name, schema: BannerSchema },
     ]),
   ],
   controllers: [AuditController],

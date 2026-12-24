@@ -32,7 +32,10 @@ export interface ProcessedImage {
  * Pure: bytes in, bytes out. The job (image.processor.ts) does the storage
  * and the database around it.
  */
-export async function processImage(input: Buffer): Promise<ProcessedImage> {
+export async function processImage(
+  input: Buffer,
+  widths: Record<ImageSizeName, number> = IMAGE_WIDTHS,
+): Promise<ProcessedImage> {
   // 1. What is it really? sharp reads the header ("magic bytes" and more),
   //    never the name or the type the app declared.
   let meta: sharp.Metadata;
@@ -65,14 +68,14 @@ export async function processImage(input: Buffer): Promise<ProcessedImage> {
 
   try {
     const entries = await Promise.all(
-      (Object.keys(IMAGE_WIDTHS) as ImageSizeName[]).map(
+      (Object.keys(widths) as ImageSizeName[]).map(
         async (size) =>
           [
             size,
             await upright
               .clone()
               // Never bigger than the original.
-              .resize({ width: IMAGE_WIDTHS[size], withoutEnlargement: true })
+              .resize({ width: widths[size], withoutEnlargement: true })
               .webp({ quality: WEBP_QUALITY })
               .toBuffer(),
           ] as const,

@@ -14,7 +14,12 @@ import { JobProcessor } from '../jobs/job-processor';
 import { IMAGES_QUEUE } from '../jobs/queues';
 import { ImageRejectedError, processImage } from './image-processing';
 import { Upload } from './schemas/upload.schema';
-import { imageKeys, incomingKey, type ImageSizeName } from './upload-keys';
+import {
+  imageKeys,
+  incomingKey,
+  type ImageSizeName,
+  widthsFor,
+} from './upload-keys';
 import { UploadStatus } from './upload-state';
 import { UploadsService, type ImageJobData } from './uploads.service';
 
@@ -78,7 +83,7 @@ export class ImageProcessor extends JobProcessor {
 
     let image: Awaited<ReturnType<typeof processImage>>;
     try {
-      image = await processImage(original);
+      image = await processImage(original, widthsFor(upload.purpose));
     } catch (error) {
       if (error instanceof ImageRejectedError) {
         return this.reject(id, error.message);
@@ -86,7 +91,7 @@ export class ImageProcessor extends JobProcessor {
       throw error;
     }
 
-    const keys = imageKeys(id);
+    const keys = imageKeys(id, upload.purpose);
     await Promise.all(
       (Object.keys(keys) as ImageSizeName[]).map((size) =>
         this.storage.write(

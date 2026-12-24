@@ -15,6 +15,7 @@ import {
   wordStart,
 } from '../common/text/search-filter';
 import { searchWords } from '../common/text/search-text';
+import { Banner } from '../banners/schemas/banner.schema';
 import { Coupon } from '../coupons/schemas/coupon.schema';
 import { ProductVariant } from '../products/schemas/product-variant.schema';
 import { Product } from '../products/schemas/product.schema';
@@ -38,6 +39,7 @@ const DELETIONS = [
   'product.archive',
   'variant.delete',
   'category.delete',
+  'banner.delete',
   'user.delete',
 ];
 
@@ -74,6 +76,7 @@ export class AuditListService {
     @InjectModel(Category.name) private readonly categories: Model<Category>,
     @InjectModel(Coupon.name) private readonly coupons: Model<Coupon>,
     @InjectModel(Review.name) private readonly reviews: Model<Review>,
+    @InjectModel(Banner.name) private readonly banners: Model<Banner>,
     config: ConfigService,
   ) {
     this.timezone = config.getOrThrow('REPORT_TIMEZONE');
@@ -205,7 +208,7 @@ export class AuditListService {
       .lean()
       .exec();
     // Without phones: 000001 of an order is in many of them.
-    const [people, users, products, categories, coupons, reviews] =
+    const [people, users, products, categories, coupons, reviews, banners] =
       await Promise.all([
         this.ids(this.users, objectIds(actors), { $or: nameOrEmail(text) }),
         this.ids(this.users, idsOf('user'), {
@@ -228,6 +231,9 @@ export class AuditListService {
         }),
         this.ids(this.coupons, idsOf('coupon'), { code: start }),
         this.ids(this.reviews, idsOf('review'), named('authorName')),
+        this.ids(this.banners, idsOf('banner'), {
+          $or: [named('titleAr'), named('titleEn')],
+        }),
       ]);
     const sizes = variants
       .filter(
@@ -248,12 +254,17 @@ export class AuditListService {
       about('category', categories),
       about('coupon', coupons),
       about('review', reviews),
+      about('banner', banners),
       {
         'target.kind': 'order',
         'target.id': { $regex: escapeRegex(text), $options: 'i' },
       },
       // Gone by now: only the line still knows the name.
-      ...(words.length > 0 ? [named('changes.name')] : []),
+      ...(words.length > 0
+        ? ['name', 'titleAr', 'titleEn'].map((field) =>
+            named(`changes.${field}`),
+          )
+        : []),
       { 'changes.email': start },
       { 'changes.sku': start },
     ];
@@ -282,34 +293,39 @@ export class AuditListService {
     const inChanges = lines.map(categoriesIn);
     const actorIds = objectIds(lines.map(({ actor }) => actor.userId));
 
-    const [people, variants, categories, coupons, reviews] = await Promise.all([
-      this.users
-        .find(
-          { _id: { $in: [...actorIds, ...idsOf('user')] }, ...NOT_DELETED },
-          { name: 1, email: 1 },
-        )
-        .lean()
-        .exec(),
-      this.variants
-        .find({ _id: { $in: idsOf('variant') } }, { product: 1 })
-        .lean()
-        .exec(),
-      this.categories
-        .find(
-          { _id: { $in: [...idsOf('category'), ...inChanges.flat()] } },
-          { name: 1, nameAr: 1 },
-        )
-        .lean()
-        .exec(),
-      this.coupons
-        .find({ _id: { $in: idsOf('coupon') } }, { code: 1, type: 1 })
-        .lean()
-        .exec(),
-      this.reviews
-        .find({ _id: { $in: idsOf('review') } }, { authorName: 1 })
-        .lean()
-        .exec(),
-    ]);
+    const [people, variants, categories, coupons, reviews, banners] =
+      await Promise.all([
+        this.users
+          .find(
+            { _id: { $in: [...actorIds, ...idsOf('user')] }, ...NOT_DELETED },
+            { name: 1, email: 1 },
+          )
+          .lean()
+          .exec(),
+        this.variants
+          .find({ _id: { $in: idsOf('variant') } }, { product: 1 })
+          .lean()
+          .exec(),
+        this.categories
+          .find(
+            { _id: { $in: [...idsOf('category'), ...inChanges.flat()] } },
+            { name: 1, nameAr: 1 },
+          )
+          .lean()
+          .exec(),
+        this.coupons
+          .find({ _id: { $in: idsOf('coupon') } }, { code: 1, type: 1 })
+          .lean()
+          .exec(),
+        this.reviews
+          .find({ _id: { $in: idsOf('review') } }, { authorName: 1 })
+          .lean()
+          .exec(),
+        this.banners
+          .find({ _id: { $in: idsOf('banner') } }, { titleAr: 1, titleEn: 1 })
+          .lean()
+          .exec(),
+      ]);
     // A deleted size: the line itself says of which product it was.
     const productOf = new Map([
       ...lines.flatMap(({ target, changes }): [string, string][] =>
@@ -344,6 +360,11 @@ export class AuditListService {
     }));
     const review = byId(reviews, ({ authorName }) => ({ name: authorName }));
 
+    const banner = byId(banners, ({ titleAr, titleEn }) => ({
+      name: titleEn,
+      nameAr: titleAr,
+    }));
+
     const known = ({ kind, id }: Line['target']): Known | undefined => {
       switch (kind) {
         case 'order':
@@ -363,6 +384,8 @@ export class AuditListService {
           return coupon.get(id);
         case 'review':
           return review.get(id);
+        case 'banner':
+          return banner.get(id);
         default:
           return undefined;
       }
@@ -384,7 +407,7 @@ export class AuditListService {
         target: {
           ...target,
           name: now?.name ?? nameIn(changes),
-          nameAr: now?.nameAr ?? null,
+          nameAr: now ? (now.nameAr ?? null) : textIn(changes, 'titleAr'),
           productId: now?.productId ?? null,
           couponType: now?.couponType ?? null,
           exists: now !== undefined,
@@ -419,7 +442,11 @@ const byId = <T extends { _id: unknown }, View>(
 
 /** `category` of a product and `parent` of a category, before and after. */
 function categoriesIn({ changes = {} }: Line): Types.ObjectId[] {
-  const values = [changes.category, changes.parent].flatMap((value) =>
+  const values = [
+    changes.category,
+    changes.parent,
+    changes.linkCategoryId,
+  ].flatMap((value) =>
     value && typeof value === 'object'
       ? [(value as { from?: unknown }).from, (value as { to?: unknown }).to]
       : [value],
@@ -429,9 +456,14 @@ function categoriesIn({ changes = {} }: Line): Types.ObjectId[] {
 
 /** A line about a new or a deleted thing says what it was called. */
 function nameIn(changes: Line['changes']): string | null {
-  for (const field of ['name', 'code', 'email', 'sku']) {
-    const value = changes?.[field];
-    if (typeof value === 'string') return value;
+  for (const field of ['name', 'code', 'email', 'sku', 'titleEn']) {
+    const text = textIn(changes, field);
+    if (text !== null) return text;
   }
   return null;
+}
+
+function textIn(changes: Line['changes'], field: string): string | null {
+  const value = changes?.[field];
+  return typeof value === 'string' ? value : null;
 }

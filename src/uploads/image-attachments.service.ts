@@ -14,6 +14,7 @@ const PURPOSE_OF: Record<ImageOwnerKind, UploadPurpose> = {
   product: UploadPurpose.ProductImage,
   variant: UploadPurpose.ProductImage,
   category: UploadPurpose.CategoryImage,
+  banner: UploadPurpose.BannerImage,
 };
 
 /**

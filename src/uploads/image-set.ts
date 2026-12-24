@@ -6,6 +6,7 @@ import { Types } from 'mongoose';
  * before the image loads (the page doesn't "jump").
  */
 export interface ImageSetItem {
+  // (Banners are larger: upload-keys.ts.)
   small: string; // 200 px: lists, cart
   medium: string; // 600 px: product page
   large: string; // 1200 px: zoom
@@ -13,7 +14,7 @@ export interface ImageSetItem {
   height: number;
 }
 
-/** Stored inside products, variants and categories (no _id per item). */
+/** Stored inside products, variants, categories and banners (no _id per item). */
 export const ImageSetItemSchemaDef = {
   small: String,
   medium: String,

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { Banner, BannerSchema } from '../banners/schemas/banner.schema';
 import {
   Category,
   CategorySchema,
@@ -29,6 +30,7 @@ import { UploadsService } from './uploads.service';
       { name: Product.name, schema: ProductSchema },
       { name: ProductVariant.name, schema: ProductVariantSchema },
       { name: Category.name, schema: CategorySchema },
+      { name: Banner.name, schema: BannerSchema },
       { name: Order.name, schema: OrderSchema },
     ]),
   ],
