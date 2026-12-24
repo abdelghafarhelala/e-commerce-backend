@@ -25,8 +25,10 @@ export class CreateUserDto {
   @IsEnum(Role)
   role?: Role;
 
+  /** The website doesn't ask: nothing in the shop needs it. */
+  @IsOptional()
   @IsEnum(Gender)
-  gender!: Gender;
+  gender?: Gender;
 
   /**
    * Length and strength are checked by the password policy (400

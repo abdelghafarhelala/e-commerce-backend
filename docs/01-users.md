@@ -20,7 +20,7 @@ src/users/
 | `phone` | required, trim |
 | `name` | required, trim |
 | `role` | enum `admin` \| `user`, default `user` |
-| `gender` | enum `male` \| `female`, required |
+| `gender` | enum `male` \| `female`, optional: the website doesn't ask |
 | `password` | required, `select: false`, bcrypt-hashed in hooks |
 | `refreshTokenHash` | optional, `select: false`, bcrypt hash of current refresh JWT |
 | timestamps | `createdAt`, `updatedAt` |
@@ -70,7 +70,7 @@ An admin can't block or delete their own account, or take away their own admin r
 - `email` (`IsEmail`)
 - `phone`, `name` (non-empty strings)
 - `role` optional enum
-- `gender` required enum
+- `gender` optional enum
 - `password` string. Checked by the password policy (Phase 8, `src/auth/password-policy.ts`): 8 characters to 72 bytes, not the email or name, not a common password; otherwise `400 WEAK_PASSWORD` with `data.reason`
 
 ### List response shape (after interceptor)

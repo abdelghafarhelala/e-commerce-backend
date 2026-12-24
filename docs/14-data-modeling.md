@@ -91,7 +91,8 @@ One gap to know: a variant that the **old** version saves in the seconds of the 
 | `GET /admin/reviews`, `/admin/reviews/:id` | admin | Every review, the hidden ones too. Filters: `search` (customer or words), `rating`, `status` (`shown`/`hidden`), `sort` |
 | `GET /admin/reviews/totals`, `/status-counts` | admin | The dashboard's number cards and tabs |
 | `POST /admin/reviews/:id/hide`, `/unhide` | admin | Hide or show again |
-| `GET /users/me/wishlist` | user | Items (cursor) |
+| `GET /users/me/wishlist` | user | Items (cursor). `product`: the same as in the shop's lists, `null` when it isn't for sale any more |
+| `GET /users/me/wishlist/ids` | user | Only the product ids, newest first (for the hearts) |
 | `PUT /users/me/wishlist/:productId`, `DELETE …` | user | Add, remove |
 | `DELETE /users/me` | user | Delete my account: `{ password }` |
 | `DELETE /users/:id` | admin | Delete a user (audit-logged) |

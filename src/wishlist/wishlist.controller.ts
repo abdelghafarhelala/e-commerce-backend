@@ -47,6 +47,13 @@ export class WishlistController {
     return this.wishlist.list(req.user.userId, query);
   }
 
+  /** For the hearts on a page full of products. At most 200. */
+  @Get('ids')
+  @ResponseMessage('wishlist ids retrieved successfully')
+  ids(@Req() req: AuthRequest) {
+    return this.wishlist.ids(req.user.userId);
+  }
+
   /** PUT, not POST: "make sure it's there". Twice = once. */
   @Put(':productId')
   @ResponseMessage('saved to wishlist')

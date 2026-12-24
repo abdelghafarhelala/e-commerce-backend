@@ -48,9 +48,8 @@ export class User {
   @Prop({
     type: String,
     enum: Gender,
-    required: true,
   })
-  gender!: Gender;
+  gender?: Gender;
 
   @Prop({ required: true, select: false })
   password!: string;

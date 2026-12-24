@@ -196,8 +196,49 @@ describe('Wishlist (e2e)', () => {
       list(many.token, '?limit=100').expect(200),
     );
     expect(lots).toEqual(few);
-    // wishlist rows + products ($in)
-    expect(few.reads).toBe(2);
+    // wishlist rows, products ($in), their variants, and the option lists
+    expect(few.reads).toBeLessThanOrEqual(5);
+  });
+
+  it('each one has the same `product` as the shop lists; null when it is gone', async () => {
+    const s = await shop.shopper();
+    const p = await shop.product({ price: 15000 });
+    const old = await shop.product();
+    await add(s.token, old.productId).expect(200);
+    await add(s.token, p.productId).expect(200);
+    await t
+      .getModel('Product')
+      .updateOne(
+        { _id: new Types.ObjectId(old.productId) },
+        { status: 'archived' },
+      );
+
+    const inShop = await t.http().get('/store/products').expect(200);
+    const [mine, gone] = (await list(s.token).expect(200)).body.data as Record<
+      string,
+      unknown
+    >[];
+    expect(mine.product).toEqual(inShop.body.data[0]);
+    // Never the numbers that only the shop may see.
+    expect(JSON.stringify(mine.product)).not.toContain('"stock"');
+    expect(gone).toMatchObject({ productId: old.productId, product: null });
+  });
+
+  it('/ids: only the ids, all of them, newest first, and only mine', async () => {
+    const s = await shop.shopper();
+    const other = await shop.shopper();
+    const first = await shop.product();
+    const second = await shop.product();
+    await add(s.token, first.productId).expect(200);
+    await add(s.token, second.productId).expect(200);
+    const ids = (token: string) =>
+      t.http().get('/users/me/wishlist/ids').set(bearer(token)).expect(200);
+    expect((await ids(s.token)).body.data).toEqual([
+      second.productId,
+      first.productId,
+    ]);
+    expect((await ids(other.token)).body.data).toEqual([]);
+    await t.http().get('/users/me/wishlist/ids').expect(401);
   });
 
   it('needs a login', async () => {

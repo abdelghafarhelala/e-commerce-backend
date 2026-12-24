@@ -45,7 +45,7 @@ Product list and page, search suggestions, category tree, a cart without login (
 | 5 ✅ | The product list can't filter by size, color or age | Parents choose by size first | 2 |
 | 6 | An order needs an account **and** a confirmed email | A mother must open her email before buying pajamas. Many will leave | 7 |
 | 7 | One delivery price for all of Egypt | Aswan costs the same as Cairo | 7 |
-| 8 | Our emails are only in English, and their links (`/verify-email`, `/reset-password`) open a page that doesn't exist | You saw this yourself: a 404 | 8 |
+| 8 | Our emails are only in English. (Their links opened a page that didn't exist: done in Step 6) | An Egyptian mother gets an English email | 8 |
 
 ---
 
@@ -137,9 +137,15 @@ Same rhythm as before: **test first, one commit per step, a PR you merge.** When
 - *Not built:* gift wrapping, which is in the drawing. The backend doesn't know it yet.
 - Free-delivery line, coupon, "the price changed", "only one left".
 
-### Step 6: Accounts (`S20`, `S21`)
+### Step 6: Accounts (`S20`, `S21`) ✅
 - Sign up, log in, `/verify-email`, `/reset-password`, my addresses, favourites (`S22`).
 - With email and password for now. Mobile codes cost money for each message.
+- The keys to a login are in cookies that no script on the page can read. A guest's cart joins her account's.
+- *Backend:* sign up without a gender, favourites with the same product data as the shop's lists.
+- *Settings:* the backend's `EMAIL_VERIFY_URL` and `PASSWORD_RESET_URL` must have the website's address, and the website needs its `PROXY_SECRET`.
+- *Not built:* "tell me when it's back" and "the price dropped" from the drawing of the favourites (Step 15 and later), and my orders (Step 7).
+
+**You learn:** where a browser can keep a secret, and why a key that works only once needs a queue.
 
 ### Step 7: Checkout (`S12` to `S14`, `S35`)
 - *Backend:* orders without an account, delivery price and days by governorate. The dashboard shows "guest" and edits the prices.
