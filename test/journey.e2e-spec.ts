@@ -203,7 +203,7 @@ describe('A shopper from sign-up to review (e2e)', () => {
     expect(reviews.body.data[0]).toMatchObject({
       rating: 5,
       title: 'Lovely mug',
-      authorName: me.name,
+      authorName: 'Test S.',
     });
 
     // ---- 11. The coupon counted one use.

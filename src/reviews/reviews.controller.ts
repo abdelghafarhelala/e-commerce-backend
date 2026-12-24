@@ -23,8 +23,8 @@ import { Role } from '../users/enums/role.enum';
 import {
   AdminReviewQueryDto,
   CreateReviewDto,
+  MyReviewsQueryDto,
   ProductReviewQueryDto,
-  ReviewListQueryDto,
   UpdateReviewDto,
 } from './dto/review.dto';
 import { ReviewsService } from './reviews.service';
@@ -67,7 +67,7 @@ export class ReviewsController {
 
   @Get('users/me/reviews')
   @ResponseMessage('reviews retrieved successfully')
-  mine(@Req() req: AuthRequest, @Query() query: ReviewListQueryDto) {
+  mine(@Req() req: AuthRequest, @Query() query: MyReviewsQueryDto) {
     return this.reviews.listMine(req.user.userId, query);
   }
 }
@@ -82,6 +82,12 @@ export class StoreReviewsController {
   @ResponseMessage('reviews retrieved successfully')
   list(@Param('slug') slug: string, @Query() query: ProductReviewQueryDto) {
     return this.reviews.listForProduct(slug, query);
+  }
+
+  @Get(':slug/reviews/summary')
+  @ResponseMessage('review summary retrieved successfully')
+  summary(@Param('slug') slug: string) {
+    return this.reviews.summaryForProduct(slug);
   }
 }
 

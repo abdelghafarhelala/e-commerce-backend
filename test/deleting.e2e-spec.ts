@@ -92,7 +92,7 @@ describe('Deleting consistently (e2e)', () => {
           deleted: true,
         },
       });
-      // The review stays (the product's average too), under "Deleted user".
+      // The review stays (the product's average too), without a name.
       const reviews = await t
         .http()
         .get(
@@ -101,7 +101,7 @@ describe('Deleting consistently (e2e)', () => {
         .expect(200);
       expect(reviews.body.data[0]).toMatchObject({
         rating: 5,
-        authorName: 'Deleted user',
+        authorName: null,
       });
     });
 

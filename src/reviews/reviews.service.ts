@@ -17,7 +17,11 @@ import {
   type CursorPage,
 } from '../common/pagination/cursor';
 import { OrderStatus } from '../orders/order-state';
-import { Order, OrderDocument } from '../orders/schemas/order.schema';
+import {
+  Order,
+  OrderDocument,
+  type OrderItem,
+} from '../orders/schemas/order.schema';
 import { ProductStatus } from '../products/enums/product-status.enum';
 import { productPageCacheKey } from '../products/products.service';
 import { Product, ProductDocument } from '../products/schemas/product.schema';
@@ -33,11 +37,13 @@ import {
 import {
   AdminReviewQueryDto,
   CreateReviewDto,
+  MyReviewsQueryDto,
   ProductReviewQueryDto,
   ReviewListQueryDto,
   ReviewSort,
   UpdateReviewDto,
 } from './dto/review.dto';
+import { ReviewFit, shortName } from './review-fit';
 import { Review, ReviewDocument } from './schemas/review.schema';
 
 type LeanReview = Review & { _id: Types.ObjectId };
@@ -46,6 +52,19 @@ const isDuplicateKey = (error: unknown) =>
   (error as { code?: number } | null)?.code === 11000;
 
 const BATCH = 1000;
+
+/** null: she bought more than one size, and we don't know which she means. */
+function boughtSize(
+  items: OrderItem[],
+  product: Types.ObjectId,
+  variantId?: string,
+) {
+  const mine = items.filter((item) => item.product.equals(product));
+  const meant = mine.find(({ variant }) => String(variant) === variantId);
+  if (meant) return meant.size ?? null;
+  const keys = new Set(mine.map(({ size }) => size?.key));
+  return keys.size === 1 ? (mine[0].size ?? null) : null;
+}
 
 /**
  * Reviews (Phase 9, Step 2). The product keeps a COPY of its visible
@@ -80,12 +99,18 @@ export class ReviewsService {
     const user = new Types.ObjectId(userId);
 
     // Only buyers: an order of theirs with this product, DELIVERED (decision 3).
-    const bought = await this.orderModel.exists({
-      user,
-      status: OrderStatus.Delivered,
-      'items.product': product._id,
-    });
-    if (!bought) {
+    const orders = await this.orderModel
+      .find(
+        {
+          user,
+          status: OrderStatus.Delivered,
+          'items.product': product._id,
+        },
+        { items: 1 },
+      )
+      .lean()
+      .exec();
+    if (orders.length === 0) {
       throw new ApiException(
         HttpStatus.FORBIDDEN,
         'NOT_A_BUYER',
@@ -107,6 +132,13 @@ export class ReviewsService {
               rating: dto.rating,
               title: dto.title ?? null,
               body: dto.body ?? null,
+              fit: dto.fit ?? null,
+              heightCm: dto.heightCm ?? null,
+              size: boughtSize(
+                orders.flatMap(({ items }) => items),
+                product._id,
+                dto.variantId,
+              ),
               authorName: author?.name ?? 'Customer',
             },
           ],
@@ -177,9 +209,17 @@ export class ReviewsService {
 
   async listMine(
     userId: string,
-    query: ReviewListQueryDto,
+    query: MyReviewsQueryDto,
   ): Promise<CursorPage<Record<string, unknown>>> {
-    return this.page({ user: new Types.ObjectId(userId) }, query, (r) => ({
+    const filter: Record<string, unknown> = {
+      user: new Types.ObjectId(userId),
+    };
+    if (query.products) {
+      filter.product = {
+        $in: query.products.map((id) => new Types.ObjectId(id)),
+      };
+    }
+    return this.page(filter, query, (r) => ({
       ...this.toView(r),
       product: String(r.product),
       hidden: r.hiddenAt !== null,
@@ -191,22 +231,54 @@ export class ReviewsService {
     slug: string,
     query: ProductReviewQueryDto,
   ): Promise<CursorPage<Record<string, unknown>>> {
-    const product = await this.productModel
-      .findOne(
-        { slug: slug.trim().toLowerCase(), status: ProductStatus.Published },
-        { _id: 1 },
-      )
-      .lean()
-      .exec();
-    if (!product) {
-      throw new NotFoundException(`Product ${slug} not found`);
-    }
     const filter: Record<string, unknown> = {
-      product: product._id,
+      product: await this.idOfShown(slug),
       hiddenAt: null,
     };
     if (query.rating) filter.rating = query.rating;
-    return this.page(filter, query, (r) => this.toView(r));
+    return this.page(filter, query, (r) => ({
+      ...this.toView(r),
+      authorName: shortName(r.authorName),
+    }));
+  }
+
+  /** How many gave each number of stars, and how the size was. */
+  async summaryForProduct(slug: string) {
+    const product = await this.idOfShown(slug);
+    const groups = await this.reviewModel
+      .aggregate<{
+        _id: { rating: number; fit: ReviewFit | null };
+        count: number;
+      }>([
+        { $match: { product, hiddenAt: null } },
+        {
+          $group: {
+            _id: { rating: '$rating', fit: { $ifNull: ['$fit', null] } },
+            count: { $sum: 1 },
+          },
+        },
+      ])
+      .exec();
+    const stars: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    const fit = {
+      [ReviewFit.Small]: 0,
+      [ReviewFit.AsExpected]: 0,
+      [ReviewFit.Big]: 0,
+    };
+    let count = 0;
+    let sum = 0;
+    for (const { _id, count: many } of groups) {
+      stars[_id.rating] += many;
+      if (_id.fit) fit[_id.fit] += many;
+      count += many;
+      sum += _id.rating * many;
+    }
+    return {
+      count,
+      average: count ? Math.round((sum / count) * 10) / 10 : null,
+      stars,
+      fit,
+    };
   }
 
   // ================================================================== admin
@@ -444,6 +516,21 @@ export class ReviewsService {
       .exec();
   }
 
+  /** Of a product that shoppers can see. */
+  private async idOfShown(slug: string): Promise<Types.ObjectId> {
+    const product = await this.productModel
+      .findOne(
+        { slug: slug.trim().toLowerCase(), status: ProductStatus.Published },
+        { _id: 1 },
+      )
+      .lean()
+      .exec();
+    if (!product) {
+      throw new NotFoundException(`Product ${slug} not found`);
+    }
+    return product._id;
+  }
+
   private async findReviewableProduct(productId: string) {
     const product = Types.ObjectId.isValid(productId)
       ? await this.productModel
@@ -510,6 +597,10 @@ export class ReviewsService {
       rating: r.rating,
       title: r.title,
       body: r.body,
+      // Reviews from before have none of these three.
+      fit: r.fit ?? null,
+      heightCm: r.heightCm ?? null,
+      size: r.size ?? null,
       authorName: r.authorName,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,

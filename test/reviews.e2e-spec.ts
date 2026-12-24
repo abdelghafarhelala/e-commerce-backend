@@ -113,6 +113,198 @@ describe('Reviews and ratings (e2e)', () => {
     });
   });
 
+  describe('how it fits (website, Step 14)', () => {
+    /** As if she bought these sizes of the product. */
+    async function bought(s: Shopper, ...keys: (string | null)[]) {
+      const orders = t.getModel<{ items: Record<string, unknown>[] }>('Order');
+      const order = await orders.findOne({ user: s.userId }).lean();
+      const variants = keys.map(() => new Types.ObjectId());
+      await orders.updateOne(
+        { _id: order!._id },
+        {
+          $set: {
+            items: keys.map((key, i) => ({
+              ...order!.items[0],
+              variant: variants[i],
+              size: key && { key, name: `Size ${key}`, nameAr: `مقاس ${key}` },
+            })),
+          },
+        },
+      );
+      return variants.map(String);
+    }
+    const listed = async (slug: string) =>
+      (await t.http().get(`/store/products/${slug}/reviews`).expect(200)).body
+        .data as Record<string, unknown>[];
+
+    it('the fit, the height and the size she bought are on the review', async () => {
+      const p = await newProduct();
+      const s = await buyer(p);
+      const [, second] = await bought(s, '6-9m', '9-12m');
+      const res = await review(s.token, p.productId, {
+        rating: 5,
+        fit: 'small',
+        heightCm: 71,
+        variantId: second,
+      }).expect(201);
+      const size = { key: '9-12m', name: 'Size 9-12m', nameAr: 'مقاس 9-12m' };
+      expect(res.body.data).toMatchObject({ fit: 'small', heightCm: 71, size });
+      expect((await listed(p.slug))[0]).toMatchObject({
+        fit: 'small',
+        heightCm: 71,
+        size,
+      });
+
+      // She can take the height back.
+      const changed = await t
+        .http()
+        .patch(`/reviews/${res.body.data.id}`)
+        .set(bearer(s.token))
+        .send({ fit: 'as_expected', heightCm: null })
+        .expect(200);
+      expect(changed.body.data).toMatchObject({
+        fit: 'as_expected',
+        heightCm: null,
+        size,
+      });
+    });
+
+    it('two sizes and she does not say which: none. One size: that one', async () => {
+      const p = await newProduct();
+      const a = await buyer(p);
+      await bought(a, '6-9m', '9-12m');
+      const one = await review(a.token, p.productId, { rating: 5 }).expect(201);
+      expect(one.body.data).toMatchObject({
+        size: null,
+        fit: null,
+        heightCm: null,
+      });
+      const b = await buyer(p);
+      await bought(b, '6-9m');
+      const two = await review(b.token, p.productId, {
+        rating: 5,
+        // Not something she bought: it is not believed.
+        variantId: new Types.ObjectId().toString(),
+      }).expect(201);
+      expect(two.body.data.size).toMatchObject({ key: '6-9m' });
+    });
+
+    it('checks them: known words, a height of a child', async () => {
+      const p = await newProduct();
+      const s = await buyer(p);
+      for (const wrong of [
+        { fit: 'huge' },
+        { heightCm: 20 },
+        { heightCm: 200 },
+        { heightCm: 71.5 },
+        { variantId: 'x' },
+      ]) {
+        await review(s.token, p.productId, { rating: 5, ...wrong }).expect(400);
+      }
+      const res = await review(s.token, p.productId, { rating: 5 });
+      await t
+        .http()
+        .patch(`/reviews/${res.body.data.id}`)
+        .set(bearer(s.token))
+        .send({ rating: null })
+        .expect(400);
+      expect(await ratingOf(p.productId)).toMatchObject({ ratingSum: 5 });
+    });
+
+    it('everybody sees only a short name', async () => {
+      const p = await newProduct();
+      const s = await buyer(p);
+      await review(s.token, p.productId, { rating: 5 }).expect(201);
+      const name = async (authorName: string) => {
+        await t.getModel('Review').updateMany({}, { authorName });
+        return (await listed(p.slug))[0].authorName;
+      };
+      expect(await name('Mona Ali Hassan')).toBe('Mona A.');
+      expect(await name('منى علي')).toBe('منى ع.');
+      expect(await name('Mona')).toBe('Mona');
+      expect(await name('Deleted user')).toBeNull();
+    });
+
+    it('a deleted account: the review stays, without the height', async () => {
+      const p = await newProduct();
+      const s = await buyer(p);
+      await review(s.token, p.productId, {
+        rating: 5,
+        heightCm: 71,
+        fit: 'big',
+      }).expect(201);
+      await t.http().delete(`/users/${s.userId}`).set(shop.admin()).expect(200);
+      expect((await listed(p.slug))[0]).toMatchObject({
+        authorName: null,
+        heightCm: null,
+        fit: 'big',
+      });
+    });
+
+    it('the summary: stars, fits, and never the hidden ones', async () => {
+      const p = await newProduct();
+      const summary = async () =>
+        (
+          await t
+            .http()
+            .get(`/store/products/${p.slug}/reviews/summary`)
+            .expect(200)
+        ).body.data as object;
+      expect(await summary()).toEqual({
+        count: 0,
+        average: null,
+        stars: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+        fit: { small: 0, as_expected: 0, big: 0 },
+      });
+      const ids: string[] = [];
+      for (const [rating, fit] of [
+        [5, 'as_expected'],
+        [4, 'as_expected'],
+        [4, 'small'],
+        [1, undefined],
+      ] as const) {
+        const s = await buyer(p);
+        const res = await review(s.token, p.productId, { rating, fit });
+        expect(res.status).toBe(201);
+        ids.push(res.body.data.id as string);
+      }
+      expect(await summary()).toEqual({
+        count: 4,
+        average: 3.5,
+        stars: { 1: 1, 2: 0, 3: 0, 4: 2, 5: 1 },
+        fit: { small: 1, as_expected: 2, big: 0 },
+      });
+      await t
+        .http()
+        .post(`/admin/reviews/${ids[2]}/hide`)
+        .set(shop.admin())
+        .expect(200);
+      expect(await summary()).toMatchObject({
+        count: 3,
+        fit: { small: 0, as_expected: 2, big: 0 },
+      });
+      await t.http().get('/store/products/nothing/reviews/summary').expect(404);
+    });
+
+    it('my reviews of some products only', async () => {
+      const p = await newProduct();
+      const other = new Types.ObjectId().toString();
+      const s = await buyer(p);
+      await review(s.token, p.productId, { rating: 5 }).expect(201);
+      const mine = async (products: string, status = 200) =>
+        (
+          await t
+            .http()
+            .get(`/users/me/reviews?products=${products}`)
+            .set(bearer(s.token))
+            .expect(status)
+        ).body.data as unknown[];
+      expect(await mine(`${other},${p.productId}`)).toHaveLength(1);
+      expect(await mine(other)).toHaveLength(0);
+      await mine('x', 400);
+    });
+  });
+
   describe('the copied average', () => {
     it('new, edit, hide, unhide and delete keep ratingSum and ratingCount right', async () => {
       const p = await newProduct();

@@ -189,7 +189,7 @@ Each is its own small step. The order can change after we hear from customers.
 | 11 | **عيالي**: saved children, height marks, "the next size is near" | `S18`, `S19` |
 | 12 ✅ | Banners and occasions edited from the dashboard, with dates | `S01`, `S31` |
 | 13 ✅ | Exchanges and returns asked for on the website | `S17` |
-| 14 | Reviews with fit, the child's height and photos | `S06`, `S33` |
+| 14 ✅ | Reviews with fit and the child's height | `S06`, `S33` |
 | 15 | "كمّلي الطقم", "قوليلي لما يرجع", gift wrap | `S06`, `S04`, `S10` |
 | 16 | Login with Google, mobile wallets (if the payment company has them) | `S21`, `S13` |
 | 17 | The app, in Flutter: you know this part already | `S24` to `S26` |
@@ -207,6 +207,13 @@ Each is its own small step. The order can change after we hear from customers.
 - **Her money.** Card: the same card, by itself. Cash: your team agrees with her on the phone, then presses "Money given back". No bank numbers are kept.
 - **How long.** The days of her governorate, 14 where you set none. Broken or not what she ordered: at least 30 days, and we pay the courier.
 - **The delivery fee** goes back only when the whole order was broken or wrong.
+
+**Step 14, how it works** (on a product's page, and on the page of an order that arrived):
+- **Who writes.** Only somebody who got the product, with an account. One review for each product; she can change or delete it.
+- **What she says.** Stars. If she wants: small, right or big, how tall the child is, and some words. The size she bought comes from her order by itself.
+- **What others see.** The average, how many gave each number of stars, "most say it fits", and the reviews. Her name is short ("Mona A."), because a review can say how tall her child is.
+- **No photos.** The drawing had them. Mothers would send pictures of their children, and we never keep those.
+- **You** can hide a review (dashboard → Reviews). The stars are then counted without it.
 
 A button for something in Part 2 is **not shown** in Part 1. An empty promise is worse than no button.
 
