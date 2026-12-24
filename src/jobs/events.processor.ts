@@ -40,6 +40,8 @@ export class EventsProcessor extends JobProcessor {
   > = {
     'order.placed': (p) => this.orderEmail(p, 'order-confirmed', true),
     'order.paid': (p) => this.orderEmail(p, 'order-paid'),
+    'order.shipped': (p) => this.orderEmail(p, 'order-shipped'),
+    'order.refund_needed': (p) => this.refundNeeded(p),
     'order.refunded': (p) => this.orderEmail(p, 'order-refunded'),
     'order.late_payment_refunded': (p) =>
       this.orderEmail(p, 'late-payment-refunded'),
@@ -76,6 +78,7 @@ export class EventsProcessor extends JobProcessor {
       EmailTemplate,
       | 'order-confirmed'
       | 'order-paid'
+      | 'order-shipped'
       | 'order-refunded'
       | 'late-payment-refunded'
     >,
@@ -103,8 +106,26 @@ export class EventsProcessor extends JobProcessor {
       key: `${template}:${orderNumber}`,
       to: user.email,
       template,
-      params: { name: user.name, orderNumber, total: order.total },
+      params: {
+        name: user.name,
+        orderNumber,
+        total: order.total,
+        isCash: order.paymentMethod === PaymentMethod.CashOnDelivery,
+      },
     });
+  }
+
+  /** She cancelled an order that was paid: somebody must send it back. */
+  private async refundNeeded(payload: Payload) {
+    const orderNumber = String(payload.orderNumber);
+    for (const to of await this.adminAlerts.recipients()) {
+      await this.emails.enqueue({
+        key: `refund-needed:${orderNumber}:${to}`,
+        to,
+        template: 'refund-needed',
+        params: { orderNumber, total: Number(payload.total) },
+      });
+    }
   }
 
   /** One email per admin; the key includes the job id (one per crossing). */

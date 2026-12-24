@@ -24,6 +24,7 @@ import {
   GuestCheckoutController,
 } from './checkout.controller';
 import { CheckoutService } from './checkout.service';
+import { GuestOrderFinderService } from './guest-order-finder.service';
 import { OrderNumberService } from './order-number.service';
 import {
   AdminOrdersController,
@@ -68,6 +69,7 @@ import { Order, OrderSchema } from './schemas/order.schema';
   ],
   providers: [
     CheckoutService,
+    GuestOrderFinderService,
     OrderNumberService,
     OrdersService,
     PaymentEventsService,

@@ -30,7 +30,7 @@ describe('Email queue (e2e)', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ to: 'sara@shop.test' });
     expect(sent[0].subject).toContain('ORD-2026-000001');
-    expect(sent[0].text).toContain('1,234.50 EGP'); // piasters -> pounds
+    expect(sent[0].text).toContain('1,234.50 جنيه'); // piasters -> pounds
   });
 
   it('escapes customer-controlled text in the HTML', async () => {

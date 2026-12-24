@@ -9,6 +9,8 @@ import { EmailLog, EmailLogSchema } from './email-log.schema';
 import { EmailProcessor } from './email.processor';
 import { EmailsService } from './emails.service';
 import { FakeEmailSender } from './fake-email.sender';
+import { OrderLinksService } from './order-links.service';
+import { Order, OrderSchema } from '../orders/schemas/order.schema';
 import { SmtpEmailSender } from './smtp-email.sender';
 
 @Module({
@@ -16,6 +18,7 @@ import { SmtpEmailSender } from './smtp-email.sender';
     MongooseModule.forFeature([
       { name: EmailLog.name, schema: EmailLogSchema },
       { name: User.name, schema: UserSchema },
+      { name: Order.name, schema: OrderSchema },
     ]),
   ],
   providers: [
@@ -41,6 +44,7 @@ import { SmtpEmailSender } from './smtp-email.sender';
     },
     EmailsService,
     EmailProcessor,
+    OrderLinksService,
     AdminAlertsService,
   ],
   exports: [EmailsService, EMAIL_SENDER, AdminAlertsService],

@@ -6,11 +6,12 @@ import {
   IsISO8601,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
 } from 'class-validator';
-import { Governorate } from '../../addresses/governorates';
+import { EGYPT_MOBILE, Governorate } from '../../addresses/governorates';
 import { OrderSort } from '../admin-order-list';
 import { OrderPaymentStatus, OrderStatus, PaymentMethod } from '../order-state';
 
@@ -27,6 +28,35 @@ export class OrderListQueryDto {
   @Min(1)
   @Max(100)
   limit?: number = 10;
+}
+
+/** The two tabs of "my orders". */
+export enum OrderGroup {
+  /** Still on its way to her. */
+  Current = 'current',
+  /** Delivered, returned or cancelled. */
+  Past = 'past',
+}
+
+export class MyOrdersQueryDto extends OrderListQueryDto {
+  @IsOptional()
+  @IsEnum(OrderGroup)
+  group?: OrderGroup;
+}
+
+/** A guest without her link: both together, see GuestOrderFinderService. */
+export class FindGuestOrderDto {
+  @IsString()
+  @MaxLength(32)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  orderNumber!: string;
+
+  @Matches(EGYPT_MOBILE, {
+    message: 'phone must be an Egyptian mobile number (01xxxxxxxxx)',
+  })
+  phone!: string;
 }
 
 export enum CustomerKind {

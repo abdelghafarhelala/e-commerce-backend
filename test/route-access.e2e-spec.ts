@@ -49,6 +49,8 @@ const EXPECTED: Record<string, Access> = {
   'POST /checkout/guest': 'public', // the cart's token is the proof
   'GET /guest-orders/current': 'public', // the order's secret key is the proof
   'POST /guest-orders/current/pay': 'public', // same
+  'POST /guest-orders/current/cancel': 'public', // same
+  'POST /guest-orders/find': 'public', // order number + mobile, shows less
   'GET /store/products/:slug/reviews': 'public',
   // Called by the payment provider: checked by its signature (HMAC) instead.
   'POST /payments/webhooks/:provider': 'public',

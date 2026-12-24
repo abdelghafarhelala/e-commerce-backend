@@ -28,6 +28,10 @@ export const RATE_LIMITS = {
   checkoutGuest: { limit: 20, seconds: HOUR },
   /** POST /checkout/guest, placed or refused. */
   checkoutGuestTries: { limit: 60, seconds: 15 * MINUTE },
+  /** POST /guest-orders/find, per visitor. */
+  findOrder: { limit: 20, seconds: 15 * MINUTE },
+  /** WRONG order numbers for one mobile, from anywhere. */
+  findOrderFailures: { limit: 10, seconds: HOUR },
   /** POST /cart/coupon/preview (Phase 9): enough to type a code, too few to guess one. */
   couponPreview: { limit: 30, seconds: MINUTE },
 } as const;

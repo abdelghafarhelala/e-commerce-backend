@@ -54,6 +54,13 @@ export const CUSTOMER_CANCELLABLE: readonly OrderStatus[] = [
   OrderStatus.Confirmed,
 ];
 
+/** Nothing more happens to these by itself. The rest are on their way. */
+export const PAST_STATUSES: readonly OrderStatus[] = [
+  OrderStatus.Delivered,
+  OrderStatus.Cancelled,
+  OrderStatus.Returned,
+];
+
 /** Only a verified payment may make these moves, never an admin's click. */
 export const PAYMENT_ONLY_TRANSITIONS: readonly [OrderStatus, OrderStatus][] = [
   [OrderStatus.AwaitingPayment, OrderStatus.Pending],
