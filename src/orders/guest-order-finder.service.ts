@@ -63,6 +63,7 @@ export class GuestOrderFinderService {
       total: view.total,
       currency: view.currency,
       deliveryDays: view.deliveryDays,
+      returnDays: view.returnDays,
       createdAt: view.createdAt,
       shippingAddress: { governorate, city },
     };

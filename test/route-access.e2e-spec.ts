@@ -45,6 +45,7 @@ const EXPECTED: Record<string, Access> = {
   'GET /store/filters': 'public',
   'GET /store/categories/tree': 'public',
   'GET /store/delivery': 'public',
+  'GET /store/settings': 'public',
   // Buying without an account: limits per visitor, mobile and size.
   'POST /checkout/guest': 'public', // the cart's token is the proof
   'GET /guest-orders/current': 'public', // the order's secret key is the proof
@@ -125,6 +126,8 @@ const EXPECTED: Record<string, Access> = {
   'DELETE /users/:id': 'admin',
   'GET /admin/delivery': 'admin',
   'PUT /admin/delivery': 'admin',
+  'GET /admin/settings': 'admin',
+  'PUT /admin/settings': 'admin',
   'GET /admin/orders': 'admin',
   'GET /admin/orders/totals': 'admin',
   'GET /admin/orders/status-counts': 'admin',

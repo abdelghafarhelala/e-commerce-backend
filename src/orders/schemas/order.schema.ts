@@ -229,6 +229,10 @@ export class Order {
   })
   deliveryDays!: { min: number; max: number } | null;
 
+  /** Days to exchange or return after it arrived, as on that day. */
+  @Prop({ type: Number, default: null, min: 1 })
+  returnDays!: number | null;
+
   @Prop({ required: true, min: 0, validate: integerMinorUnits })
   total!: number;
 

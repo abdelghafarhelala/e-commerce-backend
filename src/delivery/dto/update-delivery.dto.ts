@@ -41,6 +41,13 @@ export class DeliveryPlaceDto {
   @Max(MOST_DAYS)
   maxDays!: number | null;
 
+  /** Not sent: it stays (a dashboard from before doesn't know it). */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(MOST_DAYS)
+  returnDays?: number | null;
+
   @IsBoolean()
   isActive!: boolean;
 }

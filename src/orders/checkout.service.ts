@@ -428,6 +428,7 @@ export class CheckoutService {
                 : null,
               shippingFee,
               deliveryDays: delivery.days,
+              returnDays: delivery.returnDays,
               total,
               currency: view.currency,
               paymentMethod: dto.paymentMethod,

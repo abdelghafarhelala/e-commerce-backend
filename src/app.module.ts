@@ -27,6 +27,7 @@ import { LoggingModule } from './common/logging/logging';
 import { QueuesModule } from './jobs/queues.module';
 import { CacheModule } from './cache/cache.module';
 import { OrdersModule } from './orders/orders.module';
+import { ShopSettingsModule } from './shop-settings/shop-settings.module';
 import { PaymentsModule } from './payments/payments.module';
 import { ProductsModule } from './products/products.module';
 import { StorefrontModule } from './storefront/storefront.module';
@@ -80,6 +81,7 @@ import { UsersModule } from './users/users.module';
     WishlistModule,
     AddressesModule,
     OrdersModule,
+    ShopSettingsModule,
     PaymentsModule,
     UploadsModule,
   ],
