@@ -11,6 +11,7 @@ import {
 } from '../common/pagination/cursor';
 import { ProductStatus } from '../products/enums/product-status.enum';
 import { Product, ProductDocument } from '../products/schemas/product.schema';
+import { ProductsService } from '../products/products.service';
 import type { WishlistQueryDto } from './wishlist.controller';
 import {
   WishlistItem,
@@ -40,6 +41,7 @@ export class WishlistService {
     private readonly itemModel: Model<WishlistItemDocument>,
     @InjectModel(Product.name)
     private readonly productModel: Model<ProductDocument>,
+    private readonly products: ProductsService,
   ) {}
 
   /**
@@ -81,9 +83,20 @@ export class WishlistService {
     return { productId, saved: false };
   }
 
+  /** Which products are in the list, newest first. */
+  async ids(userId: string): Promise<string[]> {
+    const rows = await this.itemModel
+      .find({ user: new Types.ObjectId(userId) }, { product: 1 })
+      .sort(NEWEST_FIRST)
+      .limit(WISHLIST_MAX_ITEMS)
+      .lean<LeanItem[]>()
+      .exec();
+    return rows.map((row) => String(row.product));
+  }
+
   /**
-   * Newest first. TWO database questions, whatever the page size: the rows,
-   * then ONE find with $in for all their products (no N+1).
+   * Newest first. As many database questions for 1 item as for 100: every
+   * step asks once for all the products ($in), never one by one (no N+1).
    */
   async list(
     userId: string,
@@ -103,9 +116,10 @@ export class WishlistService {
       .exec();
     const page = toCursorPage(rows, limit);
 
+    const ids = page.data.map((row) => row.product);
     const products = await this.productModel
       .find(
-        { _id: { $in: page.data.map((r) => r.product) } },
+        { _id: { $in: ids } },
         {
           name: 1,
           nameAr: 1,
@@ -119,6 +133,7 @@ export class WishlistService {
       .lean<LeanProduct[]>()
       .exec();
     const byId = new Map(products.map((p) => [String(p._id), p]));
+    const inShop = await this.products.findPublishedByIds(ids);
 
     return {
       ...page,
@@ -136,6 +151,9 @@ export class WishlistService {
           price: p?.minPrice ?? null,
           inStock: p?.inStock ?? false,
           available: p?.status === ProductStatus.Published,
+          // The same as in the shop's lists, so one card can show both.
+          // null when it's not available.
+          product: inShop.get(String(row.product)) ?? null,
         };
       }),
     };

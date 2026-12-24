@@ -134,11 +134,11 @@ If Render gives your service a different address (step 6.4), change the webhook 
    | `SMTP_URL`, `EMAIL_FROM` | step 4 |
    | `XPAY_SECRET_KEY`, `XPAY_WEBHOOK_SECRET` | step 5 |
    | `APP_PUBLIC_URL`, `CORS_ORIGINS` | `https://ecommerce-staging.onrender.com` |
-   | `PASSWORD_RESET_URL` | `https://ecommerce-staging.onrender.com/reset-password` |
-   | `EMAIL_VERIFY_URL` | `https://ecommerce-staging.onrender.com/verify-email` |
+   | `PASSWORD_RESET_URL` | `https://kids-store-website.abdelghafarhelala.workers.dev/reset-password` |
+   | `EMAIL_VERIFY_URL` | `https://kids-store-website.abdelghafarhelala.workers.dev/verify-email` |
 
-   `JWT_ACCESS_SECRET` and `QUEUE_DASHBOARD_PASSWORD` are created by Render: you never type them. The two `..._URL` pages don't exist yet (no website or app link). The emails still arrive, and you can use the `token=` from the link with the API.
-4. **Apply**. The first deploy builds the image (a few minutes) and starts it. On the service's page, check its address. If it isn't exactly `https://ecommerce-staging.onrender.com` (Render adds letters when a name is taken), go to **Environment**, fix the five values that contain it, and save: Render redeploys.
+   `JWT_ACCESS_SECRET` and `QUEUE_DASHBOARD_PASSWORD` are created by Render: you never type them. The last two are pages of the website (its Step 6): the links in our emails open them.
+4. **Apply**. The first deploy builds the image (a few minutes) and starts it. On the service's page, check its address. If it isn't exactly `https://ecommerce-staging.onrender.com` (Render adds letters when a name is taken), go to **Environment**, fix the three values that contain it, and save: Render redeploys.
 5. **Logs** tab: you should see `9 migration(s) ran on start`, then `Nest application successfully started`. Render marks the deploy **Live** once `/health/ready` answers 200.
 
 Values marked `sync: false` are asked only on this first creation. To change one later, or to add a new one (for example `SENTRY_DSN`), use the service's **Environment** page.

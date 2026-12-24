@@ -519,6 +519,20 @@ export class ProductsService {
     };
   }
 
+  /** Those that are published, by id, as shoppers see them in a list. */
+  async findPublishedByIds(
+    ids: Types.ObjectId[],
+  ): Promise<Map<string, Record<string, unknown>>> {
+    const products = await this.productModel
+      .find({ _id: { $in: ids }, status: ProductStatus.Published })
+      .populate('category')
+      .exec();
+    const views = await this.attachVariants(products);
+    return new Map(
+      views.map((one) => [String(one.id), this.toStorefrontProduct(one)]),
+    );
+  }
+
   private async findStorePage(
     query: StoreQuery,
     {

@@ -79,6 +79,7 @@ const EXPECTED: Record<string, Access> = {
   'DELETE /reviews/:id': 'user',
   'GET /users/me/reviews': 'user',
   'GET /users/me/wishlist': 'user',
+  'GET /users/me/wishlist/ids': 'user',
   'PUT /users/me/wishlist/:productId': 'user',
   'DELETE /users/me/wishlist/:productId': 'user',
   // The admin catalog API. Before Phase 8 any logged-in user could read it,
