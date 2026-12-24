@@ -5,6 +5,7 @@
  *   subtotal (after product discounts)
  *   - coupon discount
  *   + shipping (free when what's left reaches the threshold: decision 2)
+ *   + gift wrap (never counts for the free shipping)
  *   = total
  */
 export interface ShippingRules {
@@ -24,6 +25,7 @@ export function computeTotals(
   subtotal: number,
   couponDiscount: number,
   rules: ShippingRules,
+  giftWrap = 0,
 ): Totals {
   const afterCoupon = subtotal - couponDiscount;
   const isFree =
@@ -34,6 +36,6 @@ export function computeTotals(
     subtotal,
     couponDiscount,
     shippingFee,
-    total: afterCoupon + shippingFee,
+    total: afterCoupon + shippingFee + giftWrap,
   };
 }

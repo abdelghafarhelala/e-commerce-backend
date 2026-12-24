@@ -225,6 +225,19 @@ export class Order {
   @Prop({ required: true, min: 0, validate: integerMinorUnits })
   shippingFee!: number;
 
+  /** Wrapped as a gift: what she paid for that, and the words on the card. */
+  @Prop({
+    type: new MongooseSchema(
+      {
+        price: { type: Number, required: true, min: 0 },
+        message: { type: String, default: null },
+      },
+      { _id: false },
+    ),
+    default: null,
+  })
+  giftWrap!: { price: number; message: string | null } | null;
+
   /** What we said on that day: 2 to 4 days. null: nothing. */
   @Prop({
     type: new MongooseSchema({ min: Number, max: Number }, { _id: false }),

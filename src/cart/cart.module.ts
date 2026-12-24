@@ -8,6 +8,7 @@ import {
   ProductVariantSchema,
 } from '../products/schemas/product-variant.schema';
 import { Product, ProductSchema } from '../products/schemas/product.schema';
+import { ShopSettingsModule } from '../shop-settings/shop-settings.module';
 import { CartController } from './cart.controller';
 import { CartService } from './cart.service';
 import { Cart, CartSchema } from './schemas/cart.schema';
@@ -22,6 +23,7 @@ import { Cart, CartSchema } from './schemas/cart.schema';
     AuthModule,
     AttributesModule,
     DeliveryModule,
+    ShopSettingsModule,
   ],
   controllers: [CartController],
   providers: [CartService],

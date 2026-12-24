@@ -46,6 +46,7 @@ import {
   GUEST_CART_TTL_MS,
   USER_CART_TTL_MS,
 } from './cart.constants';
+import { ShopSettingsService } from '../shop-settings/shop-settings.service';
 import { AddCartItemDto } from './dto/cart-item.dto';
 import { Cart, CartDocument, CartItem } from './schemas/cart.schema';
 
@@ -95,6 +96,8 @@ export interface CartView {
   total: number;
   /** Delivery is free from here (null: never). "50 EGP more and it's free". */
   freeShippingThreshold: number | null;
+  /** What wrapping it as a gift adds to the total. null: not offered. */
+  giftWrapPrice: number | null;
   currency: string;
   expiresAt: Date | null;
   /** Returned ONCE, when a guest cart is created. The app must store it. */
@@ -136,6 +139,7 @@ export class CartService {
     private readonly productModel: Model<ProductDocument>,
     private readonly attributes: AttributesService,
     private readonly delivery: DeliveryService,
+    private readonly settings: ShopSettingsService,
   ) {}
 
   // ===================================================================== read
@@ -598,6 +602,7 @@ export class CartService {
     governorate?: Governorate,
   ): Promise<CartView> {
     const delivery = await this.delivery.rules(governorate);
+    const { giftWrapPrice } = await this.settings.current();
     const view: CartView = {
       items: [],
       notices: [],
@@ -607,6 +612,7 @@ export class CartService {
       shippingVaries: false,
       total: 0,
       freeShippingThreshold: delivery.freeShippingThreshold,
+      giftWrapPrice,
       currency: CART_CURRENCY,
       expiresAt: cart?.expiresAt ?? null,
     };

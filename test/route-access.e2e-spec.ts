@@ -43,6 +43,8 @@ const EXPECTED: Record<string, Access> = {
   'GET /store/products/suggest': 'public',
   'GET /store/products/:slug': 'public',
   'GET /store/filters': 'public',
+  'GET /store/products/:slug/set': 'public',
+  'POST /store/stock-alerts': 'public', // without an account too
   'GET /store/categories/tree': 'public',
   'GET /store/delivery': 'public',
   'GET /store/settings': 'public',
@@ -139,6 +141,7 @@ const EXPECTED: Record<string, Access> = {
   'GET /admin/delivery': 'admin',
   'PUT /admin/delivery': 'admin',
   'GET /admin/settings': 'admin',
+  'GET /admin/stock-alerts': 'admin',
   'PUT /admin/settings': 'admin',
   'GET /admin/orders': 'admin',
   'GET /admin/orders/totals': 'admin',

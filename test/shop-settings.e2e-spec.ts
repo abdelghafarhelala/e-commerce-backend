@@ -36,6 +36,7 @@ describe('Shop settings (e2e)', () => {
       returnShipping: 'customer',
       returnRulesAr: null,
       returnRulesEn: null,
+      giftWrapPrice: null,
     });
   });
 

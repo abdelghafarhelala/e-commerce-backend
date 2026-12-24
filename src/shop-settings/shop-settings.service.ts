@@ -33,6 +33,7 @@ const NOTHING: ShopSettingsView = {
   returnShipping: ReturnShipping.Customer,
   returnRulesAr: null,
   returnRulesEn: null,
+  giftWrapPrice: null,
 };
 const FIELDS = Object.keys(NOTHING) as (keyof ShopSettingsView)[];
 

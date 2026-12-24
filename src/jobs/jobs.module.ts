@@ -12,6 +12,7 @@ import { OrdersModule } from '../orders/orders.module';
 import { ProductSummaryModule } from '../products/product-summary.module';
 import { ReportsModule } from '../reports/reports.module';
 import { OutboxModule } from '../outbox/outbox.module';
+import { StockAlertsModule } from '../stock-alerts/stock-alerts.module';
 import { UploadsModule } from '../uploads/uploads.module';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { AdminJobsController } from './admin-jobs.controller';
@@ -35,6 +36,7 @@ import { SchedulesService } from './schedules.service';
     ProductSummaryModule,
     UploadsModule,
     ReviewsModule,
+    StockAlertsModule,
   ],
   controllers: [AdminJobsController],
   providers: [EventsProcessor, MaintenanceProcessor, SchedulesService],

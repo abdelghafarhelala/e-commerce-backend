@@ -14,6 +14,7 @@ import { ApiException } from '../common/errors/api-exception';
 import { TooManyRequestsException } from '../common/errors/too-many-requests.exception';
 import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
 import { RATE_LIMITS } from '../common/rate-limit/rate-limits';
+import { ShopSettingsService } from '../shop-settings/shop-settings.service';
 import { InventoryMovementType } from '../products/enums/inventory-movement-type.enum';
 import { ProductStatus } from '../products/enums/product-status.enum';
 import { AttributesService } from '../attributes/attributes.service';
@@ -116,6 +117,7 @@ export class CheckoutService {
     private readonly coupons: CouponsService,
     private readonly attributes: AttributesService,
     private readonly delivery: DeliveryService,
+    private readonly settings: ShopSettingsService,
     config: ConfigService,
   ) {
     this.paymentDeadlineMs =
@@ -270,10 +272,18 @@ export class CheckoutService {
         buyer.coupon(),
       );
     }
+    // ---- 4c. Wrapped as a gift, at today's price.
+    const giftWrap = dto.giftWrap
+      ? {
+          price: await this.giftWrapPrice(),
+          message: dto.giftWrap.message ?? null,
+        }
+      : null;
     const { couponDiscount, shippingFee, total } = computeTotals(
       subtotal,
       applied?.discount ?? 0,
       delivery,
+      giftWrap?.price,
     );
     if (total !== dto.expectedTotal) {
       throw new ApiException(
@@ -427,6 +437,7 @@ export class CheckoutService {
                   }
                 : null,
               shippingFee,
+              giftWrap,
               deliveryDays: delivery.days,
               returnDays: delivery.returnDays,
               total,
@@ -494,6 +505,18 @@ export class CheckoutService {
   }
 
   // ---------------------------------------------------------------------------
+
+  private async giftWrapPrice(): Promise<number> {
+    const { giftWrapPrice } = await this.settings.load();
+    if (giftWrapPrice === null) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        'NO_GIFT_WRAP',
+        'We do not wrap gifts at the moment',
+      );
+    }
+    return giftWrapPrice;
+  }
 
   /** Placed orders per hour: for one account, or for one visitor. */
   private async assertBelowHourlyLimit({ counter }: Buyer): Promise<void> {

@@ -3,11 +3,14 @@ import { Transform } from 'class-transformer';
 import {
   IsEmail,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
   IsUrl,
   Matches,
+  Max,
   MaxLength,
+  Min,
 } from 'class-validator';
 import { EGYPT_MOBILE } from '../../addresses/governorates';
 import { ReturnShipping } from '../schemas/shop-settings.schema';
@@ -86,4 +89,11 @@ export class UpdateShopSettingsDto {
 
   @Text(1000)
   returnRulesEn?: string | null;
+
+  /** Piasters. 0: a present from the shop. null: not offered. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100_000)
+  giftWrapPrice?: number | null;
 }

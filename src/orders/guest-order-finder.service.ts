@@ -60,6 +60,8 @@ export class GuestOrderFinderService {
       subtotal: view.subtotal,
       couponDiscount: view.couponDiscount,
       shippingFee: view.shippingFee,
+      // Not the words on the card: they are for one person.
+      giftWrap: order.giftWrap && { price: order.giftWrap.price },
       total: view.total,
       currency: view.currency,
       deliveryDays: view.deliveryDays,

@@ -6,6 +6,8 @@ export interface RefundableOrder {
   subtotal: number;
   couponDiscount: number;
   shippingFee: number;
+  /** Old orders have none. */
+  giftWrap?: { price: number } | null;
 }
 
 /**
@@ -54,8 +56,8 @@ export const pieces = (list: { quantity: number }[]) =>
   list.reduce((sum, { quantity }) => sum + quantity, 0);
 
 /**
- * All that goes back for these pieces. The delivery too, but only when with
- * them the WHOLE order came back because of our mistakes.
+ * All that goes back for these pieces. The delivery and the gift wrap too,
+ * but only when with them the WHOLE order came back because of our mistakes.
  */
 export function refundWithDelivery(
   order: RefundableOrder,
@@ -72,6 +74,6 @@ export function refundWithDelivery(
     all.every(({ reason }) => isOurFault(reason));
   return (
     refundFor(order, variant, already, now.quantity) +
-    (isAllOurFault ? order.shippingFee : 0)
+    (isAllOurFault ? order.shippingFee + (order.giftWrap?.price ?? 0) : 0)
   );
 }

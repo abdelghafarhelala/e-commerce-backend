@@ -5,6 +5,7 @@ import { ProductSummaryService } from '../products/product-summary.service';
 import { ReportsService } from '../reports/reports.service';
 import { ReviewsService } from '../reviews/reviews.service';
 import { OutboxRelayService } from '../outbox/outbox-relay.service';
+import { StockAlertsService } from '../stock-alerts/stock-alerts.service';
 import { UploadCleanupService } from '../uploads/upload-cleanup.service';
 import { JobProcessor } from './job-processor';
 import { MAINTENANCE_QUEUE } from './queues';
@@ -31,6 +32,8 @@ export class MaintenanceProcessor extends JobProcessor {
     'clean-uploads': ({ dryRun }) => this.uploads.run({ dryRun }),
     // Recompute every product's rating copy from its reviews (Phase 9).
     'repair-ratings': () => this.reviews.repairRatings(),
+    // "Tell me when it's back": what is in stock again, and who waits for it.
+    'send-stock-alerts': () => this.stockAlerts.sendDue(),
   };
 
   constructor(
@@ -40,6 +43,7 @@ export class MaintenanceProcessor extends JobProcessor {
     private readonly summaries: ProductSummaryService,
     private readonly uploads: UploadCleanupService,
     private readonly reviews: ReviewsService,
+    private readonly stockAlerts: StockAlertsService,
   ) {
     super();
   }

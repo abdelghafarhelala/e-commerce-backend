@@ -71,6 +71,10 @@ export class ShopSettings {
 
   @Prop(text)
   returnRulesEn!: string | null;
+
+  /** Piasters for wrapping an order as a gift. null: we don't do it. */
+  @Prop({ type: Number, default: null, min: 0 })
+  giftWrapPrice!: number | null;
 }
 
 export const ShopSettingsSchema = SchemaFactory.createForClass(ShopSettings);
