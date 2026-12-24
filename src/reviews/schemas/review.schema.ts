@@ -1,5 +1,10 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
+import {
+  PickedSizeSchema,
+  type PickedValue,
+} from '../../orders/schemas/order.schema';
+import { ReviewFit } from '../review-fit';
 
 export type ReviewDocument = HydratedDocument<Review>;
 
@@ -25,6 +30,22 @@ export class Review {
 
   @Prop({ type: String, default: null, maxlength: 2000 })
   body!: string | null;
+
+  /** null: not said (or a review from before the website's Step 14). */
+  @Prop({
+    type: String,
+    enum: [...Object.values(ReviewFit), null],
+    default: null,
+  })
+  fit!: ReviewFit | null;
+
+  /** How tall the child is. It goes when the account is deleted. */
+  @Prop({ type: Number, default: null, min: 40, max: 160 })
+  heightCm!: number | null;
+
+  /** The size she bought, copied from her order. null: we don't know which. */
+  @Prop({ type: PickedSizeSchema, default: null })
+  size!: PickedValue | null;
 
   /**
    * The name shown, copied when the review is written (a snapshot): the

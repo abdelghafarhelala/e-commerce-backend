@@ -57,6 +57,7 @@ const EXPECTED: Record<string, Access> = {
   'POST /guest-orders/current/returns/:returnNumber/cancel': 'public', // same
   'POST /guest-orders/find': 'public', // order number + mobile, shows less
   'GET /store/products/:slug/reviews': 'public',
+  'GET /store/products/:slug/reviews/summary': 'public',
   // Called by the payment provider: checked by its signature (HMAC) instead.
   'POST /payments/webhooks/:provider': 'public',
   'GET /payments/return': 'public',

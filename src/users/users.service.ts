@@ -291,7 +291,8 @@ export class UsersService {
    *    personal data is replaced: the old email can sign up again;
    * 2. what only matters to the person goes: sessions, addresses, cart,
    *    wishlist, pending email links;
-   * 3. their reviews stay, shown as "Deleted user".
+   * 3. their reviews stay, shown as "Deleted user", without the child's
+   *    height.
    * Then every token they still hold stops working.
    */
   private async deleteAccount(
@@ -332,7 +333,7 @@ export class UsersService {
         .collection('reviews')
         .updateMany(
           { user: _id },
-          { $set: { authorName: DELETED_USER_NAME } },
+          { $set: { authorName: DELETED_USER_NAME, heightCm: null } },
           { session },
         );
       if (byAdmin) {

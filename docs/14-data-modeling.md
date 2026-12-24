@@ -47,7 +47,7 @@ A coupon is `{ code, type: 'percent' | 'fixed', value, minSubtotal, maxDiscount,
 
 1. keeps the row, with `deletedAt`, email `deleted-<id>@deleted.invalid`, name `Deleted user`, no phone, no password;
 2. removes their sessions, addresses, cart, wishlist and pending email links;
-3. shows their reviews as "Deleted user".
+3. shows their reviews as "Deleted user" (`authorName: null` for shoppers), and removes the child's height from them.
 
 Then every token they hold stops working. Login, refresh, forgot-password and the admin user list all skip deleted users. The old email can sign up again. The admin order view shows `customer: { name: 'Deleted user', email: null, deleted: true }` for a deleted user, and for orders of users removed before Phase 9.
 
@@ -85,9 +85,10 @@ One gap to know: a variant that the **old** version saves in the seconds of the 
 | `POST /checkout`, `POST /checkout/guest` | user, anyone | New optional `couponCode`; `expectedTotal` includes the coupon |
 | `POST/GET /admin/coupons`, `GET/PATCH /admin/coupons/:id`, `POST /admin/coupons/:id/deactivate` | admin | Manage coupons (list: cursor, ≤ 100). With `page` the list has numbered pages. Filters: `search` (part of the code), `type`, `state` |
 | `GET /admin/coupons/totals`, `/state-counts` | admin | The dashboard's number cards and tabs |
-| `POST /products/:productId/reviews` | user | `{ rating 1–5, title?, body? }` |
+| `POST /products/:productId/reviews` | user | `{ rating 1–5, title?, body?, fit?, heightCm?, variantId? }`. `fit`: `small`, `as_expected` or `big`. `heightCm`: 40 to 160. `variantId`: which one she bought, for the size |
 | `PATCH /reviews/:id`, `DELETE /reviews/:id` | the author | Change or remove their review |
-| `GET /users/me/reviews` | user | Their reviews (cursor) |
+| `GET /users/me/reviews` | user | Their reviews (cursor). `?products=id,id`: only of these |
+| `GET /store/products/:slug/reviews/summary` | anyone | `{ count, average, stars: { 1…5 }, fit: { small, as_expected, big } }`, visible reviews only |
 | `GET /store/products/:slug/reviews` | anyone | Visible reviews, newest first (cursor; `?rating=5` to filter) |
 | `GET /admin/reviews`, `/admin/reviews/:id` | admin | Every review, the hidden ones too. Filters: `search` (customer or words), `rating`, `status` (`shown`/`hidden`), `sort` |
 | `GET /admin/reviews/totals`, `/status-counts` | admin | The dashboard's number cards and tabs |

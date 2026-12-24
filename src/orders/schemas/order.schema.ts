@@ -18,14 +18,14 @@ const PickedValueSchemaDef = {
   name: { type: String, required: true },
   nameAr: { type: String, required: true },
 };
-const PickedSizeSchema = new MongooseSchema(PickedValueSchemaDef, {
+export const PickedSizeSchema = new MongooseSchema(PickedValueSchemaDef, {
   _id: false,
 });
 const PickedColorSchema = new MongooseSchema(
   { ...PickedValueSchemaDef, hex: { type: String, default: null } },
   { _id: false },
 );
-interface PickedValue {
+export interface PickedValue {
   key: string;
   name: string;
   nameAr: string;

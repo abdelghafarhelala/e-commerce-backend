@@ -1,16 +1,21 @@
-import { PartialType } from '@nestjs/mapped-types';
+import { OmitType, PartialType } from '@nestjs/mapped-types';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsEnum,
   IsIn,
   IsInt,
+  IsMongoId,
   IsOptional,
   IsString,
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
+import { ReviewFit } from '../review-fit';
 import { Trim } from '../../common/validators/trim';
 
 export class CreateReviewDto {
@@ -31,9 +36,44 @@ export class CreateReviewDto {
   @IsString()
   @MaxLength(2000)
   body?: string;
+
+  @ApiPropertyOptional({ enum: ReviewFit, description: 'null: not said' })
+  @IsOptional()
+  @IsEnum(ReviewFit)
+  fit?: ReviewFit | null;
+
+  @ApiPropertyOptional({
+    minimum: 40,
+    maximum: 160,
+    example: 71,
+    description: 'How tall the child is. null: not said, or taken back',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(40)
+  @Max(160)
+  heightCm?: number | null;
+
+  @ApiPropertyOptional({
+    description: 'Which one of the product she bought, for the size',
+  })
+  @IsOptional()
+  @IsMongoId()
+  variantId?: string;
 }
 
-export class UpdateReviewDto extends PartialType(CreateReviewDto) {}
+/** The size stays the one she bought. */
+export class UpdateReviewDto extends PartialType(
+  OmitType(CreateReviewDto, ['rating', 'variantId'] as const),
+) {
+  @ApiPropertyOptional({ minimum: 1, maximum: 5 })
+  // Not @IsOptional(): that lets null in, and null has no average.
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  rating?: number;
+}
 
 export class ReviewListQueryDto {
   @ApiPropertyOptional({ description: 'nextCursor from the previous page' })
@@ -48,6 +88,23 @@ export class ReviewListQueryDto {
   @Min(1)
   @Max(100)
   limit?: number = 20;
+}
+
+const MANY = 50;
+
+export class MyReviewsQueryDto extends ReviewListQueryDto {
+  @ApiPropertyOptional({
+    type: String,
+    description: 'Only of these products: ids, with commas',
+  })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.split(',').filter(Boolean) : value,
+  )
+  @IsArray()
+  @ArrayMaxSize(MANY)
+  @IsMongoId({ each: true })
+  products?: string[];
 }
 
 export class ProductReviewQueryDto extends ReviewListQueryDto {
