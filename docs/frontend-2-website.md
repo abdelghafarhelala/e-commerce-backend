@@ -165,9 +165,11 @@ Same rhythm as before: **test first, one commit per step, a PR you merge.** When
 - *Still yours to decide, before the shop opens:* reading the privacy page once.
 - *Decided after Step 8:* the days to exchange or return depend on the governorate, and the customer pays the courier. Both are changed on the dashboard, like the WhatsApp number, the phone, the email, the social links, the shop's own return rules and an announcement on top of every page.
 
-### Step 9: When things go wrong (`S23`)
+### Step 9: When things go wrong (`S23`) ✅
 - Nothing found, no internet, loading, page not found, sold out while paying.
 - Keyboard, screen reader, large text.
+- **Built:** without internet, a line on top says so and taps on links wait, because the browser would replace the page with its own error page. Sold out while paying: the checkout names the product and goes on with the rest in one tap. Every kind of page is tested with text twice as large and on a screen 320 points wide.
+- **Not covered:** a Wi-Fi that is connected but has no internet behind it. The browser thinks it is online, so a tap on a link still ends on the browser's own error page.
 
 ### Step 10: Test it like a customer, then open
 - Playwright in a real browser: a mother finds pajamas, chooses a size and pays cash, on a phone screen, in both languages.
