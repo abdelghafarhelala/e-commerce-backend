@@ -31,6 +31,7 @@ import { BannersModule } from './banners/banners.module';
 import { ShopSettingsModule } from './shop-settings/shop-settings.module';
 import { PaymentsModule } from './payments/payments.module';
 import { ProductsModule } from './products/products.module';
+import { StockAlertsModule } from './stock-alerts/stock-alerts.module';
 import { StorefrontModule } from './storefront/storefront.module';
 import { UploadsModule } from './uploads/uploads.module';
 import { UsersModule } from './users/users.module';
@@ -84,6 +85,7 @@ import { UsersModule } from './users/users.module';
     OrdersModule,
     ShopSettingsModule,
     BannersModule,
+    StockAlertsModule,
     PaymentsModule,
     UploadsModule,
   ],

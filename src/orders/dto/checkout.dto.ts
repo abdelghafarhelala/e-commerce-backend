@@ -17,6 +17,17 @@ import {
 import { CreateAddressDto } from '../../addresses/dto/address.dto';
 import { PaymentMethod } from '../order-state';
 
+export class GiftWrapDto {
+  /** The words on the card. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() || null : value,
+  )
+  message?: string | null;
+}
+
 export class CheckoutDto {
   @IsMongoId()
   addressId!: string;
@@ -38,6 +49,12 @@ export class CheckoutDto {
   @IsString()
   @MaxLength(500)
   notes?: string;
+
+  /** Wrap it as a gift, at the price of GET /store/settings. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => GiftWrapDto)
+  giftWrap?: GiftWrapDto;
 
   /** One coupon per order (Phase 9, decision 2). Check it first with POST /cart/coupon/preview. */
   @IsOptional()

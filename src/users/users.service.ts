@@ -326,6 +326,10 @@ export class UsersService {
         throw new NotFoundException(`User ${id} not found`);
       }
       const db = this.connection.db!;
+      // "Tell me when it's back" knows only the address, not the account.
+      await db
+        .collection('stock_alerts')
+        .deleteMany({ email: before.email }, { session });
       for (const name of OWNED_COLLECTIONS) {
         await db.collection(name).deleteMany({ user: _id }, { session });
       }

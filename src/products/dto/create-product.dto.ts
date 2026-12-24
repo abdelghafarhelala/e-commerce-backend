@@ -23,6 +23,9 @@ import { Trim } from '../../common/validators/trim';
 import { ImageColorDto } from './image-color.dto';
 import { CreateVariantDto } from './create-variant.dto';
 
+/** More would be a shop, not a set. */
+const MAX_IN_SET = 3;
+
 export class CreateProductDto {
   @IsString()
   @MinLength(1)
@@ -79,6 +82,14 @@ export class CreateProductDto {
   @ValidateNested({ each: true })
   @Type(() => ImageColorDto)
   imageColors?: ImageColorDto[];
+
+  /** "Complete the set": ids of other products, in order. [] : none. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_IN_SET)
+  @ArrayUnique()
+  @IsMongoId({ each: true })
+  goesWith?: string[];
 
   @IsMongoId()
   category!: string;

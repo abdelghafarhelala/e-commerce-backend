@@ -34,6 +34,7 @@ export class SchedulesService implements OnApplicationBootstrap {
       'outbox-relay': { every: 5_000 },
       'release-expired-payments': { pattern: '* * * * *' },
       'reconcile-payments': { pattern: '*/5 * * * *' },
+      'send-stock-alerts': { pattern: '*/5 * * * *' },
       // 02:00 in the shop's time zone, whatever zone the server runs in.
       'daily-sales-report': {
         pattern: '0 2 * * *',

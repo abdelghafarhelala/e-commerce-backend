@@ -134,7 +134,7 @@ Same rhythm as before: **test first, one commit per step, a PR you merge.** When
 ### Step 5: The cart (`S10`, `S11`, `S34`) ✅
 - Works without login. The key to a guest's cart is a cookie that no script on the page can read.
 - *Moved to Step 6, with the login:* her guest cart joins her account (the backend can do it already: `POST /cart/merge`).
-- *Not built:* gift wrapping, which is in the drawing. The backend doesn't know it yet.
+- Gift wrapping, which is in the drawing, came with Step 15. It is asked at the payment step, not in the cart.
 - Free-delivery line, coupon, "the price changed", "only one left".
 
 ### Step 6: Accounts (`S20`, `S21`) ✅
@@ -190,7 +190,7 @@ Each is its own small step. The order can change after we hear from customers.
 | 12 ✅ | Banners and occasions edited from the dashboard, with dates | `S01`, `S31` |
 | 13 ✅ | Exchanges and returns asked for on the website | `S17` |
 | 14 ✅ | Reviews with fit and the child's height | `S06`, `S33` |
-| 15 | "كمّلي الطقم", "قوليلي لما يرجع", gift wrap | `S06`, `S04`, `S10` |
+| 15 ✅ | "كمّلي الطقم", "قوليلي لما يرجع", gift wrap | `S06`, `S04`, `S10` |
 | 16 | Login with Google, mobile wallets (if the payment company has them) | `S21`, `S13` |
 | 17 | The app, in Flutter: you know this part already | `S24` to `S26` |
 
@@ -218,6 +218,12 @@ Each is its own small step. The order can change after we hear from customers.
 A button for something in Part 2 is **not shown** in Part 1. An empty promise is worse than no button.
 
 ---
+
+**Step 15, how it works:**
+
+- **Complete the set.** In the dashboard, on a product's edit page, you pick up to 3 products that go with it. The product's page shows them with their sizes, and one button puts the whole set in the cart. What is sold out or hidden is skipped by itself.
+- **Tell me when it's back.** On a product's page, she picks the size that is sold out and types her email. Every 5 minutes a job (`send-stock-alerts`) looks at what is in stock again, writes to everyone who waited for it, and deletes their requests. One request is one email. We don't hold a piece for her, and the email says so. Nobody waits longer than half a year, and one address waits for 20 things at most. The dashboard shows how many wait for each size: that is what to order first.
+- **Gift wrap.** Off until you type a price in the dashboard → Shop settings (0 means free). Then the checkout asks "is it a gift?", with some words for the card. The price is part of the total, and the order shows it to the staff. It goes back to her only when the delivery does: when the whole order came back because of our mistake.
 
 ## Rules for every page
 

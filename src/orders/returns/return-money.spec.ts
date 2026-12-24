@@ -86,3 +86,23 @@ describe('refundWithDelivery', () => {
     ).toBe(5001);
   });
 });
+
+it('the gift wrap goes back like the delivery: only when all was our mistake', () => {
+  const wrapped = order({ giftWrap: { price: 2500 } });
+  const before = [
+    { item: { variant: 'a' }, quantity: 3, reason: ReturnReason.Broken },
+  ];
+  const last = { item: { variant: 'b' }, quantity: 1 };
+  expect(
+    refundWithDelivery(wrapped, before, {
+      ...last,
+      reason: ReturnReason.Broken,
+    }),
+  ).toBe(5001 + 5000 + 2500);
+  expect(
+    refundWithDelivery(wrapped, before, {
+      ...last,
+      reason: ReturnReason.TooSmall,
+    }),
+  ).toBe(5001);
+});

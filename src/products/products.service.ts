@@ -209,6 +209,7 @@ export class ProductsService {
     this.refuseProductLinks(dto);
     await this.ensureCategoryExists(dto.category);
     this.assertDiscountPair(dto.discountType, dto.discountValue, 'product');
+    await this.assertSet(dto.goesWith);
 
     const hasVariants = Boolean(dto.variants?.length);
     if (!hasVariants && dto.price === undefined) {
@@ -280,6 +281,7 @@ export class ProductsService {
                 status: dto.status ?? ProductStatus.Draft,
                 gender: dto.gender ?? null,
                 season: dto.season ?? null,
+                goesWith: dto.goesWith ?? [],
                 ...discountFields(dto.discountType, dto.discountValue),
               },
             ],
@@ -701,6 +703,31 @@ export class ProductsService {
     );
   }
 
+  /**
+   * "Complete the set": what the staff picked, if she can buy it now. Not a
+   * part of the product's page: that one is kept in Redis until the product
+   * itself changes, and these change by themselves.
+   */
+  async findSet(slug: string): Promise<Record<string, unknown>[]> {
+    const product = await this.productModel
+      .findOne(
+        { slug: slug.trim().toLowerCase(), status: ProductStatus.Published },
+        { goesWith: 1 },
+      )
+      .lean<{ goesWith?: Types.ObjectId[] }>()
+      .exec();
+    if (!product) {
+      throw new NotFoundException(`Product ${slug} not found`);
+    }
+    const ids = product.goesWith ?? [];
+    if (ids.length === 0) return [];
+    const found = await this.findPublishedByIds(ids);
+    return ids.flatMap((id) => {
+      const one = found.get(String(id));
+      return one?.inStock ? [one] : [];
+    });
+  }
+
   private async loadPublishedBySlug(
     slug: string,
   ): Promise<Record<string, unknown>> {
@@ -740,6 +767,7 @@ export class ProductsService {
     }
 
     const product = await this.findProductOrThrow(id);
+    await this.assertSet(dto.goesWith, id);
 
     const current = discountOf(product);
     const nextType =
@@ -1349,6 +1377,7 @@ export class ProductsService {
         : null,
     };
     delete shown.ratingSum;
+    delete shown.goesWith; // GET /store/products/:slug/set
     return shown;
   }
 
@@ -1425,6 +1454,19 @@ export class ProductsService {
       throw new NotFoundException(`Variant ${variantId} not found`);
     }
     return variant;
+  }
+
+  /** Products that exist, and not the product itself. */
+  private async assertSet(ids: string[] | undefined, self?: string) {
+    if (!ids?.length) return;
+    const found = await this.productModel.countDocuments({
+      _id: { $in: ids },
+    });
+    if (found !== ids.length || (self && ids.includes(self))) {
+      throw new BadRequestException(
+        'goesWith must be other products that exist',
+      );
+    }
   }
 
   private async ensureCategoryExists(categoryId: string): Promise<void> {

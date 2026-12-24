@@ -43,6 +43,13 @@ export class StorefrontController {
     return this.productsService.findPublishedBySlug(slug);
   }
 
+  /** "Complete the set": what goes with it, as in the lists. */
+  @Get('products/:slug/set')
+  @ResponseMessage('set retrieved successfully')
+  findSet(@Param('slug') slug: string) {
+    return this.productsService.findSet(slug);
+  }
+
   /**
    * The filter panel: every size, color... with its number. Not under
    * "products/", where a product could have the same slug.

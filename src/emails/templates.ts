@@ -61,13 +61,14 @@ interface Button {
  */
 function letter(
   subject: string,
-  name: string,
+  /** null: we only know her address. */
+  name: string | null,
   paragraphs: string[],
   button?: Button | null,
   /** Under the button. */
   end: string[] = [],
 ): RenderedEmail {
-  const hello = `أهلاً ${isolate(name)}،`;
+  const hello = name ? `أهلاً ${isolate(name)}،` : 'أهلاً بيكي،';
   const p = (text: string) =>
     `<p style="margin:0 0 16px">${escapeHtml(text)}</p>`;
   const link = button && escapeHtml(button.url);
@@ -213,6 +214,17 @@ export const templates = {
       ],
       seeOrder(p),
       keepIt(p),
+    ),
+  'back-in-stock': (p: { item: string; picked: string; url: string }) =>
+    letter(
+      `رجع تاني: ${isolate(p.item)}`,
+      null,
+      [
+        `${isolate(p.item)}${p.picked ? ` (${isolate(p.picked)})` : ''} رجع تاني عندنا.`,
+        'مش بنحجزه، فلو لسه عايزاه اطلبيه قبل ما يخلص.',
+      ],
+      { label: 'شوفيه', url: p.url },
+      ['طلبتي مننا نقولك لما يرجع، ومش هنبعتلك عنه تاني.'],
     ),
   'password-reset': (p: { name: string; resetUrl: string }) =>
     letter(

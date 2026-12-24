@@ -103,6 +103,13 @@ export class Product {
   season!: Season | null;
 
   /**
+   * "Complete the set": what goes well with it, picked by the staff, in their
+   * order. One of them may be gone or hidden by now: the shop skips it.
+   */
+  @Prop({ type: [MongooseSchema.Types.ObjectId], default: [] })
+  goesWith!: Types.ObjectId[];
+
+  /**
    * The discount: { type, value } (percentage 1-100, or an amount in minor
    * units), or null. Read and written ONLY through src/products/discount.ts.
    * Until Phase 9 it was two fields, discountType and discountValue: the
