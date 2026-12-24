@@ -172,9 +172,11 @@ Same rhythm as before: **test first, one commit per step, a PR you merge.** When
 - **Not covered:** a Wi-Fi that is connected but has no internet behind it. The browser thinks it is online, so a tap on a link still ends on the browser's own error page.
 
 ### Step 10: Test it like a customer, then open
-- Playwright in a real browser: a mother finds pajamas, chooses a size and pays cash, on a phone screen, in both languages.
-- Speed measured with a slow phone and slow internet.
-- A separate production: its own database, keys and domain. Staging stays for practice.
+- ✅ Playwright in a real browser: a mother finds pajamas, chooses a size and pays cash, on a phone screen, in both languages. She only taps what she sees. Another test follows the links of nine pages: none may lead to nothing.
+- ✅ Speed measured with a slow phone and slow internet (`npm run speed`). The main picture of a list came after 2.8 seconds, now after 1.4 (measured on our own computer). Google calls up to 2.5 good.
+- ✅ For Google: a list of all pages (`/sitemap.xml`), each page's twin in the other language, price and stock of a product. **Still closed on purpose:** the switch for the opening day is `SHOP_IS_OPEN`, see the README of the website.
+- ✅ The links "which size?" are gone until the size finder is built (it needs your size chart). They led to a page that said "soon".
+- **Later (decided December 2026):** a separate production: its own database, keys and domain. Staging stays for practice.
 
 ---
 
