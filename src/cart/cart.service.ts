@@ -1,10 +1,11 @@
 import { lineImage } from '../uploads/image-set';
 import {
-  BadRequestException,
   ConflictException,
+  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { createHash, randomBytes } from 'node:crypto';
 import {
@@ -14,6 +15,12 @@ import {
   Model,
   Types,
 } from 'mongoose';
+import { ApiException } from '../common/errors/api-exception';
+import {
+  computeTotals,
+  shippingRules,
+  type ShippingRules,
+} from '../orders/totals';
 import { ProductStatus } from '../products/enums/product-status.enum';
 import { AttributesService } from '../attributes/attributes.service';
 import {
@@ -33,10 +40,12 @@ import {
 import { Product, ProductDocument } from '../products/schemas/product.schema';
 import {
   CART_CURRENCY,
+  CART_LAST_ONES,
   CART_MAX_LINES,
   CART_MAX_QUANTITY_PER_LINE,
   CartLineStatus,
   CartNoticeCode,
+  CartRefusal,
   GUEST_CART_TTL_MS,
   USER_CART_TTL_MS,
 } from './cart.constants';
@@ -72,6 +81,8 @@ export interface CartLineView {
   priceAtAdd: number;
   lineTotal: number;
   status: CartLineStatus;
+  /** How many are left, when that's few. null: enough, or none. */
+  lastOnes: number | null;
 }
 
 export interface CartView {
@@ -80,6 +91,11 @@ export interface CartView {
   /** Integer, minor units. Only lines with status "ok" count. */
   subtotal: number;
   itemCount: number;
+  /** Without a coupon (see POST /cart/coupon/preview). 0 for nothing. */
+  shippingFee: number;
+  total: number;
+  /** Delivery is free from here. For "50 EGP more and delivery is free". */
+  freeShippingThreshold: number;
   currency: string;
   expiresAt: Date | null;
   /** Returned ONCE, when a guest cart is created. The app must store it. */
@@ -95,8 +111,25 @@ const isDuplicateKey = (error: unknown) =>
   error !== null &&
   (error as { code?: number }).code === 11000;
 
+const refuse = (code: CartRefusal, message: string, details?: object) =>
+  new ApiException(HttpStatus.BAD_REQUEST, code, message, details);
+const tooManyOfOne = () =>
+  refuse(
+    CartRefusal.LineLimit,
+    `At most ${CART_MAX_QUANTITY_PER_LINE} of one item per cart`,
+    { max: CART_MAX_QUANTITY_PER_LINE },
+  );
+const tooManyItems = () =>
+  refuse(
+    CartRefusal.Full,
+    `A cart can hold at most ${CART_MAX_LINES} different items`,
+    { max: CART_MAX_LINES },
+  );
+
 @Injectable()
 export class CartService {
+  private readonly shipping: ShippingRules;
+
   constructor(
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(Cart.name) private readonly cartModel: Model<CartDocument>,
@@ -105,7 +138,10 @@ export class CartService {
     @InjectModel(Product.name)
     private readonly productModel: Model<ProductDocument>,
     private readonly attributes: AttributesService,
-  ) {}
+    config: ConfigService,
+  ) {
+    this.shipping = shippingRules(config);
+  }
 
   // ===================================================================== read
 
@@ -146,18 +182,14 @@ export class CartService {
     const existing = cart.items.find((i) => i.variant.equals(variantId));
     const wanted = (existing?.quantity ?? 0) + dto.quantity;
     if (wanted > CART_MAX_QUANTITY_PER_LINE) {
-      throw new BadRequestException(
-        `At most ${CART_MAX_QUANTITY_PER_LINE} of one item per cart`,
-      );
+      throw tooManyOfOne();
     }
     // Feedback only, NOT a reservation: this check reads the cart and the
     // stock without a lock, so two parallel adds can both pass it. That's
     // acceptable for a cart; checkout re-checks stock atomically.
     this.assertStock(variant, wanted);
     if (!existing && cart.items.length >= CART_MAX_LINES) {
-      throw new BadRequestException(
-        `A cart can hold at most ${CART_MAX_LINES} different items`,
-      );
+      throw tooManyItems();
     }
 
     await this.incrementOrPush(
@@ -406,14 +438,10 @@ export class CartService {
       const current = await this.reload(cartId);
       const line = current?.items.find((i) => i.variant.equals(variantId));
       if (line && line.quantity + quantity > CART_MAX_QUANTITY_PER_LINE) {
-        throw new BadRequestException(
-          `At most ${CART_MAX_QUANTITY_PER_LINE} of one item per cart`,
-        );
+        throw tooManyOfOne();
       }
       if (!line && (current?.items.length ?? 0) >= CART_MAX_LINES) {
-        throw new BadRequestException(
-          `A cart can hold at most ${CART_MAX_LINES} different items`,
-        );
+        throw tooManyItems();
       }
     }
     throw new ConflictException('The cart is busy, please try again');
@@ -539,19 +567,23 @@ export class CartService {
       !variant.isActive ||
       product.status !== ProductStatus.Published
     ) {
-      throw new BadRequestException('Product not available');
+      throw refuse(CartRefusal.Unavailable, 'Product not available');
     }
     return { variant, price: this.priceOf(variant, product) };
   }
 
   private assertStock(variant: LeanVariant, quantity: number): void {
-    if (quantity > variant.stock) {
-      throw new BadRequestException(
-        variant.stock > 0
-          ? `Only ${variant.stock} left in stock`
-          : 'Out of stock',
-      );
+    if (quantity <= variant.stock) {
+      return;
     }
+    if (variant.stock <= 0) {
+      throw refuse(CartRefusal.OutOfStock, 'Out of stock');
+    }
+    throw refuse(
+      CartRefusal.NotEnoughStock,
+      `Only ${variant.stock} left in stock`,
+      { available: variant.stock },
+    );
   }
 
   /**
@@ -565,6 +597,9 @@ export class CartService {
       notices: [],
       subtotal: 0,
       itemCount: 0,
+      shippingFee: 0,
+      total: 0,
+      freeShippingThreshold: this.shipping.freeShippingThreshold,
       currency: CART_CURRENCY,
       expiresAt: cart?.expiresAt ?? null,
     };
@@ -646,7 +681,19 @@ export class CartService {
         priceAtAdd: item.priceAtAdd,
         lineTotal,
         status,
+        lastOnes:
+          purchasable && variant.stock > 0 && variant.stock <= CART_LAST_ONES
+            ? variant.stock
+            : null,
       });
+    }
+    if (view.itemCount > 0) {
+      const { shippingFee, total } = computeTotals(
+        view.subtotal,
+        0,
+        this.shipping,
+      );
+      Object.assign(view, { shippingFee, total });
     }
     return view;
   }

@@ -1,6 +1,8 @@
+import type { ConfigService } from '@nestjs/config';
+
 /**
- * The order total, in ONE place (checkout and the coupon preview both use
- * it, so the app never shows a total that checkout then refuses).
+ * The order total, in ONE place (the cart, the coupon preview and checkout
+ * all use it, so the app never shows a total that checkout then refuses).
  *
  *   subtotal (after product discounts)
  *   - coupon discount
@@ -11,6 +13,12 @@ export interface ShippingRules {
   shippingFee: number;
   freeShippingThreshold: number;
 }
+
+/** From the settings, the same for the cart, the coupon preview and checkout. */
+export const shippingRules = (config: ConfigService): ShippingRules => ({
+  shippingFee: Number(config.getOrThrow('SHIPPING_FEE')),
+  freeShippingThreshold: Number(config.getOrThrow('FREE_SHIPPING_THRESHOLD')),
+});
 
 export interface Totals {
   subtotal: number;

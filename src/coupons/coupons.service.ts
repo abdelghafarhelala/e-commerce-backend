@@ -16,6 +16,7 @@ import { NOT_SALES } from '../orders/order-state';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import {
   computeTotals,
+  shippingRules,
   type ShippingRules,
   type Totals,
 } from '../orders/totals';
@@ -81,12 +82,7 @@ export class CouponsService {
     private readonly audit: AuditService,
     config: ConfigService,
   ) {
-    this.shipping = {
-      shippingFee: Number(config.getOrThrow('SHIPPING_FEE')),
-      freeShippingThreshold: Number(
-        config.getOrThrow('FREE_SHIPPING_THRESHOLD'),
-      ),
-    };
+    this.shipping = shippingRules(config);
   }
 
   static normalizeCode(raw: string): string {

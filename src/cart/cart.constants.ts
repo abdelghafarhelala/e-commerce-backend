@@ -1,5 +1,7 @@
 export const CART_MAX_LINES = 50;
 export const CART_MAX_QUANTITY_PER_LINE = 99;
+/** "Only 2 left" from here down. Above it, the stock stays our business. */
+export const CART_LAST_ONES = 3;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const GUEST_CART_TTL_MS = 7 * DAY_MS;
@@ -25,4 +27,16 @@ export enum CartNoticeCode {
   ItemUnavailable = 'ITEM_UNAVAILABLE',
   QuantityCappedOnMerge = 'QUANTITY_CAPPED_ON_MERGE',
   LinesDroppedOnMerge = 'LINES_DROPPED_ON_MERGE',
+}
+
+/** Why something can't go into the cart. Like the notices: codes, not words. */
+export enum CartRefusal {
+  Unavailable = 'ITEM_UNAVAILABLE',
+  OutOfStock = 'OUT_OF_STOCK',
+  /** With `available`. */
+  NotEnoughStock = 'NOT_ENOUGH_STOCK',
+  /** Too many of one item. With `max`, like the next one. */
+  LineLimit = 'CART_LINE_LIMIT',
+  /** Too many different items. */
+  Full = 'CART_FULL',
 }
