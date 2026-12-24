@@ -27,6 +27,17 @@ describe('processImage', () => {
     }
   });
 
+  it('other widths, for a banner', async () => {
+    const { files } = await processImage(fixture('photo.jpg'), {
+      small: 480,
+      medium: 1000,
+      large: 2000,
+    });
+    // The photo is 1600 wide: never made bigger.
+    expect((await sharp(files.medium).metadata()).width).toBe(1000);
+    expect((await sharp(files.large).metadata()).width).toBe(1600);
+  });
+
   it('PNG and WebP are accepted too', async () => {
     await expect(processImage(fixture('small.png'))).resolves.toMatchObject({
       width: 300,

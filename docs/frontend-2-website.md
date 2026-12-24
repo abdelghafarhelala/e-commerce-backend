@@ -187,12 +187,19 @@ Each is its own small step. The order can change after we hear from customers.
 | | What | Pictures |
 |---|---|---|
 | 11 | **عيالي**: saved children, height marks, "the next size is near" | `S18`, `S19` |
-| 12 | Banners and occasions edited from the dashboard, with dates | `S01`, `S31` |
+| 12 ✅ | Banners and occasions edited from the dashboard, with dates | `S01`, `S31` |
 | 13 | Exchanges and returns asked for on the website | `S17` |
 | 14 | Reviews with fit, the child's height and photos | `S06`, `S33` |
 | 15 | "كمّلي الطقم", "قوليلي لما يرجع", gift wrap | `S06`, `S04`, `S10` |
 | 16 | Login with Google, mobile wallets (if the payment company has them) | `S21`, `S13` |
 | 17 | The app, in Flutter: you know this part already | `S24` to `S26` |
+
+**Step 12, how it works** (dashboard → Banners):
+- **Two places.** The *big banner* on top, one at a time. *Occasions*: smaller cards under "لكل مناسبة", at most six.
+- **Dates.** A banner can have a first and a last day. When two big banners share a day, the one that **started last** wins, and the other one comes back by itself: winter all season, Eid for five days, then winter again.
+- **Pictures without words.** A big banner has two: tall for phones (3:4), wide for computers (12:5). An occasion has one (3:2). The words are real text on top, in two languages.
+- **A tap** opens a list we know (new in, girls, sale...), a category, or a search. Never a typed address: a wrong letter would be a dead link on the first page.
+- **None yet?** The website shows its own winter banner, and no occasions.
 
 A button for something in Part 2 is **not shown** in Part 1. An empty promise is worse than no button.
 

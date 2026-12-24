@@ -21,6 +21,7 @@ import {
   Model,
   Types,
 } from 'mongoose';
+import { BANNERS_CACHE_KEY } from '../banners/banner-rules';
 import { CacheService } from '../cache/cache.service';
 import { slugify } from '../common/text/slug';
 import { ImageAttachmentsService } from '../uploads/image-attachments.service';
@@ -72,10 +73,11 @@ export class CategoriesService {
   /**
    * After any category change: the tree is wrong, and so is every cached
    * product page (it shows its category's name). Category changes are rare
-   * admin actions, so deleting all product pages is fine.
+   * admin actions, so deleting all product pages is fine. A banner can lead
+   * to a category, so it knows its address.
    */
   private async afterChange(): Promise<void> {
-    await this.cache.invalidate([TREE_CACHE_KEY]);
+    await this.cache.invalidate([TREE_CACHE_KEY, BANNERS_CACHE_KEY]);
     await this.cache.invalidatePrefix('product:');
   }
 

@@ -193,6 +193,31 @@ describe('Cleaning up orphan uploads (e2e)', () => {
       await expect(filesExist(id)).resolves.toBe(true);
     });
 
+    it('the same for a banner, both of its pictures', async () => {
+      const purpose = 'banner-image';
+      const [imageId, wideImageId] = [
+        await readyUpload(t.getModel, { purpose }),
+        await readyUpload(t.getModel, { purpose }),
+      ];
+      await t
+        .http()
+        .post('/admin/banners')
+        .set(shop.admin())
+        .send({
+          place: 'top',
+          titleAr: 'عيد',
+          titleEn: 'Eid',
+          linkTo: 'all',
+          imageId,
+          wideImageId,
+        })
+        .expect(201);
+      await t.getModel('Upload').updateMany({}, { attachedTo: null });
+      const result = await cleanup.run({ now: later(30 * DAY) });
+      expect(result.keptInUse).toBe(2);
+      expect(await uploadOf(wideImageId)).not.toBeNull();
+    });
+
     it('a document that says "free" but a product still lists it → kept (and logged)', async () => {
       const id = await readyWithFiles();
       await productWith([id]);

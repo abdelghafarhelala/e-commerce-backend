@@ -97,7 +97,7 @@ export async function seedSampleImages(
       i + (purpose === 'category-image' ? 4 : 0),
     );
     const image = await processImage(picture);
-    const keys = imageKeys(id);
+    const keys = imageKeys(id, purpose as UploadPurpose);
     await Promise.all(
       (Object.keys(keys) as ImageSizeName[]).map((size) =>
         storage.write(

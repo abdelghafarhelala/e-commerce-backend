@@ -46,4 +46,6 @@ export enum UploadPurpose {
   /** Products and their variants. */
   ProductImage = 'product-image',
   CategoryImage = 'category-image',
+  /** The home page's banner and occasions. */
+  BannerImage = 'banner-image',
 }

@@ -1,6 +1,7 @@
 import { IMAGE_WIDTHS, imageKeys, incomingKey } from './upload-keys';
 import {
   canMoveUpload,
+  UploadPurpose,
   UploadStatus,
   uploadStatusesBefore,
 } from './upload-state';
@@ -61,7 +62,7 @@ describe('upload keys', () => {
   });
 
   it('three WebP sizes under images/<id>/', () => {
-    expect(imageKeys(id)).toEqual({
+    expect(imageKeys(id, UploadPurpose.ProductImage)).toEqual({
       small: `images/${id}/200.webp`,
       medium: `images/${id}/600.webp`,
       large: `images/${id}/1200.webp`,
@@ -70,5 +71,11 @@ describe('upload keys', () => {
 
   it('the widths, smallest first', () => {
     expect(Object.values(IMAGE_WIDTHS)).toEqual([200, 600, 1200]);
+  });
+
+  it('a banner fills the screen: larger ones', () => {
+    expect(imageKeys(id, UploadPurpose.BannerImage).large).toBe(
+      `images/${id}/2000.webp`,
+    );
   });
 });

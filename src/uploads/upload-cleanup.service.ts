@@ -2,6 +2,7 @@ import { AuditService } from '../audit/audit.service';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { Banner } from '../banners/schemas/banner.schema';
 import { Category } from '../categories/schemas/category.schema';
 import { FILE_STORAGE, type FileStorage } from '../files/file-storage';
 import { Order } from '../orders/schemas/order.schema';
@@ -57,6 +58,7 @@ export class UploadCleanupService {
     @InjectModel(ProductVariant.name)
     private readonly variants: Model<ProductVariant>,
     @InjectModel(Category.name) private readonly categories: Model<Category>,
+    @InjectModel(Banner.name) private readonly banners: Model<Banner>,
     @InjectModel(Order.name) private readonly orders: Model<Order>,
     @Inject(FILE_STORAGE) private readonly storage: FileStorage,
     private readonly audit: AuditService,
@@ -180,7 +182,7 @@ export class UploadCleanupService {
         const key = id.toString();
         await this.storage.delete([
           // Always derived from the id (upload-keys.ts), never stored data.
-          ...Object.values(imageKeys(key)),
+          ...Object.values(imageKeys(key, gone.purpose)),
           incomingKey(key),
         ]);
         this.logger.log(
@@ -205,20 +207,28 @@ export class UploadCleanupService {
   /**
    * Which of these uploads does ANYTHING still show? Asks every place an
    * image can appear, each with an index: products, variants, categories,
-   * and orders (an old order keeps showing what was bought).
+   * banners (a few, so no index), and orders (an old order keeps showing what was bought).
    */
   private async usedAmong(
     ids: Types.ObjectId[],
     result: CleanupResult,
   ): Promise<Set<string>> {
-    const [products, variants, categories, orders] = await Promise.all([
-      this.products.find({ imageIds: { $in: ids } }, { imageIds: 1 }).lean(),
-      this.variants.find({ imageIds: { $in: ids } }, { imageIds: 1 }).lean(),
-      this.categories.find({ imageId: { $in: ids } }, { imageId: 1 }).lean(),
-      this.orders
-        .find({ 'items.imageId': { $in: ids } }, { 'items.imageId': 1 })
-        .lean(),
-    ]);
+    const [products, variants, categories, banners, orders] = await Promise.all(
+      [
+        this.products.find({ imageIds: { $in: ids } }, { imageIds: 1 }).lean(),
+        this.variants.find({ imageIds: { $in: ids } }, { imageIds: 1 }).lean(),
+        this.categories.find({ imageId: { $in: ids } }, { imageId: 1 }).lean(),
+        this.banners
+          .find(
+            { $or: [{ imageId: { $in: ids } }, { wideImageId: { $in: ids } }] },
+            { imageId: 1, wideImageId: 1 },
+          )
+          .lean(),
+        this.orders
+          .find({ 'items.imageId': { $in: ids } }, { 'items.imageId': 1 })
+          .lean(),
+      ],
+    );
     const wanted = new Set(ids.map((id) => id.toString()));
     const collect = (set: Set<string>) => (id?: Types.ObjectId | null) => {
       if (id && wanted.has(id.toString())) {
@@ -229,6 +239,9 @@ export class UploadCleanupService {
     products.forEach((p) => p.imageIds.forEach(collect(catalog)));
     variants.forEach((v) => v.imageIds.forEach(collect(catalog)));
     categories.forEach((c) => collect(catalog)(c.imageId));
+    banners.forEach((b) =>
+      [b.imageId, b.wideImageId].forEach(collect(catalog)),
+    );
     const used = new Set(catalog);
     orders.forEach((o) => o.items.forEach((i) => collect(used)(i.imageId)));
 

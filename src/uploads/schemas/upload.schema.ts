@@ -7,7 +7,7 @@ export type UploadDocument = HydratedDocument<Upload>;
 
 /** Where an image is used (Step 5). One image, one owner. */
 export interface UploadAttachment {
-  kind: 'product' | 'variant' | 'category';
+  kind: 'product' | 'variant' | 'category' | 'banner';
   id: Types.ObjectId;
 }
 
@@ -63,7 +63,10 @@ export class Upload {
 
   @Prop({
     type: {
-      kind: { type: String, enum: ['product', 'variant', 'category'] },
+      kind: {
+        type: String,
+        enum: ['product', 'variant', 'category', 'banner'],
+      },
       id: MongooseSchema.Types.ObjectId,
       _id: false,
     },

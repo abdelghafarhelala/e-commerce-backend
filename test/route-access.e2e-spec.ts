@@ -46,6 +46,7 @@ const EXPECTED: Record<string, Access> = {
   'GET /store/categories/tree': 'public',
   'GET /store/delivery': 'public',
   'GET /store/settings': 'public',
+  'GET /store/banners': 'public',
   // Buying without an account: limits per visitor, mobile and size.
   'POST /checkout/guest': 'public', // the cart's token is the proof
   'GET /guest-orders/current': 'public', // the order's secret key is the proof
@@ -92,6 +93,10 @@ const EXPECTED: Record<string, Access> = {
   'DELETE /users/me/wishlist/:productId': 'user',
   // The admin catalog API. Before Phase 8 any logged-in user could read it,
   // drafts included (GET /products?status=draft). Shoppers use /store.
+  'GET /admin/banners': 'admin',
+  'POST /admin/banners': 'admin',
+  'PATCH /admin/banners/:id': 'admin',
+  'DELETE /admin/banners/:id': 'admin',
   'GET /attributes': 'admin',
   'GET /attributes/usage': 'admin',
   'GET /attributes/:id': 'admin',

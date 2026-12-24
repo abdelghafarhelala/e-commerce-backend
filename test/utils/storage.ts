@@ -1,4 +1,6 @@
 import { Model, Types } from 'mongoose';
+import { imageKeys } from '../../src/uploads/upload-keys';
+import type { UploadPurpose } from '../../src/uploads/upload-state';
 
 /**
  * Tests write and delete files. Like the `_test` database rule, they may
@@ -40,11 +42,7 @@ export async function readyUpload(
     ...(status === 'ready' && {
       width,
       height,
-      sizes: {
-        small: `images/${id}/200.webp`,
-        medium: `images/${id}/600.webp`,
-        large: `images/${id}/1200.webp`,
-      },
+      sizes: imageKeys(id, purpose as UploadPurpose),
     }),
   });
   return id;
@@ -57,5 +55,14 @@ export const imageUrls = (id: string) => {
     small: `${base}/200.webp`,
     medium: `${base}/600.webp`,
     large: `${base}/1200.webp`,
+  };
+};
+
+export const bannerImageUrls = (id: string) => {
+  const base = `http://localhost:9000/ecommerce-test/images/${id}`;
+  return {
+    small: `${base}/480.webp`,
+    medium: `${base}/1000.webp`,
+    large: `${base}/2000.webp`,
   };
 };
