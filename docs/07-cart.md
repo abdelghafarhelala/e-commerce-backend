@@ -60,10 +60,13 @@ All responses return the same cart view:
   "items": [{ "variantId": "…", "productId": "…", "name": "…", "nameAr": "…", "slug": "…", "sku": "…",
               "options": { "size": "6-9 months" }, "size": { "key": "6-9m", "name": "…", "nameAr": "…", … },
               "color": null, "image": "…", "quantity": 2,
-              "unitPrice": 15050, "priceAtAdd": 14000, "lineTotal": 30100, "status": "ok" }],
+              "unitPrice": 15050, "priceAtAdd": 14000, "lineTotal": 30100, "status": "ok", "lastOnes": null }],
   "notices": [{ "code": "PRICE_CHANGED", "variantId": "…", "oldPrice": 14000, "newPrice": 15050 }],
   "subtotal": 30100,
   "itemCount": 2,
+  "shippingFee": 5000,
+  "total": 35100,
+  "freeShippingThreshold": 100000,
   "currency": "EGP",
   "expiresAt": "…",
   "cartToken": "only on the add that created a guest cart"
@@ -73,7 +76,19 @@ All responses return the same cart view:
 - Money is integer minor units (piasters). `subtotal`/`itemCount` count only `status: "ok"` lines.
 - `nameAr`, `size` and `color` can be `null` (no Arabic name yet, or nothing picked from the lists): show `name` and `options` then.
 - Line `status`: `ok` | `insufficient_stock` | `out_of_stock` | `unavailable` (inactive variant, unpublished or deleted product).
+- `lastOnes`: how many are left, only when that's 3 or fewer ("last one left"). Otherwise `null`: the exact stock is not public.
+- `shippingFee` and `total` come from `computeTotals()`, as in checkout, without a coupon (`POST /cart/coupon/preview` answers with one). Both are 0 when nothing in the cart can be bought.
 - Notice codes: `PRICE_CHANGED`, `QUANTITY_EXCEEDS_STOCK` (`requested`, `available`), `OUT_OF_STOCK`, `ITEM_UNAVAILABLE`, `QUANTITY_CAPPED_ON_MERGE` (`requested`, `quantity`), `LINES_DROPPED_ON_MERGE` (`dropped`).
+
+When an add or a change is refused, the answer is **400** with a `code`:
+
+| `code` | `data` | Meaning |
+|---|---|---|
+| `ITEM_UNAVAILABLE` | | not for sale (any more) |
+| `OUT_OF_STOCK` | | none left |
+| `NOT_ENOUGH_STOCK` | `{ available }` | fewer left than asked |
+| `CART_LINE_LIMIT` | `{ max }` | more than 99 of one item |
+| `CART_FULL` | `{ max }` | more than 50 different items |
 
 ## Data model (`carts` collection)
 

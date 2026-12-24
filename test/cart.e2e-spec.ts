@@ -239,7 +239,7 @@ describe('Cart (e2e)', () => {
       }
       const extra = await product();
       const res = await add(headers, extra.variantId).expect(400);
-      expect(res.body.message).toMatch(/50/);
+      expect(res.body).toMatchObject({ code: 'CART_FULL', data: { max: 50 } });
     });
   });
 
@@ -367,6 +367,89 @@ describe('Cart (e2e)', () => {
       // Guard against a silently broken counter (0 would also be <= 3).
       expect(queries.length).toBeGreaterThanOrEqual(3);
       expect(queries.length).toBeLessThanOrEqual(3);
+    });
+  });
+
+  // -------------------------------------------- For the website's cart page
+
+  describe('what the cart page needs', () => {
+    it('says how many are left, only when they are few', async () => {
+      const few = await product({ stock: 3 });
+      const many = await product({ stock: 4 });
+      const first = await add({}, few.variantId).expect(201);
+      const headers = { 'X-Cart-Token': first.body.data.cartToken as string };
+      const res = await add(headers, many.variantId).expect(201);
+      expect(res.body.data.items.map((i: any) => i.lastOnes)).toEqual([
+        3,
+        null,
+      ]);
+    });
+
+    it('counts the delivery like checkout does', async () => {
+      const empty = await t.http().get('/cart').expect(200);
+      expect(empty.body.data).toMatchObject({
+        shippingFee: 0,
+        total: 0,
+        freeShippingThreshold: 100000,
+      });
+
+      const p = await product({ price: 40000 });
+      const first = await add({}, p.variantId, 2).expect(201);
+      expect(first.body.data).toMatchObject({
+        subtotal: 80000,
+        shippingFee: 5000,
+        total: 85000,
+      });
+      const headers = { 'X-Cart-Token': first.body.data.cartToken as string };
+      const more = await add(headers, p.variantId).expect(201);
+      expect(more.body.data).toMatchObject({ shippingFee: 0, total: 120000 });
+    });
+
+    it('nothing in it can be bought: nothing to pay, no delivery either', async () => {
+      const p = await product({ stock: 1 });
+      const first = await add({}, p.variantId).expect(201);
+      await t
+        .http()
+        .post(`/products/variants/${p.variantId}/inventory/adjust`)
+        .set(admin())
+        .send({ quantity: -1 })
+        .expect(201);
+      const res = await t
+        .http()
+        .get('/cart')
+        .set('X-Cart-Token', first.body.data.cartToken as string)
+        .expect(200);
+      expect(res.body.data).toMatchObject({ shippingFee: 0, total: 0 });
+      expect(res.body.data.items[0].lastOnes).toBeNull();
+    });
+
+    it('every "no" has a code', async () => {
+      const draft = await product({ status: 'draft' });
+      const none = await product({ stock: 0 });
+      const three = await product({ stock: 3 });
+      const lots = await product({ stock: 500 });
+      const refused = async (
+        id: string,
+        quantity: number,
+        code: string,
+        data: object | null,
+      ) => {
+        const res = await add({}, id, quantity).expect(400);
+        expect(res.body).toMatchObject({ code, data });
+      };
+      await refused(draft.variantId, 1, 'ITEM_UNAVAILABLE', null);
+      await refused(none.variantId, 1, 'OUT_OF_STOCK', null);
+      await refused(three.variantId, 4, 'NOT_ENOUGH_STOCK', { available: 3 });
+
+      const full = await add({}, lots.variantId, 99).expect(201);
+      const res = await add(
+        { 'X-Cart-Token': full.body.data.cartToken as string },
+        lots.variantId,
+      ).expect(400);
+      expect(res.body).toMatchObject({
+        code: 'CART_LINE_LIMIT',
+        data: { max: 99 },
+      });
     });
   });
 

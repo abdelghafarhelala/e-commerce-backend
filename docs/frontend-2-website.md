@@ -91,9 +91,9 @@ Same rhythm as before: **test first, one commit per step, a PR you merge.** When
 
 **You learn:** server and client components, and why we test the risky thing first.
 
-### Step 1: Products that know their size and color (backend + dashboard)
+### Step 1: Products that know their size and color (backend + dashboard) ✅
 
-> **Backend done, dashboard form next.** What the form sends and gets: [05-products.md](./05-products.md), the lists: [06-attributes.md](./06-attributes.md), photos of a color: [12-files.md](./12-files.md). Still open: the **heights in centimeters** of each size, from your supplier's chart.
+> **Backend and dashboard form done.** What the form sends and gets: [05-products.md](./05-products.md), the lists: [06-attributes.md](./06-attributes.md), photos of a color: [12-files.md](./12-files.md). Still open: the **heights in centimeters** of each size, from your supplier's chart.
 
 - Arabic and English name and description. Girl/boy/both, season.
 - Lists of **sizes** (with centimeters) and **colors** (with both names and the color itself). A product picks from them; nobody types "blu" again.
@@ -122,15 +122,19 @@ Same rhythm as before: **test first, one commit per step, a PR you merge.** When
 
 **You learn:** one page for a phone and a computer.
 
-### Step 4: Categories, list, filter, search, product (`S02` to `S09`, `S28`, `S32`, `S33`)
+### Step 4: Categories, list, filter, search, product (`S02` to `S09`, `S28`, `S32`, `S33`) ✅
 - The filter lives in the address (`/shop/<category>?size=6-9m`, for example `/shop/pajamas?size=6-9m`), so a filtered page can be sent on WhatsApp and "back" works.
 - The product page: photos, colors, the ruler with sizes, "which size?" from height and age. Yassin's size is remembered on her phone, without an account.
 - Google and WhatsApp: titles, a photo and a price in shared links, a list of all pages for Google.
 
+**Left for later:** "which size?" from height and age (needs your size chart), and the list of all pages for Google (Step 10).
+
 **You learn:** caching pages, and showing a price that is never old.
 
-### Step 5: The cart (`S10`, `S11`, `S34`)
-- Works without login. A guest's cart joins her account after login.
+### Step 5: The cart (`S10`, `S11`, `S34`) ✅
+- Works without login. The key to a guest's cart is a cookie that no script on the page can read.
+- *Moved to Step 6, with the login:* her guest cart joins her account (the backend can do it already: `POST /cart/merge`).
+- *Not built:* gift wrapping, which is in the drawing. The backend doesn't know it yet.
 - Free-delivery line, coupon, "the price changed", "only one left".
 
 ### Step 6: Accounts (`S20`, `S21`)
