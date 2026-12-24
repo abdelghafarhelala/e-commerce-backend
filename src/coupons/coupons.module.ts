@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AuthModule } from '../auth/auth.module';
 import { CartModule } from '../cart/cart.module';
+import { DeliveryModule } from '../delivery/delivery.module';
 import { Order, OrderSchema } from '../orders/schemas/order.schema';
 import {
   AdminCouponsController,
@@ -23,6 +24,7 @@ import { Coupon, CouponSchema } from './schemas/coupon.schema';
     ]),
     AuthModule,
     CartModule,
+    DeliveryModule,
   ],
   controllers: [AdminCouponsController, CouponPreviewController],
   providers: [CouponsService],

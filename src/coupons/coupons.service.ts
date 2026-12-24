@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
+import { type Governorate, localMobile } from '../addresses/governorates';
 import { changesBetween } from '../audit/audit-changes';
 import { AuditService } from '../audit/audit.service';
 import { ApiException } from '../common/errors/api-exception';
@@ -14,12 +14,8 @@ import {
 } from '../common/pagination/cursor';
 import { NOT_SALES } from '../orders/order-state';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
-import {
-  computeTotals,
-  shippingRules,
-  type ShippingRules,
-  type Totals,
-} from '../orders/totals';
+import { DeliveryService } from '../delivery/delivery.service';
+import { computeTotals, type Totals } from '../orders/totals';
 import {
   type CouponStateCounts,
   couponsMatching,
@@ -61,17 +57,32 @@ export interface CouponSnapshot {
 const isDuplicateKey = (error: unknown) =>
   (error as { code?: number } | null)?.code === 11000;
 
+/**
+ * Who uses a coupon: an account, or a guest, whom we only know by her mobile.
+ */
+export type CouponUser = { userId: string } | { phone: string };
+
 /** The order fields the coupon release needs. */
 interface OrderWithCoupon {
   _id: Types.ObjectId;
-  user: Types.ObjectId;
+  user: Types.ObjectId | null;
+  shippingAddress: { phone: string };
   coupon?: CouponSnapshot | null;
 }
 
+/** Finds an earlier use of a "once per customer" coupon. */
+const onceBy = (who: CouponUser) =>
+  'userId' in who
+    ? { user: new Types.ObjectId(who.userId), oncePerUser: true }
+    : { phone: localMobile(who.phone), oncePerPhone: true };
+
+const redemptionOf = (who: CouponUser, once: boolean) =>
+  'userId' in who
+    ? { user: new Types.ObjectId(who.userId), oncePerUser: once }
+    : { phone: localMobile(who.phone), oncePerPhone: once };
+
 @Injectable()
 export class CouponsService {
-  readonly shipping: ShippingRules;
-
   constructor(
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(Coupon.name)
@@ -80,10 +91,8 @@ export class CouponsService {
     private readonly redemptionModel: Model<CouponRedemptionDocument>,
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
     private readonly audit: AuditService,
-    config: ConfigService,
-  ) {
-    this.shipping = shippingRules(config);
-  }
+    private readonly delivery: DeliveryService,
+  ) {}
 
   static normalizeCode(raw: string): string {
     return raw.trim().toUpperCase();
@@ -104,7 +113,8 @@ export class CouponsService {
   async check(
     rawCode: string,
     subtotal: number,
-    userId?: string,
+    /** Nobody: a guest who only looks (we don't know her mobile yet). */
+    who?: CouponUser,
     now = new Date(),
   ): Promise<{ coupon: LeanCoupon; discount: number }> {
     const code = CouponsService.normalizeCode(rawCode);
@@ -126,12 +136,11 @@ export class CouponsService {
     }
     if (broken) throw refuse(broken);
     if (
-      userId &&
+      who &&
       coupon.perUserLimit === 1 &&
       (await this.redemptionModel.exists({
         coupon: coupon._id,
-        user: new Types.ObjectId(userId),
-        oncePerUser: true,
+        ...onceBy(who),
       }))
     ) {
       throw refuse('ALREADY_USED');
@@ -144,9 +153,15 @@ export class CouponsService {
     rawCode: string,
     subtotal: number,
     userId?: string,
+    governorate?: Governorate,
   ): Promise<Totals & { code: string; discount: number; totalAfter: number }> {
-    const { coupon, discount } = await this.check(rawCode, subtotal, userId);
-    const totals = computeTotals(subtotal, discount, this.shipping);
+    const { coupon, discount } = await this.check(
+      rawCode,
+      subtotal,
+      userId ? { userId } : undefined,
+    );
+    const rules = await this.delivery.rules(governorate);
+    const totals = computeTotals(subtotal, discount, rules);
     return { code: coupon.code, discount, ...totals, totalAfter: totals.total };
   }
 
@@ -160,7 +175,7 @@ export class CouponsService {
    */
   async redeemInTransaction(
     coupon: LeanCoupon,
-    userId: Types.ObjectId,
+    who: CouponUser,
     orderId: Types.ObjectId,
     session: ClientSession,
     now = new Date(),
@@ -202,15 +217,14 @@ export class CouponsService {
         [
           {
             coupon: coupon._id,
-            user: userId,
             order: orderId,
-            oncePerUser: coupon.perUserLimit === 1,
+            ...redemptionOf(who, coupon.perUserLimit === 1),
           },
         ],
         { session },
       );
     } catch (error) {
-      // The unique { coupon, user } index: this customer already used it.
+      // A unique index, by account or by mobile: she already used it.
       if (isDuplicateKey(error)) {
         throw new ApiException(
           HttpStatus.CONFLICT,
@@ -271,10 +285,13 @@ export class CouponsService {
     // a "once" coupon again meanwhile): checked first, so the transaction
     // never hits a duplicate key error.
     const once = coupon.perUserLimit === 1;
+    const who = order.user
+      ? { userId: String(order.user) }
+      : { phone: order.shippingAddress.phone };
     if (
       once &&
       (await this.redemptionModel
-        .exists({ coupon: coupon._id, user: order.user, oncePerUser: true })
+        .exists({ coupon: coupon._id, ...onceBy(who) })
         .session(session))
     ) {
       return;
@@ -283,9 +300,8 @@ export class CouponsService {
       [
         {
           coupon: coupon._id,
-          user: order.user,
           order: order._id,
-          oncePerUser: once,
+          ...redemptionOf(who, once),
         },
       ],
       { session },

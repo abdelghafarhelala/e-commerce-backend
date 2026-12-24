@@ -187,6 +187,7 @@ describe('Audit log for the dashboard (e2e)', () => {
         categories: 0,
         coupons: 0,
         reviews: 0,
+        delivery: 0,
         system: 1,
       },
     });

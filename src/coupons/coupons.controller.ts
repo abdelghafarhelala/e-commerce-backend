@@ -119,6 +119,11 @@ export class CouponPreviewController {
         'Your cart is empty',
       );
     }
-    return this.coupons.preview(dto.code, view.subtotal, req.user?.userId);
+    return this.coupons.preview(
+      dto.code,
+      view.subtotal,
+      req.user?.userId,
+      dto.governorate,
+    );
   }
 }

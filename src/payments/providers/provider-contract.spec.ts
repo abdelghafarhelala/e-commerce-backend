@@ -70,6 +70,7 @@ function paymobHarness(): Harness {
     cardIntegrationId: 1,
     baseUrl: 'https://accept.paymob.com',
     publicUrl: 'https://shop.test',
+    returnUrl: (n: string) => `https://shop.test/payments/return?order=${n}`,
   });
   return {
     provider,
@@ -119,7 +120,7 @@ function xpayHarness(): Harness {
     secretKey: 'sk_test_abc',
     webhookSecret: secret,
     baseUrl: 'https://api.xpay.app',
-    publicUrl: 'https://shop.test',
+    returnUrl: (n: string) => `https://shop.test/payments/return?order=${n}`,
     deadlineMinutes: 31,
     now: () => now * 1000,
   });

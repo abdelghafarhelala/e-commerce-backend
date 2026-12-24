@@ -45,22 +45,64 @@ Idempotency-Key: <one UUID per checkout attempt>
 | **201** + order | Order created |
 | **200** + the same order | Same key + same body already succeeded (idempotent replay, nothing taken again) |
 | 400 | Missing/invalid `Idempotency-Key`; `CART_EMPTY` |
-| 403 `EMAIL_NOT_VERIFIED` | The email isn't confirmed yet (Phase 8, decision 2) |
 | 404 | Address not found / not the user's |
 | 409 `CART_NOT_READY` | A cart line isn't `ok`; `data.notices` lists why |
+| 409 `NO_DELIVERY_THERE` | We don't deliver to this governorate; `data: { governorate }` |
 | 409 `TOTAL_CHANGED` | `expectedTotal` ≠ server total; `data: { expectedTotal, subtotal, shippingFee, total }` |
 | 409 `OUT_OF_STOCK` | Stock taken by someone else meanwhile; `data: { variantId, sku }`; nothing changed |
 | 409 `TOO_MANY_OPEN_ORDERS` | Cash on delivery only: 3 open (pending/confirmed) orders already; `data: { open, max }` (Phase 8, decision 8) |
 | 422 `IDEMPOTENCY_KEY_REUSED` | Same key, different body |
 | 429 `TOO_MANY_REQUESTS` | 10 orders placed in the last hour; `Retry-After` (Phase 8, decision 8) |
 
-Flow: replay check → verified email → order limits → own address → recompute cart (`CartService.getCheckoutCart`) → snapshot lines from the catalog → totals (`SHIPPING_FEE`, free from `FREE_SHIPPING_THRESHOLD`) → order number (outside the transaction) → **transaction:** per line, sorted by variant id, `findOneAndUpdate({ _id, isActive, stock: { $gte: qty } }, { $inc: { stock: -qty } })`; `sale` movements (`refType: 'order'`, `refId: orderNumber`); create order; empty cart.
+Flow: replay check → order limits → own address → recompute cart (`CartService.getCheckoutCart`) → snapshot lines from the catalog → totals (the governorate's delivery price, see below) → order number (outside the transaction) → **transaction:** per line, sorted by variant id, `findOneAndUpdate({ _id, isActive, stock: { $gte: qty } }, { $inc: { stock: -qty } })`; `sale` movements (`refType: 'order'`, `refId: orderNumber`); create order; empty cart.
 
 **Idempotency:** unique index `{ user, idempotencyKey }`; `requestHash` = SHA-256 of `{ addressId, paymentMethod, expectedTotal, notes }`. Parallel requests with the same key: the losers' transactions roll back on the duplicate key and they answer with the winner's order.
 
+## Checkout without an account (website, Step 7)
+
+```http
+POST /checkout/guest
+X-Cart-Token: <the guest cart's token>
+Idempotency-Key: <one UUID per checkout attempt>
+{ "address": { "fullName": "…", "phone": "010…", "governorate": "giza", "city": "…", "street": "…" },
+  "email": "optional, needed for a card", "paymentMethod": "cod", "expectedTotal": 37100 }
+```
+
+The same answers as above, plus `accessToken`: the key to this one order. Nobody else gets it, and no other answer has it.
+
+| Method | Path | Header | What |
+|---|---|---|---|
+| GET | `/guest-orders/current` | `X-Order-Token` | The order. A wrong key: 404 |
+| POST | `/guest-orders/current/pay` | `X-Order-Token`, `Idempotency-Key` | Pay by card again after a failed try |
+
+_Why a header and not the address:_ addresses are written in logs, headers aren't.
+
+**Against fake orders** (nothing is paid in advance, so somebody could order for fun):
+
+| Rule | Answer |
+|---|---|
+| 3 open cash orders for one mobile number, or for one account | 409 `TOO_MANY_OPEN_ORDERS`. For a guest without numbers: it would tell a stranger about that mobile |
+| 30 pieces in one cash order without an account | 409 `GUEST_ORDER_TOO_BIG`, `data: { max }` |
+| 20 placed orders in an hour, and 60 tries in 15 minutes, from one visitor | 429 |
+| A person confirms | A new cash order is `pending` until somebody phones the customer and moves it to `confirmed` |
+
+An account doesn't need a confirmed email to order any more. _Why:_ somebody without an account orders without any email, so the rule only punished people who signed up.
+
+## Delivery prices (`src/delivery/`)
+
+One document (`delivery_settings`) with a price, days and an on/off switch for each of the 27 governorates, and one "free from" for all.
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| GET | `/store/delivery` | public | `{ freeFrom, places: [{ governorate, fee, minDays, maxDays, isActive }] }` |
+| GET | `/admin/delivery` | admin | The same, never from the cache |
+| PUT | `/admin/delivery` | admin | `{ freeFrom?, places? }`. Only the places you send change. In the audit log as `delivery.update` |
+
+Until the first save, `SHIPPING_FEE` and `FREE_SHIPPING_THRESHOLD` count for every place. The order keeps the price and the days (`deliveryDays`) of the day it was placed.
+
 ## Order document
 
-`orderNumber`, `user`, embedded `items[]` (`variant`, `product`, `name`, `nameAr`, `sku`, `options`, `size` (`key`, `name`, `nameAr`), `color` (`key`, `name`, `nameAr`, `hex`), `image`, `unitPrice`, `discountType`, `discountValue`, `finalUnitPrice`, `quantity`, `lineTotal`), `shippingAddress` (copy), `subtotal`, `shippingFee`, `total` (integers, piasters), `currency`, `paymentMethod` (`cod`), `status`, `statusHistory[]` (`from`, `to`, `at`, `by`, `byRole`, `reason`), `notes`. `idempotencyKey` and `requestHash` are never returned.
+`orderNumber`, `user` (`null` for a guest), `guestEmail`, embedded `items[]` (`variant`, `product`, `name`, `nameAr`, `sku`, `options`, `size` (`key`, `name`, `nameAr`), `color` (`key`, `name`, `nameAr`, `hex`), `image`, `unitPrice`, `discountType`, `discountValue`, `finalUnitPrice`, `quantity`, `lineTotal`), `shippingAddress` (copy), `subtotal`, `shippingFee`, `total` (integers, piasters), `currency`, `paymentMethod` (`cod`), `status`, `statusHistory[]` (`from`, `to`, `at`, `by`, `byRole`, `reason`), `notes`. `idempotencyKey` and `requestHash` are never returned.
 
 Everything shown on an order is a **snapshot**: renaming/repricing the product or editing the address doesn't change existing orders. The same for the Arabic name, the size and the color. On orders made before the website's Step 1, `nameAr`, `size` and `color` are `null`: show `name` and `options`.
 
@@ -83,7 +125,7 @@ pending → confirmed → processing → shipped → delivered → returned
 | GET | `/orders` | JWT | Own orders, newest first, `?page&limit` |
 | GET | `/orders/:orderNumber` | JWT | Own order; others → 404 |
 | POST | `/orders/:orderNumber/cancel` | JWT | `{ reason? }` |
-| GET | `/admin/orders` | admin | `?status&paymentStatus&paymentMethod&governorate&minTotal&maxTotal&from&to&search&sort&page&limit`. `search`: part of an order number, a name (any Arabic spelling), a phone (4 digits or more) or the start of an email. `sort`: `newest` (default), `oldest`, `total_asc`, `total_desc`. Also `orderNumber` and `email`, exact |
+| GET | `/admin/orders` | admin | `?customer=account\|guest&status&paymentStatus&paymentMethod&governorate&minTotal&maxTotal&from&to&search&sort&page&limit`. `search`: part of an order number, a name (any Arabic spelling), a phone (4 digits or more) or the start of an email. `sort`: `newest` (default), `oldest`, `total_asc`, `total_desc`. Also `orderNumber` and `email`, exact |
 | GET | `/admin/orders/totals` | admin | `{ total, toConfirm, inProgress, sales, highestTotal }` of all orders. `sales` leaves out cancelled orders and unpaid card orders, like the daily report |
 | GET | `/admin/orders/status-counts` | admin | `{ total, byStatus: { pending: 3, … } }` for the status tabs. Takes the list's filters; `status`, `sort` and the page change nothing |
 | GET | `/admin/orders/:orderNumber` | admin | Any order |

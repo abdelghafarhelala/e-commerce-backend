@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -18,6 +19,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
+import { DeliveryPlaceQueryDto } from '../delivery/dto/delivery-place-query.dto';
 import { CART_TOKEN_HEADER } from './cart.constants';
 import { CartService, type CartOwner } from './cart.service';
 import { AddCartItemDto, UpdateCartItemDto } from './dto/cart-item.dto';
@@ -43,14 +45,21 @@ export class CartController {
 
   @Get()
   @ResponseMessage('cart retrieved successfully')
-  get(@Req() req: CartRequest) {
-    return this.cartService.getCart(this.owner(req));
+  get(
+    @Req() req: CartRequest,
+    @Query() { governorate }: DeliveryPlaceQueryDto,
+  ) {
+    return this.cartService.getCart(this.owner(req), governorate);
   }
 
   @Post('items')
   @ResponseMessage('item added to cart')
-  add(@Req() req: CartRequest, @Body() dto: AddCartItemDto) {
-    return this.cartService.addItem(this.owner(req), dto);
+  add(
+    @Req() req: CartRequest,
+    @Body() dto: AddCartItemDto,
+    @Query() { governorate }: DeliveryPlaceQueryDto,
+  ) {
+    return this.cartService.addItem(this.owner(req), dto, governorate);
   }
 
   @Patch('items/:variantId')
@@ -59,11 +68,13 @@ export class CartController {
     @Req() req: CartRequest,
     @Param('variantId') variantId: string,
     @Body() dto: UpdateCartItemDto,
+    @Query() { governorate }: DeliveryPlaceQueryDto,
   ) {
     return this.cartService.updateItem(
       this.owner(req),
       variantId,
       dto.quantity,
+      governorate,
     );
   }
 

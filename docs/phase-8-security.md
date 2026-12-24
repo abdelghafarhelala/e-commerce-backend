@@ -324,7 +324,7 @@ Then: `docs/13-security.md` (the reference), and the module map / env table in `
 **Your answers:** all 6 recommended options were accepted.
 
 1. Login limits as written: 5 failures / 15 min per IP + email, 50 / 15 min per IP, 20 failures / hour per email. Only failures count for the email limits; no lockout. Over the limit: `429` + `Retry-After`.
-2. An unverified email blocks **checkout only** (`403 EMAIL_NOT_VERIFIED`). Browsing, cart and login work. A migration marks existing users verified.
+2. An unverified email blocks **checkout only** (`403 EMAIL_NOT_VERIFIED`). Browsing, cart and login work. A migration marks existing users verified. *(Changed in the website's Step 7: guests order without an email, so accounts don't need a confirmed one either.)*
 3. Register with a used email keeps answering `409`.
 4. Taking access back: **A + C**. 15-minute access tokens, plus a per-user "valid after" date in Redis, set on role change, delete, password change and logout-all.
 5. Unknown fields: `whitelist` keeps dropping them silently (no `forbidNonWhitelisted`).

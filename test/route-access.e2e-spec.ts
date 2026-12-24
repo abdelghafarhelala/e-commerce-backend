@@ -44,6 +44,11 @@ const EXPECTED: Record<string, Access> = {
   'GET /store/products/:slug': 'public',
   'GET /store/filters': 'public',
   'GET /store/categories/tree': 'public',
+  'GET /store/delivery': 'public',
+  // Buying without an account: limits per visitor, mobile and size.
+  'POST /checkout/guest': 'public', // the cart's token is the proof
+  'GET /guest-orders/current': 'public', // the order's secret key is the proof
+  'POST /guest-orders/current/pay': 'public', // same
   'GET /store/products/:slug/reviews': 'public',
   // Called by the payment provider: checked by its signature (HMAC) instead.
   'POST /payments/webhooks/:provider': 'public',
@@ -116,6 +121,8 @@ const EXPECTED: Record<string, Access> = {
   'GET /users/:id': 'admin',
   'PATCH /users/:id': 'admin',
   'DELETE /users/:id': 'admin',
+  'GET /admin/delivery': 'admin',
+  'PUT /admin/delivery': 'admin',
   'GET /admin/orders': 'admin',
   'GET /admin/orders/totals': 'admin',
   'GET /admin/orders/status-counts': 'admin',

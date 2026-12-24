@@ -17,7 +17,7 @@ src/products/pricing.ts            shared price/discount math (products + cart)
 ## Storefront (public, no JWT)
 
 | Method | Path | Returns |
-|--------|------|---------|
+|---|---|---|
 | GET | `/store/products` | Published products only (status forced, `?status` stripped), the store's filters (size, color, age, girl/boy, season, price, on sale, in stock, category with its sub-categories: [05-products.md](./05-products.md)). `sort` by date or price. Paging by cursor (see below) |
 | GET | `/store/products/suggest?q=` | Search as you type: up to 10 published products whose clean name **starts with** `q`, A to Z; in English or in Arabic; only `id`, `name`, `nameAr`, `slug`, `coverImage`, `minPrice`. Empty `q` → 400 |
 | GET | `/store/products/:slug` | One published product by slug; draft/archived/unknown → 404 |
@@ -66,6 +66,7 @@ All responses return the same cart view:
   "itemCount": 2,
   "shippingFee": 5000,
   "total": 35100,
+  "shippingVaries": false,
   "freeShippingThreshold": 100000,
   "currency": "EGP",
   "expiresAt": "…",
@@ -78,6 +79,7 @@ All responses return the same cart view:
 - Line `status`: `ok` | `insufficient_stock` | `out_of_stock` | `unavailable` (inactive variant, unpublished or deleted product).
 - `lastOnes`: how many are left, only when that's 3 or fewer ("last one left"). Otherwise `null`: the exact stock is not public.
 - `shippingFee` and `total` come from `computeTotals()`, as in checkout, without a coupon (`POST /cart/coupon/preview` answers with one). Both are 0 when nothing in the cart can be bought.
+- `?governorate=giza` on `GET /cart`, `POST /cart/items` and `PATCH /cart/items/:variantId` gives the delivery price of that place. Without it, `shippingFee` is the lowest price we have and `shippingVaries` is `true` when another place costs more: show "from". `freeShippingThreshold` is `null` when delivery is never free.
 - Notice codes: `PRICE_CHANGED`, `QUANTITY_EXCEEDS_STOCK` (`requested`, `available`), `OUT_OF_STOCK`, `ITEM_UNAVAILABLE`, `QUANTITY_CAPPED_ON_MERGE` (`requested`, `quantity`), `LINES_DROPPED_ON_MERGE` (`dropped`).
 
 When an add or a change is refused, the answer is **400** with a `code`:

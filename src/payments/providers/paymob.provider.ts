@@ -68,6 +68,8 @@ export interface PaymobOptions {
   baseUrl: string;
   /** Public URL of this API (the tunnel in dev). */
   publicUrl: string;
+  /** The page she comes back to, whether she paid or not. */
+  returnUrl: (orderNumber: string) => string;
 }
 
 export class PaymobPaymentProvider implements PaymentProvider {
@@ -92,7 +94,7 @@ export class PaymobPaymentProvider implements PaymentProvider {
       // so it doubles as an idempotency guard.
       special_reference: input.idempotencyKey,
       notification_url: `${this.opts.publicUrl}/payments/webhooks/paymob`,
-      redirection_url: `${this.opts.publicUrl}/payments/return`,
+      redirection_url: this.opts.returnUrl(input.orderNumber),
     };
     const res = await this.request<{
       client_secret: string;

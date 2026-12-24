@@ -57,7 +57,7 @@ Card checkout writes `reservation` movements (not `sale`). **Decision:** when th
 | POST | `/checkout` | user | `paymentMethod: "card"` → `201` with `payment` and `notices` (below) |
 | POST | `/orders/:orderNumber/pay` | owner | New attempt for an `awaiting_payment` order. `Idempotency-Key` required. `201` new / `200` replay. `409 ORDER_NOT_PAYABLE` (not card, not awaiting, or deadline passed), `502 PAYMENT_PROVIDER_UNAVAILABLE` |
 | POST | `/payments/webhooks/:provider` | provider (public) | Signature checked. `401` bad signature (stored as `rejected`), `404` unknown provider, otherwise **always `200`** with `{ result }`: `processed`, `duplicate`, `ignored`, `flagged` |
-| GET | `/payments/return` | browser | Where the provider sends the customer. Ignores its query string; returns `{ status: "checking" }` |
+| GET | `/payments/return` | browser | Where the provider sends the customer. Ignores its query string; returns `{ status: "checking" }`. With `PAYMENT_RETURN_URL` set, the customer goes to that page of the website instead, with `?order=<number>` |
 | POST | `/admin/orders/:orderNumber/refund` | admin | `{ reason? }`. Full refund of a paid card order: cancels it (stock back) if needed, `paymentStatus: refund_pending`, asks the provider. Safe to repeat. `409 ORDER_NOT_REFUNDABLE` (COD, unpaid, or shipped/delivered), `502 PAYMENT_PROVIDER_UNAVAILABLE` (recorded; call again) |
 
 ### Checkout / order response for card

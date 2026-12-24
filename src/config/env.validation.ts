@@ -240,7 +240,8 @@ export const envValidationSchema = Joi.object({
   // so they need a lifetime but no signing secret.
   REFRESH_TOKEN_TTL_DAYS: Joi.number().integer().min(1).default(30),
 
-  // Checkout shipping, integers in minor units (piasters).
+  // Delivery, integers in minor units (piasters). Only until an admin saves
+  // prices in the dashboard (/admin/delivery).
   SHIPPING_FEE: Joi.number().integer().min(0).default(5000),
   FREE_SHIPPING_THRESHOLD: Joi.number().integer().min(0).default(100000),
 
@@ -273,6 +274,9 @@ export const envValidationSchema = Joi.object({
   APP_PUBLIC_URL: Joi.string()
     .uri({ scheme: ['http', 'https'] })
     .default('http://localhost:3001'),
+  // The website's page after paying: it gets ?order=<number>. Empty: a plain
+  // answer of this API.
+  PAYMENT_RETURN_URL: Joi.string().uri().allow('').optional(),
   // Signs the fake provider's webhooks. Never used with a real provider.
   FAKE_PAYMENT_WEBHOOK_SECRET: Joi.string().default('fake-webhook-secret'),
   // Scheduled jobs (payment deadline, reconciliation, outbox relay, daily

@@ -84,6 +84,8 @@ services:
         sync: false
       - key: EMAIL_VERIFY_URL
         sync: false
+      - key: PAYMENT_RETURN_URL # the website's /order page
+        sync: false
 
       # Payments: XPay in TEST mode (sk_test_...)
       - key: PAYMENT_PROVIDER

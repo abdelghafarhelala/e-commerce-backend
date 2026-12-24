@@ -170,6 +170,8 @@ function hideInternals(
 ): Record<string, unknown> {
   delete ret.idempotencyKey;
   delete ret.requestHash;
+  // Whoever has it can open the order: only checkout hands it out, once.
+  delete ret.accessToken;
   return ret;
 }
 
@@ -184,8 +186,21 @@ export class Order {
   @Prop({ required: true, unique: true })
   orderNumber!: string;
 
-  @Prop({ type: MongooseSchema.Types.ObjectId, ref: User.name, required: true })
-  user!: Types.ObjectId;
+  /** null: bought without an account (a guest). */
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: User.name, default: null })
+  user!: Types.ObjectId | null;
+
+  /** A guest's email, if she gave one. An account has its own. */
+  @Prop({ type: String, default: null, lowercase: true, trim: true })
+  guestEmail!: string | null;
+
+  /**
+   * The secret in a guest's link to her order: 32 random bytes. Kept as it is,
+   * not hashed: what it opens is this same document, and our emails must be
+   * able to repeat the link. Never in an answer, except checkout's.
+   */
+  @Prop({ type: String, select: false })
+  accessToken?: string;
 
   /** Embedded: bounded (comes from a cart of <= 50 lines) and never changed. */
   @Prop({ type: [OrderItemSchema], required: true })
@@ -206,6 +221,13 @@ export class Order {
 
   @Prop({ required: true, min: 0, validate: integerMinorUnits })
   shippingFee!: number;
+
+  /** What we said on that day: 2 to 4 days. null: nothing. */
+  @Prop({
+    type: new MongooseSchema({ min: Number, max: Number }, { _id: false }),
+    default: null,
+  })
+  deliveryDays!: { min: number; max: number } | null;
 
   @Prop({ required: true, min: 0, validate: integerMinorUnits })
   total!: number;
@@ -257,6 +279,16 @@ OrderSchema.index(
   { unique: true, name: 'one_order_per_idempotency_key' },
 );
 OrderSchema.index({ user: 1, createdAt: -1 }); // "my orders"
+// A guest's link.
+OrderSchema.index(
+  { accessToken: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { accessToken: { $type: 'string' } },
+  },
+);
+// "How many orders wait for this mobile?" (limits against fake orders)
+OrderSchema.index({ 'shippingAddress.phone': 1, createdAt: -1 });
 OrderSchema.index({ status: 1, createdAt: -1 }); // admin lists
 // Phase 7 cleanup: "does any order still show this upload?" Old orders keep
 // showing their picture, even after the product changed or was deleted.

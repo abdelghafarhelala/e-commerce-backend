@@ -180,8 +180,8 @@ describe('Checkout (e2e)', () => {
       const original = cartService.getCheckoutCart.bind(cartService);
       jest
         .spyOn(cartService, 'getCheckoutCart')
-        .mockImplementationOnce(async (userId: string) => {
-          const result = await original(userId);
+        .mockImplementationOnce(async (owner) => {
+          const result = await original(owner);
           await variants().updateOne({ _id: b.variantId }, { stock: 0 });
           return result;
         });
