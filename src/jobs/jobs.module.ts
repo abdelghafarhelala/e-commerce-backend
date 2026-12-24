@@ -4,6 +4,10 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AuthModule } from '../auth/auth.module';
 import { EmailsModule } from '../emails/emails.module';
 import { Order, OrderSchema } from '../orders/schemas/order.schema';
+import {
+  ReturnRequest,
+  ReturnRequestSchema,
+} from '../orders/returns/return.schema';
 import { OrdersModule } from '../orders/orders.module';
 import { ProductSummaryModule } from '../products/product-summary.module';
 import { ReportsModule } from '../reports/reports.module';
@@ -20,6 +24,7 @@ import { SchedulesService } from './schedules.service';
   imports: [
     MongooseModule.forFeature([
       { name: Order.name, schema: OrderSchema },
+      { name: ReturnRequest.name, schema: ReturnRequestSchema },
       { name: User.name, schema: UserSchema },
     ]),
     AuthModule,

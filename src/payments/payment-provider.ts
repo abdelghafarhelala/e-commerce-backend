@@ -50,6 +50,8 @@ export interface PaymentEvent {
   amount: number;
   currency: string;
   occurredAt: Date;
+  /** The provider's id of a refund. One payment can have several. */
+  refundId?: string | null;
 }
 
 export interface RefundInput {
@@ -74,7 +76,8 @@ export interface PaymentProvider {
   /** Asks the provider directly (reconciliation). null = nothing known yet. */
   fetchStatus(providerRef: string): Promise<PaymentEvent | null>;
 
-  refund(input: RefundInput): Promise<void>;
+  /** All of a payment, or a part. The answer: the provider's id of it. */
+  refund(input: RefundInput): Promise<{ refundId: string | null }>;
 }
 
 export class InvalidWebhookSignatureError extends Error {

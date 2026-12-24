@@ -17,7 +17,7 @@ export class StoreDeliveryController {
   @Get()
   @ResponseMessage('delivery prices retrieved successfully')
   read() {
-    return this.delivery.current();
+    return this.delivery.forStore();
   }
 }
 

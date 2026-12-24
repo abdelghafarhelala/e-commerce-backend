@@ -150,7 +150,7 @@ export class PaymobPaymentProvider implements PaymentProvider {
     }
   }
 
-  async refund(input: RefundInput): Promise<void> {
+  async refund(input: RefundInput) {
     // Paymob has no idempotency-key header. Our side guarantees one call per
     // order (paid -> refund_pending is atomic), and a second FULL refund of
     // the same transaction is refused by Paymob anyway.
@@ -158,6 +158,7 @@ export class PaymobPaymentProvider implements PaymentProvider {
       transaction_id: Number(input.providerTransactionId),
       amount_cents: input.amount,
     });
+    return { refundId: null };
   }
 
   // ---------------------------------------------------------------------------

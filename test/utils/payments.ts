@@ -50,6 +50,7 @@ export function paymentHelpers(
       amount: number;
       currency?: string;
       eventId?: string;
+      refundId?: string;
     }) {
       const { rawBody, headers } = provider.webhook(e);
       return t

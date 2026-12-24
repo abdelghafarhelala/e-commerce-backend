@@ -3,6 +3,7 @@ import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { Governorate } from '../../addresses/governorates';
 import { integerMinorUnits } from '../../common/validators/money';
 import { CouponType } from '../../coupons/schemas/coupon.schema';
+import { STANDARD_RETURN_DAYS } from '../../delivery/return-days';
 import { DiscountType } from '../../products/enums/discount-type.enum';
 import { ProductVariant } from '../../products/schemas/product-variant.schema';
 import { Product } from '../../products/schemas/product.schema';
@@ -172,6 +173,8 @@ function hideInternals(
   delete ret.requestHash;
   // Whoever has it can open the order: only checkout hands it out, once.
   delete ret.accessToken;
+  delete ret.returnsVersion;
+  ret.returnDays ??= STANDARD_RETURN_DAYS;
   return ret;
 }
 
@@ -229,7 +232,10 @@ export class Order {
   })
   deliveryDays!: { min: number; max: number } | null;
 
-  /** Days to exchange or return after it arrived, as on that day. */
+  /**
+   * Days to exchange or return after it arrived, as on that day. null (old
+   * orders): STANDARD_RETURN_DAYS.
+   */
   @Prop({ type: Number, default: null, min: 1 })
   returnDays!: number | null;
 
@@ -261,6 +267,10 @@ export class Order {
 
   @Prop({ type: [StatusChangeSchema], default: [] })
   statusHistory!: StatusChange[];
+
+  /** Goes up with every request to return something: they take turns. */
+  @Prop({ type: Number })
+  returnsVersion?: number;
 
   /** Client-chosen key that makes POST /checkout safe to retry. */
   @Prop({ required: true })

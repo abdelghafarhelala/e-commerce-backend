@@ -58,6 +58,21 @@ describe('Ownership matrix (e2e)', () => {
         .post(`/orders/${orderNumber}/cancel`)
         .set(asB())
         .send({}),
+      'GET returns': t.http().get(`/orders/${orderNumber}/returns`).set(asB()),
+      'ask for a return': t
+        .http()
+        .post(`/orders/${orderNumber}/returns`)
+        .set(asB())
+        .send({
+          variantId: id,
+          quantity: 1,
+          kind: 'refund',
+          reason: 'broken',
+        }),
+      'cancel a return': t
+        .http()
+        .post(`/orders/${orderNumber}/returns/RET-2026-000001/cancel`)
+        .set(asB()),
       'pay order': t
         .http()
         .post(`/orders/${orderNumber}/pay`)

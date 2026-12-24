@@ -52,6 +52,9 @@ const EXPECTED: Record<string, Access> = {
   'GET /guest-orders/current': 'public', // the order's secret key is the proof
   'POST /guest-orders/current/pay': 'public', // same
   'POST /guest-orders/current/cancel': 'public', // same
+  'GET /guest-orders/current/returns': 'public', // same
+  'POST /guest-orders/current/returns': 'public', // same
+  'POST /guest-orders/current/returns/:returnNumber/cancel': 'public', // same
   'POST /guest-orders/find': 'public', // order number + mobile, shows less
   'GET /store/products/:slug/reviews': 'public',
   // Called by the payment provider: checked by its signature (HMAC) instead.
@@ -83,6 +86,9 @@ const EXPECTED: Record<string, Access> = {
   'GET /orders/:orderNumber': 'user',
   'POST /orders/:orderNumber/cancel': 'user',
   'POST /orders/:orderNumber/pay': 'user',
+  'GET /orders/:orderNumber/returns': 'user',
+  'POST /orders/:orderNumber/returns': 'user',
+  'POST /orders/:orderNumber/returns/:returnNumber/cancel': 'user',
   'POST /products/:productId/reviews': 'user', // buyers only: checked in the service
   'PATCH /reviews/:id': 'user', // the author only
   'DELETE /reviews/:id': 'user',
@@ -139,6 +145,14 @@ const EXPECTED: Record<string, Access> = {
   'GET /admin/orders/:orderNumber': 'admin',
   'PATCH /admin/orders/:orderNumber/status': 'admin',
   'POST /admin/orders/:orderNumber/refund': 'admin',
+  'GET /admin/returns': 'admin',
+  'GET /admin/returns/tab-counts': 'admin',
+  'GET /admin/returns/:returnNumber': 'admin',
+  'POST /admin/returns/:returnNumber/approve': 'admin',
+  'POST /admin/returns/:returnNumber/reject': 'admin',
+  'POST /admin/returns/:returnNumber/receive': 'admin',
+  'POST /admin/returns/:returnNumber/refund': 'admin',
+  'POST /admin/returns/:returnNumber/money-given': 'admin',
   'GET /admin/audit': 'admin',
   'GET /admin/audit/totals': 'admin',
   'GET /admin/audit/group-counts': 'admin',

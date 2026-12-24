@@ -20,5 +20,6 @@ import { ShopSettingsService } from './shop-settings.service';
   ],
   controllers: [StoreSettingsController, AdminSettingsController],
   providers: [ShopSettingsService],
+  exports: [ShopSettingsService],
 })
 export class ShopSettingsModule {}

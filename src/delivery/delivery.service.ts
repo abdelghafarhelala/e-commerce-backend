@@ -9,6 +9,7 @@ import { CacheService } from '../cache/cache.service';
 import { ApiException } from '../common/errors/api-exception';
 import type { ShippingRules } from '../orders/totals';
 import { UpdateDeliveryDto } from './dto/update-delivery.dto';
+import { STANDARD_RETURN_DAYS } from './return-days';
 import {
   DELIVERY_ID,
   type DeliveryPlace,
@@ -52,6 +53,18 @@ export class DeliveryService {
   /** For pages: may be a moment old. Money is counted with `load()`. */
   current(): Promise<Delivery> {
     return this.cache.getOrBuild(CACHE_KEY, CACHE_SECONDS, () => this.load());
+  }
+
+  /** What the website says: where the owner set no days, the standard ones. */
+  async forStore(): Promise<Delivery> {
+    const { freeFrom, places } = await this.current();
+    return {
+      freeFrom,
+      places: places.map((place) => ({
+        ...place,
+        returnDays: place.returnDays ?? STANDARD_RETURN_DAYS,
+      })),
+    };
   }
 
   /** Straight from the database, all 27 governorates. */
@@ -100,7 +113,7 @@ export class DeliveryService {
   async forOrder(governorate: Governorate): Promise<
     ShippingRules & {
       days: { min: number; max: number } | null;
-      returnDays: number | null;
+      returnDays: number;
     }
   > {
     const { freeFrom, places } = await this.load();
@@ -120,7 +133,7 @@ export class DeliveryService {
         place.minDays !== null && place.maxDays !== null
           ? { min: place.minDays, max: place.maxDays }
           : null,
-      returnDays: place.returnDays,
+      returnDays: place.returnDays ?? STANDARD_RETURN_DAYS,
     };
   }
 

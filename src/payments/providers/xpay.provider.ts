@@ -155,8 +155,8 @@ export class XPayPaymentProvider implements PaymentProvider {
     );
   }
 
-  async refund(input: RefundInput): Promise<void> {
-    await this.request(
+  async refund(input: RefundInput) {
+    const refund = await this.request<Partial<XPayRefund>>(
       'POST',
       '/refunds',
       {
@@ -166,6 +166,7 @@ export class XPayPaymentProvider implements PaymentProvider {
       },
       input.idempotencyKey,
     );
+    return { refundId: refund.id ?? null };
   }
 
   // ---------------------------------------------------------------------------
@@ -203,6 +204,7 @@ export class XPayPaymentProvider implements PaymentProvider {
           amount: refund.amount,
           currency: refund.currency.toUpperCase(),
           occurredAt,
+          refundId: refund.id,
         };
       }
       default:

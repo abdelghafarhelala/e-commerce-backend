@@ -32,7 +32,7 @@ import type { AuditQueryDto } from './dto/audit-query.dto';
 import { AuditLog, type AuditLogDocument } from './schemas/audit-log.schema';
 
 const DAY_MS = 86_400_000;
-const REFUNDS = ['order.refund'];
+const REFUNDS = ['order.refund', 'return.refund'];
 /** A product that was sold is archived instead: for an admin, the same. */
 const DELETIONS = [
   'product.delete',
@@ -256,7 +256,7 @@ export class AuditListService {
       about('review', reviews),
       about('banner', banners),
       {
-        'target.kind': 'order',
+        'target.kind': { $in: AUDIT_GROUPS.orders },
         'target.id': { $regex: escapeRegex(text), $options: 'i' },
       },
       // Gone by now: only the line still knows the name.
@@ -368,7 +368,8 @@ export class AuditListService {
     const known = ({ kind, id }: Line['target']): Known | undefined => {
       switch (kind) {
         case 'order':
-          return { name: id }; // orders are never deleted
+        case 'return':
+          return { name: id }; // these are never deleted
         case 'user':
           return person.get(id);
         case 'product':
