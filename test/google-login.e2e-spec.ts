@@ -2,7 +2,13 @@ import { AuthService } from '../src/auth/auth.service';
 import { GoogleClient } from '../src/auth/google-client';
 import { PasswordResetService } from '../src/auth/password-reset.service';
 import { createTestApp, type TestContext, ADMIN } from './utils/test-app';
-import { bearer, registerShopper, shopperSignUp } from './utils/users';
+import { shopHelpers } from './utils/shop';
+import {
+  bearer,
+  registerShopper,
+  shopperSignUp,
+  validAddress,
+} from './utils/users';
 
 /** Website, Step 16. Only Google itself is pretended. */
 describe('Login with Google (e2e)', () => {
@@ -263,5 +269,56 @@ describe('Login with Google (e2e)', () => {
     await t.http().delete(`/users/${user.id}`).set(bearer(admin)).expect(200);
     const next = await enter().expect(200);
     expect(next.body.data.user.id).not.toBe(user.id);
+  });
+
+  describe('her phone: from the first order that is for herself', () => {
+    let shop: ReturnType<typeof shopHelpers>;
+    let accessToken: string;
+    let variantId: string;
+    beforeEach(async () => {
+      shop = shopHelpers(t);
+      await shop.init();
+      ({ variantId } = await shop.product());
+      ({ accessToken } = (await enter().expect(200)).body.data);
+    });
+
+    const order = async (phone: string, body: object = {}, extra = 0) => {
+      const address = await t
+        .http()
+        .post('/addresses')
+        .set(bearer(accessToken))
+        .send({ ...validAddress(), phone })
+        .expect(201);
+      await shop.addToCart(accessToken, variantId);
+      return shop.checkout(accessToken, {
+        addressId: address.body.data.id,
+        expectedTotal: (await shop.shownTotal(accessToken)) + extra,
+        ...body,
+      });
+    };
+    const phone = async () => (await me(accessToken)).body.data.phone;
+
+    it('is saved once, and never replaced', async () => {
+      expect((await order('01012345678', { expectedTotal: 1 })).status).toBe(
+        409,
+      );
+      expect(await phone()).toBeNull(); // no order, no phone
+      expect((await order('01012345678')).status).toBe(201);
+      expect(await phone()).toBe('01012345678');
+      expect((await order('01112345678')).status).toBe(201);
+      expect(await phone()).toBe('01012345678');
+    });
+
+    it('not from a gift: that may be the phone of who gets it', async () => {
+      await t
+        .http()
+        .put('/admin/settings')
+        .set(shop.admin())
+        .send({ giftWrapPrice: 2500 })
+        .expect(200);
+      const gift = await order('01212345678', { giftWrap: {} }, 2500);
+      expect(gift.status).toBe(201);
+      expect(await phone()).toBeNull();
+    });
   });
 });

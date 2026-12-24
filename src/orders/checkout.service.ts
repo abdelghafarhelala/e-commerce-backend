@@ -44,6 +44,11 @@ import {
   OrderItem,
   ShippingAddress,
 } from './schemas/order.schema';
+import {
+  NOT_DELETED,
+  User,
+  type UserDocument,
+} from '../users/schemas/user.schema';
 import { ProductSummaryService } from '../products/product-summary.service';
 import {
   CouponsService,
@@ -107,6 +112,7 @@ export class CheckoutService {
     private readonly productModel: Model<ProductDocument>,
     @InjectModel(InventoryMovement.name)
     private readonly movementModel: Model<InventoryMovementDocument>,
+    @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     private readonly cartService: CartService,
     private readonly addressesService: AddressesService,
     private readonly orderNumbers: OrderNumberService,
@@ -466,6 +472,15 @@ export class CheckoutService {
         );
 
         await this.cartService.emptyInTransaction(cartId, session);
+        // Google gave us no phone, so an account may have none: now we know
+        // it. Not from a gift: that may be the phone of who gets it.
+        if (userId && !giftWrap) {
+          await this.userModel.updateOne(
+            { _id: userId, phone: null, ...NOT_DELETED },
+            { phone: address.phone },
+            { session },
+          );
+        }
         // No emails or HTTP calls in here: this callback can be retried.
         // "Tell the customer" is a ROW committed with the order (outbox);
         // the relay and a worker send the email after the commit.

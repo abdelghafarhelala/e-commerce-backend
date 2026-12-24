@@ -228,7 +228,7 @@ A button for something in Part 2 is **not shown** in Part 1. An empty promise is
 **Step 16, how it works:**
 - **Continue with Google.** Under the login and the sign-up. One tap, no password to remember, and no "confirm your email". She comes back to the page she was on, with her cart and the heart she tapped. The button appears when the backend has its two Google settings: see [02-auth.md](./02-auth.md), "Turning it on".
 - **Not inside Facebook, Instagram or TikTok.** Google refuses a login in the little browser inside other apps, so there is no button there. She can still log in with a password, or buy without an account.
-- **No phone number.** Google doesn't tell us one. The checkout asks for it with the address, as always, and the dashboard shows "No number" until then.
+- **No phone number.** Google doesn't tell us one. The checkout asks for it with the address, as always, and her first order that isn't a gift saves it on her account. Until then the dashboard shows "No number".
 - **Mobile wallets are not built.** XPay's documentation (December 2026) has cards, Apple Pay, Fawry and ValU, and no wallets. Its support turns methods on for an account. What they turn on shows up on XPay's own payment page, but try it on staging first: Fawry, for example, is paid later at a kiosk, and our orders wait for a payment only for a short time.
 
 ## Rules for every page

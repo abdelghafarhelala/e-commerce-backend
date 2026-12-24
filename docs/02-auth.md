@@ -57,7 +57,7 @@ Like a hotel that trusts a passport: we don't check who she is, Google does, and
 | The email of an account that **proved** its email | Connect both. The password keeps working |
 | The email of an account that **never** proved it | Connect, but remove the old password and end its sessions: maybe a stranger signed up with her email first |
 | An email that isn't Google's own (not `gmail.com`, no company on Google) and has an account | `409 USE_PASSWORD`: Google can't speak for that mailbox today |
-| A new email | A new account: no password, `phone: null`, email already verified |
+| A new email | A new account: no password, `phone: null` (her first order that isn't a gift fills it), email already verified |
 | A team account | `403 STAFF_USE_PASSWORD` |
 
 Other answers: `400 GOOGLE_FAILED` (start again), `403 GOOGLE_EMAIL_NOT_VERIFIED`, `403 ACCOUNT_BLOCKED`, `404 GOOGLE_OFF`, `502 GOOGLE_UNREACHABLE`.
