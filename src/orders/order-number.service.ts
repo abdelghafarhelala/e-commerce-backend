@@ -3,6 +3,8 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Counter, CounterDocument } from './schemas/counter.schema';
 
+const PREFIX = { order: 'ORD', return: 'RET' } as const;
+
 /**
  * ORD-2026-000123 from an atomic counter ($inc + upsert): two parallel
  * checkouts can never get the same number. A new counter starts each year.
@@ -26,16 +28,20 @@ export class OrderNumberService {
     private readonly counterModel: Model<CounterDocument>,
   ) {}
 
-  async next(now = new Date()): Promise<string> {
+  async next(
+    now = new Date(),
+    /** Returns count for themselves: RET-2026-000123. */
+    of: keyof typeof PREFIX = 'order',
+  ): Promise<string> {
     const year = now.getUTCFullYear();
     const counter = await this.counterModel
       .findOneAndUpdate(
-        { _id: `order-${year}` },
+        { _id: `${of}-${year}` },
         { $inc: { seq: 1 } },
         { upsert: true, returnDocument: 'after' },
       )
       .lean()
       .exec();
-    return `ORD-${year}-${String(counter.seq).padStart(6, '0')}`;
+    return `${PREFIX[of]}-${year}-${String(counter.seq).padStart(6, '0')}`;
   }
 }

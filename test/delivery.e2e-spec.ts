@@ -37,7 +37,7 @@ describe('Delivery prices (e2e)', () => {
     fee: 5000,
     minDays: null,
     maxDays: null,
-    returnDays: null,
+    returnDays: 14,
     isActive: true,
     ...change,
   });
@@ -52,6 +52,21 @@ describe('Delivery prices (e2e)', () => {
   };
 
   describe('the list', () => {
+    it('no return days: the dashboard shows none, the website the standard 14', async () => {
+      await save({ places: [place('aswan', { returnDays: null })] }).expect(
+        200,
+      );
+      expect((await read()).places).toContainEqual(place('aswan'));
+      const admin = await t
+        .http()
+        .get('/admin/delivery')
+        .set(shop.admin())
+        .expect(200);
+      expect(admin.body.data.places).toContainEqual(
+        place('aswan', { returnDays: null }),
+      );
+    });
+
     it('nothing saved yet: all 27 cost the price of the settings, no days promised', async () => {
       const { freeFrom, places } = await read();
       expect(freeFrom).toBe(100000);

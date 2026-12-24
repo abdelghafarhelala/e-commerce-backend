@@ -72,7 +72,7 @@ export class FakePaymentProvider implements PaymentProvider {
     return Promise.resolve(this.statuses.get(providerRef) ?? null);
   }
 
-  refund(input: RefundInput): Promise<void> {
+  refund(input: RefundInput): Promise<{ refundId: string | null }> {
     if (this.failRefunds > 0) {
       this.failRefunds--;
       return Promise.reject(new PaymentProviderError('fake provider is down'));
@@ -80,7 +80,7 @@ export class FakePaymentProvider implements PaymentProvider {
     if (!this.refunds.has(input.idempotencyKey)) {
       this.refunds.set(input.idempotencyKey, input);
     }
-    return Promise.resolve();
+    return Promise.resolve({ refundId: `re_${input.idempotencyKey}` });
   }
 
   // ------------------------------------------------- test helpers ("be the provider")
@@ -110,6 +110,7 @@ export class FakePaymentProvider implements PaymentProvider {
     currency?: string;
     eventId?: string;
     transactionId?: string;
+    refundId?: string;
   }): { rawBody: Buffer; headers: Record<string, string> } {
     const rawBody = Buffer.from(JSON.stringify(this.event(e)));
     return {
@@ -128,6 +129,7 @@ export class FakePaymentProvider implements PaymentProvider {
     currency?: string;
     eventId?: string;
     transactionId?: string;
+    refundId?: string;
   }): PaymentEvent {
     return {
       eventId: e.eventId ?? `evt_${randomUUID()}`,
@@ -138,6 +140,7 @@ export class FakePaymentProvider implements PaymentProvider {
       amount: e.amount,
       currency: e.currency ?? 'EGP',
       occurredAt: new Date(),
+      ...(e.refundId && { refundId: e.refundId }),
     };
   }
 }

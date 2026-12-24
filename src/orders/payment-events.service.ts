@@ -31,6 +31,7 @@ import {
   OrderPaymentStatus,
   OrderStatus,
 } from './order-state';
+import { ReturnRefundsService } from './returns/return-refunds.service';
 import { OrdersService, SYSTEM_ACTOR } from './orders.service';
 import { Order, OrderDocument } from './schemas/order.schema';
 import { ProductSummaryService } from '../products/product-summary.service';
@@ -88,6 +89,7 @@ export class PaymentEventsService {
     @InjectModel(InventoryMovement.name)
     private readonly movementModel: Model<InventoryMovementDocument>,
     private readonly refunds: OrderRefundsService,
+    private readonly returnRefunds: ReturnRefundsService,
     private readonly paymentAttempts: PaymentAttemptsService,
     private readonly ordersService: OrdersService,
     private readonly outbox: OutboxService,
@@ -167,6 +169,19 @@ export class PaymentEventsService {
       return flagged(
         `unknown payment reference ${event.providerRef ?? event.providerTransactionId}`,
       );
+    }
+    // The money of a return is only a part of the payment.
+    if (event.status === 'refunded' && event.currency === payment.currency) {
+      const ofReturn = await this.returnRefunds.onRefunded(
+        payment,
+        event,
+        session,
+      );
+      if (ofReturn) {
+        return ofReturn.isNew
+          ? processed(ofReturn.note)
+          : ignored(ofReturn.note);
+      }
     }
     // Never trust the amount just because the signature is valid: a session
     // created with a tampered amount is still "validly" paid.

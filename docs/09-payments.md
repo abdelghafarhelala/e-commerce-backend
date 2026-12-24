@@ -58,7 +58,7 @@ Card checkout writes `reservation` movements (not `sale`). **Decision:** when th
 | POST | `/orders/:orderNumber/pay` | owner | New attempt for an `awaiting_payment` order. `Idempotency-Key` required. `201` new / `200` replay. `409 ORDER_NOT_PAYABLE` (not card, not awaiting, or deadline passed), `502 PAYMENT_PROVIDER_UNAVAILABLE` |
 | POST | `/payments/webhooks/:provider` | provider (public) | Signature checked. `401` bad signature (stored as `rejected`), `404` unknown provider, otherwise **always `200`** with `{ result }`: `processed`, `duplicate`, `ignored`, `flagged` |
 | GET | `/payments/return` | browser | Where the provider sends the customer. Ignores its query string; returns `{ status: "checking" }`. With `PAYMENT_RETURN_URL` set, the customer goes to that page of the website instead, with `?order=<number>`. XPay's own "back" link (she didn't pay) adds `&back=1`, so the page offers another try at once and doesn't wait for a payment. It's only a hint: whether an order is paid comes from the provider's signed message |
-| POST | `/admin/orders/:orderNumber/refund` | admin | `{ reason? }`. Full refund of a paid card order: cancels it (stock back) if needed, `paymentStatus: refund_pending`, asks the provider. Safe to repeat. `409 ORDER_NOT_REFUNDABLE` (COD, unpaid, or shipped/delivered), `502 PAYMENT_PROVIDER_UNAVAILABLE` (recorded; call again) |
+| POST | `/admin/orders/:orderNumber/refund` | admin | `{ reason? }`. Full refund of a paid card order: cancels it (stock back) if needed, `paymentStatus: refund_pending`, asks the provider. After delivery: `/admin/returns`. Safe to repeat. `409 ORDER_NOT_REFUNDABLE` (COD, unpaid, or shipped/delivered), `502 PAYMENT_PROVIDER_UNAVAILABLE` (recorded; call again) |
 
 ### Checkout / order response for card
 ```jsonc
@@ -91,6 +91,8 @@ One transaction:
    - order already paid → `flagged` ("paid twice: needs a refund");
    - order `cancelled` → **late payment** rule (below).
 6. `refunded`: order `paid/refund_pending` → `refunded`, outbox `order.refunded`.
+
+A **part** can go back too, when a customer returns some of an order ([08-orders.md](./08-orders.md), "Exchanges and returns"). `refunded` is first tried as such a part: by the refund's own id (`PaymentEvent.refundId`), or, when the news comes before we know the id, by its exact amount. The order becomes `refunded` only when the parts add up to all she paid. Tested with the fake provider only: try one in XPay's test mode before relying on it. Paymob's messages about parts are not handled.
 
 Provider HTTP calls (a late-payment refund) run **after** the commit.
 

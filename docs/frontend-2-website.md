@@ -188,7 +188,7 @@ Each is its own small step. The order can change after we hear from customers.
 |---|---|---|
 | 11 | **عيالي**: saved children, height marks, "the next size is near" | `S18`, `S19` |
 | 12 ✅ | Banners and occasions edited from the dashboard, with dates | `S01`, `S31` |
-| 13 | Exchanges and returns asked for on the website | `S17` |
+| 13 ✅ | Exchanges and returns asked for on the website | `S17` |
 | 14 | Reviews with fit, the child's height and photos | `S06`, `S33` |
 | 15 | "كمّلي الطقم", "قوليلي لما يرجع", gift wrap | `S06`, `S04`, `S10` |
 | 16 | Login with Google, mobile wallets (if the payment company has them) | `S21`, `S13` |
@@ -200,6 +200,13 @@ Each is its own small step. The order can change after we hear from customers.
 - **Pictures without words.** A big banner has two: tall for phones (3:4), wide for computers (12:5). An occasion has one (3:2). The words are real text on top, in two languages.
 - **A tap** opens a list we know (new in, girls, sale...), a category, or a search. Never a typed address: a wrong letter would be a dead link on the first page.
 - **None yet?** The website shows its own winter banner, and no occasions.
+
+**Step 13, how it works** (dashboard → Returns):
+- **She asks** on her order's page, for one item at a time: another size or color, or her money. With an account, or as a guest with her link.
+- **We answer** yes or no, and call her about the courier. Then "it arrived": back to the stock or not, and the money.
+- **Her money.** Card: the same card, by itself. Cash: your team agrees with her on the phone, then presses "Money given back". No bank numbers are kept.
+- **How long.** The days of her governorate, 14 where you set none. Broken or not what she ordered: at least 30 days, and we pay the courier.
+- **The delivery fee** goes back only when the whole order was broken or wrong.
 
 A button for something in Part 2 is **not shown** in Part 1. An empty promise is worse than no button.
 

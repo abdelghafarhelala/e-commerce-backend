@@ -4,7 +4,7 @@
  */
 export const AUDIT_GROUPS = {
   products: ['product', 'variant'],
-  orders: ['order'],
+  orders: ['order', 'return'],
   users: ['user'],
   categories: ['category'],
   coupons: ['coupon'],

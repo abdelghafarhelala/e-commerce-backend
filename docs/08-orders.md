@@ -104,7 +104,7 @@ One document (`delivery_settings`) with a price, days and an on/off switch for e
 
 Until the first save, `SHIPPING_FEE` and `FREE_SHIPPING_THRESHOLD` count for every place. The order keeps the price and the days (`deliveryDays`, `returnDays`) of the day it was placed.
 
-`returnDays` is how long the customer has to exchange or return, counted from the day the order arrives (1 to 60). `null`: the website gives no number.
+`returnDays` is how long the customer has to exchange or return, counted from the day the order arrives (1 to 60). `null`: the owner set none, and the website says and uses the standard 14 (`STANDARD_RETURN_DAYS`). The admin route still answers `null`, so the dashboard can show an empty field.
 
 ## Shop settings (`src/shop-settings/`)
 
@@ -155,6 +155,54 @@ pending → confirmed → processing → shipped → delivered → returned
 | GET | `/admin/orders/status-counts` | admin | `{ total, byStatus: { pending: 3, … } }` for the status tabs. Takes the list's filters; `status`, `sort` and the page change nothing |
 | GET | `/admin/orders/:orderNumber` | admin | Any order |
 | PATCH | `/admin/orders/:orderNumber/status` | admin | `{ status, reason? }` (`cancelled` restocks) |
+
+## Exchanges and returns (`src/orders/returns/`, website Step 13)
+
+One request is about **one line** of an order that arrived. Two shirts and a hat to send back: two requests.
+
+```
+requested ──► approved ──► received
+    │  │          │
+    │  └──────────┴──► rejected     (we say why; she reads it)
+    └──► cancelled                  (by her, until we answered)
+```
+
+| Moment | Stock | Money |
+|---|---|---|
+| `approved` | exchange: the new piece leaves (`sale`, "exchange") | |
+| `rejected` after a yes | exchange: the new piece comes back (`release`) | |
+| `received` | the old piece comes back, if the admin says it can be sold again (`return`) | refund: the exact amount is fixed and becomes `pending` |
+
+**How long.** `returnDays` of the order from the day it arrived. `broken` and `not_as_shown` are our mistake: at least 30 days, and the shop pays the courier. For the other reasons the courier is paid by whoever `returnShipping` in the shop settings says.
+
+**An exchange** is for another size or color of the same product, in stock, **at the same price today**, so no money moves. The same variant again only when hers is broken.
+
+**How much goes back** (`return-money.ts`): what she paid for those pieces, after the coupon. The delivery fee only when the whole order came back because of our mistakes. Many small refunds always add up to the exact total, to the piaster.
+
+**How it goes back** (`refund.via`):
+- `card`: the payment company is asked for that part, with the key `return:<number>`, so asking again never pays twice. `done` only when its signed message arrives. No answer: `502`, it stays `pending`, and `POST .../refund` asks again.
+- `cash`: a person agrees with her on the phone and gives it, then presses `money-given`. We never store a bank or wallet number.
+
+When every piece of an order was refunded, the order becomes `returned`.
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| GET | `/orders/:orderNumber/returns` | user | `{ until, faultUntil, returnShipping, items: [{ variant, left, refunds, options }], requests }`. `refunds[0]` is the money for 1 piece, `refunds[1]` for 2 |
+| POST | `/orders/:orderNumber/returns` | user | `{ variantId, quantity, kind, reason, wantedVariantId?, note? }` |
+| POST | `/orders/:orderNumber/returns/:returnNumber/cancel` | user | Until we answered |
+| | `/guest-orders/current/returns...` | `X-Order-Token` | The same three, for a guest with her link. Not with number + mobile: that proof is too weak |
+| GET | `/admin/returns` | admin | `?tab=asked\|coming\|money\|done\|closed&kind&search&orderNumber&page&limit` |
+| GET | `/admin/returns/tab-counts` | admin | The numbers on the tabs |
+| GET | `/admin/returns/:returnNumber` | admin | |
+| POST | `/admin/returns/:returnNumber/approve` | admin | |
+| POST | `/admin/returns/:returnNumber/reject` | admin | `{ answer }`: she reads it |
+| POST | `/admin/returns/:returnNumber/receive` | admin | `{ restock }` |
+| POST | `/admin/returns/:returnNumber/refund` | admin | Card: ask the payment company again |
+| POST | `/admin/returns/:returnNumber/money-given` | admin | Cash: she has it |
+
+Codes: `RETURN_NOT_POSSIBLE` (not delivered), `RETURN_TOO_LATE`, `RETURN_NOTHING_LEFT`, `EXCHANGE_NOT_POSSIBLE`, `RETURN_STATUS_CHANGED`, `RETURN_NOT_REFUNDABLE`, `OUT_OF_STOCK`.
+
+**Not yet:** sales reports still count returned pieces as sold. A part of a payment was tested with the pretend payment company and is written for XPay's format; try one in XPay's test mode before relying on it. Paymob's messages about a part are not handled.
 
 ## Client contract (Flutter)
 

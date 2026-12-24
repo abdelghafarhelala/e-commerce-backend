@@ -38,11 +38,24 @@ import { PaymentJobsService } from './payment-jobs.service';
 import { PaymentWebhooksController } from './payment-webhooks.controller';
 import { Counter, CounterSchema } from './schemas/counter.schema';
 import { Order, OrderSchema } from './schemas/order.schema';
+import { ShopSettingsModule } from '../shop-settings/shop-settings.module';
+import { PieceStockService } from './returns/piece-stock.service';
+import { ReturnOptionsService } from './returns/return-options.service';
+import { ReturnRefundsService } from './returns/return-refunds.service';
+import { ReturnRequest, ReturnRequestSchema } from './returns/return.schema';
+import { ReturnsDeskService } from './returns/returns-desk.service';
+import {
+  AdminReturnsController,
+  GuestReturnsController,
+  OrderReturnsController,
+} from './returns/returns.controller';
+import { ReturnsService } from './returns/returns.service';
 
 @Module({
   imports: [
     MongooseModule.forFeature([
       { name: Order.name, schema: OrderSchema },
+      { name: ReturnRequest.name, schema: ReturnRequestSchema },
       { name: Counter.name, schema: CounterSchema },
       { name: ProductVariant.name, schema: ProductVariantSchema },
       { name: Product.name, schema: ProductSchema },
@@ -58,6 +71,7 @@ import { Order, OrderSchema } from './schemas/order.schema';
     PaymentsModule,
     OutboxModule,
     ProductSummaryModule,
+    ShopSettingsModule,
   ],
   controllers: [
     CheckoutController,
@@ -65,6 +79,9 @@ import { Order, OrderSchema } from './schemas/order.schema';
     GuestOrdersController,
     OrdersController,
     AdminOrdersController,
+    OrderReturnsController,
+    GuestReturnsController,
+    AdminReturnsController,
     PaymentWebhooksController,
   ],
   providers: [
@@ -75,6 +92,11 @@ import { Order, OrderSchema } from './schemas/order.schema';
     PaymentEventsService,
     PaymentJobsService,
     OrderRefundsService,
+    PieceStockService,
+    ReturnOptionsService,
+    ReturnRefundsService,
+    ReturnsDeskService,
+    ReturnsService,
   ],
   exports: [PaymentJobsService],
 })

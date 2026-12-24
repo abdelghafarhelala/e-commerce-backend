@@ -104,11 +104,17 @@ interface OrderParams {
    */
   url?: string | null;
 }
-const seeOrder = ({ url }: OrderParams): Button | null =>
+const seeOrder = ({ url }: Pick<OrderParams, 'url'>): Button | null =>
   url ? { label: 'شوفي طلبك', url } : null;
 /** A guest's link is a key. */
-const keepIt = ({ url }: OrderParams) =>
+const keepIt = ({ url }: Pick<OrderParams, 'url'>) =>
   url?.includes('#k=') ? ['اللينك ده بيفتح طلبك إنتي، فماتبعتيهوش لحد.'] : [];
+
+interface ReturnParams extends Omit<OrderParams, 'total'> {
+  /** What it is called in Arabic. */
+  item: string;
+  isExchange: boolean;
+}
 
 export const templates = {
   'order-confirmed': (p: OrderParams) =>
@@ -168,6 +174,46 @@ export const templates = {
       seeOrder(p),
       keepIt(p),
     ),
+  'return-approved': (p: ReturnParams & { weShip: boolean }) =>
+    letter(
+      `وافقنا على طلب ${p.isExchange ? 'التبديل' : 'الترجيع'}`,
+      p.name,
+      [
+        `وافقنا على ${p.isExchange ? 'تبديل' : 'ترجيع'} ${isolate(p.item)} من طلبك رقم ${isolate(p.orderNumber)}.`,
+        'هنكلّمك على الموبايل نتفق على ميعاد المندوب. سيبي الحاجة زي ما هي، بالتيكت بتاعها.',
+        p.weShip
+          ? 'مصاريف الشحن علينا.'
+          : 'مصاريف الشحن عليكي، وهنقولك المبلغ وإحنا بنكلّمك.',
+      ],
+      seeOrder(p),
+      keepIt(p),
+    ),
+  'return-rejected': (p: ReturnParams & { answer: string }) =>
+    letter(
+      `بخصوص طلب ${p.isExchange ? 'التبديل' : 'الترجيع'}`,
+      p.name,
+      [
+        `للأسف مش هنقدر ${p.isExchange ? 'نبدّل' : 'نرجّع'} ${isolate(p.item)} من طلبك رقم ${isolate(p.orderNumber)}.`,
+        `السبب: ${isolate(p.answer)}`,
+      ],
+      seeOrder(p),
+      keepIt(p),
+    ),
+  'return-refunded': (p: ReturnParams & { amount: number; isCard: boolean }) =>
+    letter(
+      `فلوسك رجعت: ${isolate(p.orderNumber)}`,
+      p.name,
+      [
+        `رجّعنالك ${pounds(p.amount)} بتاعة ${isolate(p.item)} من طلبك رقم ${isolate(p.orderNumber)}.`,
+        ...(p.isCard
+          ? [
+              'المبلغ راجع على الكارت، والبنك ممكن ياخد من 5 لـ 10 أيام شغل لحد ما يظهر في حسابك.',
+            ]
+          : []),
+      ],
+      seeOrder(p),
+      keepIt(p),
+    ),
   'password-reset': (p: { name: string; resetUrl: string }) =>
     letter(
       'كلمة سر جديدة لحسابك',
@@ -198,6 +244,19 @@ export const templates = {
       `The customer cancelled order ${p.orderNumber}, which was already paid by card (${formatMoney(p.total)}).`,
       'Open the order in the dashboard and press "Refund" to send the money back.',
     ]),
+  'return-requested': (p: {
+    returnNumber: string;
+    orderNumber: string;
+    item: string;
+    isExchange: boolean;
+  }) =>
+    email(
+      `${p.isExchange ? 'Exchange' : 'Return'} asked for: ${p.orderNumber}`,
+      [
+        `The customer of order ${p.orderNumber} asks to ${p.isExchange ? 'exchange' : 'return'} ${p.item} (${p.returnNumber}).`,
+        'Open "Returns" in the dashboard to approve or refuse it.',
+      ],
+    ),
   'low-stock': (p: {
     name: string;
     sku: string;

@@ -18,6 +18,12 @@ import {
 import { PasswordResetService } from '../auth/password-reset.service';
 import { PaymentMethod } from '../orders/order-state';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
+import { RefundVia, ReturnKind } from '../orders/returns/return-state';
+import {
+  ReturnRequest,
+  ReturnRequestDocument,
+} from '../orders/returns/return.schema';
+import { ReturnShipping } from '../shop-settings/schemas/shop-settings.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { JobProcessor } from './job-processor';
 import { EVENTS_QUEUE } from './queues';
@@ -45,6 +51,10 @@ export class EventsProcessor extends JobProcessor {
     'order.refunded': (p) => this.orderEmail(p, 'order-refunded'),
     'order.late_payment_refunded': (p) =>
       this.orderEmail(p, 'late-payment-refunded'),
+    'return.requested': (p) => this.returnRequested(p),
+    'return.approved': (p) => this.returnEmail(p, 'return-approved'),
+    'return.rejected': (p) => this.returnEmail(p, 'return-rejected'),
+    'return.refunded': (p) => this.returnEmail(p, 'return-refunded'),
     'stock.low': (p, job) => this.lowStock(p, job),
     'auth.password_reset_requested': (p) => this.passwordReset(p),
     'auth.password_changed': (p, job) => this.passwordChanged(p, job),
@@ -53,6 +63,8 @@ export class EventsProcessor extends JobProcessor {
 
   constructor(
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
+    @InjectModel(ReturnRequest.name)
+    private readonly returns: Model<ReturnRequestDocument>,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     private readonly emails: EmailsService,
     private readonly adminAlerts: AdminAlertsService,
@@ -93,15 +105,8 @@ export class EventsProcessor extends JobProcessor {
     if (codOnly && order.paymentMethod !== PaymentMethod.CashOnDelivery) {
       return;
     }
-    const user = order.user
-      ? await this.userModel.findById(order.user).lean().exec()
-      : { email: order.guestEmail, name: order.shippingAddress.fullName };
-    if (!user) {
-      throw new UnrecoverableError(`customer of ${orderNumber} not found`);
-    }
-    if (!user.email) {
-      return; // a guest who gave none: we call her
-    }
+    const user = await this.customerOf(order);
+    if (!user) return;
     await this.emails.enqueue({
       key: `${template}:${orderNumber}`,
       to: user.email,
@@ -113,6 +118,76 @@ export class EventsProcessor extends JobProcessor {
         isCash: order.paymentMethod === PaymentMethod.CashOnDelivery,
       },
     });
+  }
+
+  /** null: a guest who gave no email. We call her. */
+  private async customerOf(
+    order: Order,
+  ): Promise<{ email: string; name: string } | null> {
+    const user = order.user
+      ? await this.userModel.findById(order.user).lean().exec()
+      : { email: order.guestEmail, name: order.shippingAddress.fullName };
+    if (!user) {
+      throw new UnrecoverableError(
+        `customer of ${order.orderNumber} not found`,
+      );
+    }
+    const { email, name } = user;
+    return email ? { email, name } : null;
+  }
+
+  private async findReturn(payload: Payload) {
+    const returnNumber = String(payload.returnNumber);
+    const one = await this.returns.findOne({ returnNumber }).lean().exec();
+    if (!one) {
+      throw new UnrecoverableError(`return ${returnNumber} not found`);
+    }
+    return one;
+  }
+
+  /** Our answer to her request, or her money. */
+  private async returnEmail(
+    payload: Payload,
+    template: 'return-approved' | 'return-rejected' | 'return-refunded',
+  ) {
+    const one = await this.findReturn(payload);
+    const { returnNumber, orderNumber, item, refund } = one;
+    const order = await this.orderModel.findOne({ orderNumber }).lean().exec();
+    const user = order && (await this.customerOf(order));
+    if (!user) return;
+    await this.emails.enqueue({
+      key: `${template}:${returnNumber}`,
+      to: user.email,
+      template,
+      params: {
+        name: user.name,
+        orderNumber,
+        item: item.nameAr ?? item.name,
+        isExchange: one.kind === ReturnKind.Exchange,
+        weShip: one.shippingPaidBy === ReturnShipping.Shop,
+        answer: one.answer ?? '',
+        amount: refund.amount,
+        isCard: refund.via === RefundVia.Card,
+      },
+    });
+  }
+
+  private async returnRequested(payload: Payload) {
+    const { returnNumber, orderNumber, item, kind } =
+      await this.findReturn(payload);
+    for (const to of await this.adminAlerts.recipients()) {
+      await this.emails.enqueue({
+        key: `return-requested:${returnNumber}:${to}`,
+        to,
+        template: 'return-requested',
+        params: {
+          returnNumber,
+          orderNumber,
+          item: item.name,
+          isExchange: kind === ReturnKind.Exchange,
+        },
+      });
+    }
   }
 
   /** She cancelled an order that was paid: somebody must send it back. */
