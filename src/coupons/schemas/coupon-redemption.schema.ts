@@ -15,15 +15,24 @@ export class CouponRedemption {
   @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Coupon', required: true })
   coupon!: Types.ObjectId;
 
-  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User', required: true })
-  user!: Types.ObjectId;
+  /** null: a guest. Then `phone` says who it was. */
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User', default: null })
+  user!: Types.ObjectId | null;
+
+  /** Only for a guest: her mobile, always written 01... */
+  @Prop({ type: String, default: null })
+  phone!: string | null;
 
   @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Order', required: true })
   order!: Types.ObjectId;
 
   /** A copy of the coupon's perUserLimit === 1, for the partial index below. */
-  @Prop({ required: true })
+  @Prop({ default: false })
   oncePerUser!: boolean;
+
+  /** The same for a guest: a second flag, so that each index has its own rows. */
+  @Prop({ default: false })
+  oncePerPhone!: boolean;
 }
 
 export const CouponRedemptionSchema =
@@ -40,6 +49,14 @@ CouponRedemptionSchema.index(
     unique: true,
     partialFilterExpression: { oncePerUser: true },
     name: 'once_per_user',
+  },
+);
+CouponRedemptionSchema.index(
+  { coupon: 1, phone: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { oncePerPhone: true },
+    name: 'once_per_phone',
   },
 );
 // Cancelling an order finds its row.

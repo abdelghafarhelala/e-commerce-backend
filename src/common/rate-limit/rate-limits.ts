@@ -23,6 +23,11 @@ export const RATE_LIMITS = {
   // Decision 8 (OWASP API6): placed orders per account. Only orders that were
   // really placed count (a 409 "total changed" doesn't).
   checkoutUser: { limit: 10, seconds: HOUR },
+  // Placed orders without an account, per visitor. More than for one account:
+  // people on the same mobile network can share one address.
+  checkoutGuest: { limit: 20, seconds: HOUR },
+  /** POST /checkout/guest, placed or refused. */
+  checkoutGuestTries: { limit: 60, seconds: 15 * MINUTE },
   /** POST /cart/coupon/preview (Phase 9): enough to type a code, too few to guess one. */
   couponPreview: { limit: 30, seconds: MINUTE },
 } as const;

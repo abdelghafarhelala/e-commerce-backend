@@ -90,9 +90,14 @@ export class EventsProcessor extends JobProcessor {
     if (codOnly && order.paymentMethod !== PaymentMethod.CashOnDelivery) {
       return;
     }
-    const user = await this.userModel.findById(order.user).lean().exec();
+    const user = order.user
+      ? await this.userModel.findById(order.user).lean().exec()
+      : { email: order.guestEmail, name: order.shippingAddress.fullName };
     if (!user) {
       throw new UnrecoverableError(`customer of ${orderNumber} not found`);
+    }
+    if (!user.email) {
+      return; // a guest who gave none: we call her
     }
     await this.emails.enqueue({
       key: `${template}:${orderNumber}`,

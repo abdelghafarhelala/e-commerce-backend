@@ -22,6 +22,7 @@ A coupon is `{ code, type: 'percent' | 'fixed', value, minSubtotal, maxDiscount,
 
 - **Discount:** percent = `floor(subtotal × value / 100)`, never above `maxDiscount`; never more than the subtotal.
 - **Shipping** is decided on the subtotal **after** the coupon.
+- **"Once per customer"** is counted by account, and by mobile number for somebody without one.
 - **The last uses:** one conditional update (`usedCount < maxUses`, with `$expr`) inside the checkout transaction. 200 parallel checkouts on a coupon with `maxUses: 100` gave exactly 100 orders and 100 × `409 COUPON_USED_UP`.
 - **Once per customer:** a row in `coupon_redemptions` per use, with a partial unique index on `{ coupon, user }` (only for `oncePerUser: true` rows).
 - **The order keeps a snapshot:** `coupon: { coupon, code, type, value, discount }` and `couponDiscount`. Changing the coupon later never changes old orders.
@@ -80,8 +81,8 @@ One gap to know: a variant that the **old** version saves in the seconds of the 
 
 | Route | Who | What |
 |-------|-----|------|
-| `POST /cart/coupon/preview` | anyone (30 per minute) | `{ code }` → `{ code, discount, subtotal, couponDiscount, shippingFee, total, totalAfter }` |
-| `POST /checkout` | user | New optional `couponCode`; `expectedTotal` includes the coupon |
+| `POST /cart/coupon/preview` | anyone (30 per minute) | `{ code, governorate? }` → `{ code, discount, subtotal, couponDiscount, shippingFee, total, totalAfter }` |
+| `POST /checkout`, `POST /checkout/guest` | user, anyone | New optional `couponCode`; `expectedTotal` includes the coupon |
 | `POST/GET /admin/coupons`, `GET/PATCH /admin/coupons/:id`, `POST /admin/coupons/:id/deactivate` | admin | Manage coupons (list: cursor, ≤ 100). With `page` the list has numbered pages. Filters: `search` (part of the code), `type`, `state` |
 | `GET /admin/coupons/totals`, `/state-counts` | admin | The dashboard's number cards and tabs |
 | `POST /products/:productId/reviews` | user | `{ rating 1–5, title?, body? }` |

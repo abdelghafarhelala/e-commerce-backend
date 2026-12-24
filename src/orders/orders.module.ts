@@ -5,6 +5,7 @@ import { AttributesModule } from '../attributes/attributes.module';
 import { AuthModule } from '../auth/auth.module';
 import { CartModule } from '../cart/cart.module';
 import { CouponsModule } from '../coupons/coupons.module';
+import { DeliveryModule } from '../delivery/delivery.module';
 import { OutboxModule } from '../outbox/outbox.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { ProductSummaryModule } from '../products/product-summary.module';
@@ -18,10 +19,17 @@ import {
 } from '../products/schemas/product-variant.schema';
 import { Product, ProductSchema } from '../products/schemas/product.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
-import { CheckoutController } from './checkout.controller';
+import {
+  CheckoutController,
+  GuestCheckoutController,
+} from './checkout.controller';
 import { CheckoutService } from './checkout.service';
 import { OrderNumberService } from './order-number.service';
-import { AdminOrdersController, OrdersController } from './orders.controller';
+import {
+  AdminOrdersController,
+  GuestOrdersController,
+  OrdersController,
+} from './orders.controller';
 import { OrdersService } from './orders.service';
 import { OrderRefundsService } from './order-refunds.service';
 import { PaymentEventsService } from './payment-events.service';
@@ -44,6 +52,7 @@ import { Order, OrderSchema } from './schemas/order.schema';
     AttributesModule,
     CartModule,
     CouponsModule,
+    DeliveryModule,
     AddressesModule,
     PaymentsModule,
     OutboxModule,
@@ -51,6 +60,8 @@ import { Order, OrderSchema } from './schemas/order.schema';
   ],
   controllers: [
     CheckoutController,
+    GuestCheckoutController,
+    GuestOrdersController,
     OrdersController,
     AdminOrdersController,
     PaymentWebhooksController,

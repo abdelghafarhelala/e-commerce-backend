@@ -216,7 +216,7 @@ describe('Email verification (e2e)', () => {
   });
 
   describe('what an unverified user can do (decision 2)', () => {
-    it('browse, use the cart and log in, but NOT check out (403 EMAIL_NOT_VERIFIED)', async () => {
+    it('everything, also buying: a guest needs no email at all (website, Step 7)', async () => {
       const h = shop();
       await h.init();
       const { variantId } = await h.product({ price: 10000 });
@@ -237,13 +237,6 @@ describe('Email verification (e2e)', () => {
         .expect(201);
       const addressId = address.body.data.id as string;
 
-      const refused = await h
-        .checkout(s.token, { addressId, expectedTotal: 15000 })
-        .expect(403);
-      expect(refused.body.code).toBe('EMAIL_NOT_VERIFIED');
-
-      // Verified a moment later: the SAME token (no new login) can check out.
-      await verify(s.link).expect(200);
       await h
         .checkout(s.token, { addressId, expectedTotal: 15000 })
         .expect(201);

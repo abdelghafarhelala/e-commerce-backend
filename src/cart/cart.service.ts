@@ -5,7 +5,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { createHash, randomBytes } from 'node:crypto';
 import {
@@ -16,11 +15,9 @@ import {
   Types,
 } from 'mongoose';
 import { ApiException } from '../common/errors/api-exception';
-import {
-  computeTotals,
-  shippingRules,
-  type ShippingRules,
-} from '../orders/totals';
+import type { Governorate } from '../addresses/governorates';
+import { DeliveryService } from '../delivery/delivery.service';
+import { computeTotals } from '../orders/totals';
 import { ProductStatus } from '../products/enums/product-status.enum';
 import { AttributesService } from '../attributes/attributes.service';
 import {
@@ -93,9 +90,11 @@ export interface CartView {
   itemCount: number;
   /** Without a coupon (see POST /cart/coupon/preview). 0 for nothing. */
   shippingFee: number;
+  /** We don't know where to yet, and the price depends on it: "from" this. */
+  shippingVaries: boolean;
   total: number;
-  /** Delivery is free from here. For "50 EGP more and delivery is free". */
-  freeShippingThreshold: number;
+  /** Delivery is free from here (null: never). "50 EGP more and it's free". */
+  freeShippingThreshold: number | null;
   currency: string;
   expiresAt: Date | null;
   /** Returned ONCE, when a guest cart is created. The app must store it. */
@@ -128,8 +127,6 @@ const tooManyItems = () =>
 
 @Injectable()
 export class CartService {
-  private readonly shipping: ShippingRules;
-
   constructor(
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(Cart.name) private readonly cartModel: Model<CartDocument>,
@@ -138,26 +135,24 @@ export class CartService {
     @InjectModel(Product.name)
     private readonly productModel: Model<ProductDocument>,
     private readonly attributes: AttributesService,
-    config: ConfigService,
-  ) {
-    this.shipping = shippingRules(config);
-  }
+    private readonly delivery: DeliveryService,
+  ) {}
 
   // ===================================================================== read
 
   /** GET is safe: it never creates or changes a cart. */
-  async getCart(owner: CartOwner): Promise<CartView> {
-    return this.buildView(await this.findCart(owner));
+  async getCart(owner: CartOwner, governorate?: Governorate) {
+    return this.buildView(await this.findCart(owner), governorate);
   }
 
   /**
-   * For checkout: the user's cart recomputed from the catalog (same logic as
+   * For checkout: the buyer's cart recomputed from the catalog (same logic as
    * GET /cart), plus its id so checkout can empty it inside its transaction.
    */
   async getCheckoutCart(
-    userId: string,
+    owner: CartOwner,
   ): Promise<{ cartId: Types.ObjectId | null; view: CartView }> {
-    const cart = await this.findCart({ userId });
+    const cart = await this.findCart(owner);
     return { cartId: cart?._id ?? null, view: await this.buildView(cart) };
   }
 
@@ -173,7 +168,11 @@ export class CartService {
 
   // ==================================================================== write
 
-  async addItem(owner: CartOwner, dto: AddCartItemDto): Promise<CartView> {
+  async addItem(
+    owner: CartOwner,
+    dto: AddCartItemDto,
+    governorate?: Governorate,
+  ): Promise<CartView> {
     const variantId = new Types.ObjectId(dto.variantId);
     const { variant, price } = await this.loadPurchasable(variantId);
     this.assertStock(variant, dto.quantity);
@@ -202,6 +201,7 @@ export class CartService {
 
     const view = await this.buildView(
       await this.cartModel.findById(cart._id).lean<LeanCart>().exec(),
+      governorate,
     );
     if (newToken) {
       view.cartToken = newToken;
@@ -213,9 +213,10 @@ export class CartService {
     owner: CartOwner,
     variantIdParam: string,
     quantity: number,
+    governorate?: Governorate,
   ): Promise<CartView> {
     if (quantity === 0) {
-      return this.removeItem(owner, variantIdParam);
+      return this.removeItem(owner, variantIdParam, governorate);
     }
     const variantId = this.parseVariantId(variantIdParam);
     const cart = await this.requireCart(owner);
@@ -240,13 +241,14 @@ export class CartService {
     if (result.matchedCount === 0) {
       throw new NotFoundException('Item is not in the cart');
     }
-    return this.buildView(await this.reload(cart._id));
+    return this.buildView(await this.reload(cart._id), governorate);
   }
 
   /** Idempotent: removing a line that isn't there is not an error. */
   async removeItem(
     owner: CartOwner,
     variantIdParam: string,
+    governorate?: Governorate,
   ): Promise<CartView> {
     const variantId = this.parseVariantId(variantIdParam);
     const cart = await this.requireCart(owner);
@@ -259,7 +261,7 @@ export class CartService {
         },
       )
       .exec();
-    return this.buildView(await this.reload(cart._id));
+    return this.buildView(await this.reload(cart._id), governorate);
   }
 
   async clear(owner: CartOwner): Promise<CartView> {
@@ -591,15 +593,20 @@ export class CartService {
    * number of items ($in), never one per item (N+1). The names of sizes and
    * colors come from Redis. Read-only.
    */
-  private async buildView(cart: LeanCart | null): Promise<CartView> {
+  private async buildView(
+    cart: LeanCart | null,
+    governorate?: Governorate,
+  ): Promise<CartView> {
+    const delivery = await this.delivery.rules(governorate);
     const view: CartView = {
       items: [],
       notices: [],
       subtotal: 0,
       itemCount: 0,
       shippingFee: 0,
+      shippingVaries: false,
       total: 0,
-      freeShippingThreshold: this.shipping.freeShippingThreshold,
+      freeShippingThreshold: delivery.freeShippingThreshold,
       currency: CART_CURRENCY,
       expiresAt: cart?.expiresAt ?? null,
     };
@@ -688,12 +695,10 @@ export class CartService {
       });
     }
     if (view.itemCount > 0) {
-      const { shippingFee, total } = computeTotals(
-        view.subtotal,
-        0,
-        this.shipping,
-      );
-      Object.assign(view, { shippingFee, total });
+      const { shippingFee, total } = computeTotals(view.subtotal, 0, delivery);
+      view.shippingFee = shippingFee;
+      view.total = total;
+      view.shippingVaries = delivery.varies && shippingFee > 0;
     }
     return view;
   }

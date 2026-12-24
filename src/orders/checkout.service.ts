@@ -2,12 +2,14 @@ import { lineImage } from '../uploads/image-set';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { Connection, Model, Types } from 'mongoose';
 import { AddressesService } from '../addresses/addresses.service';
+import { mobileForms } from '../addresses/governorates';
 import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import { CartLineStatus, CartNoticeCode } from '../cart/cart.constants';
-import { CartService } from '../cart/cart.service';
+import { type CartOwner, CartService } from '../cart/cart.service';
+import { DeliveryService } from '../delivery/delivery.service';
 import { ApiException } from '../common/errors/api-exception';
 import { TooManyRequestsException } from '../common/errors/too-many-requests.exception';
 import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
@@ -29,23 +31,49 @@ import {
   ProductVariantDocument,
 } from '../products/schemas/product-variant.schema';
 import { Product, ProductDocument } from '../products/schemas/product.schema';
-import { User, UserDocument } from '../users/schemas/user.schema';
 import { OutboxService } from '../outbox/outbox.service';
 import { PaymentAttemptsService } from '../payments/payment-attempts.service';
 import { PaymentDocument } from '../payments/schemas/payment.schema';
-import { CheckoutDto } from './dto/checkout.dto';
+import { CheckoutDto, GuestCheckoutDto } from './dto/checkout.dto';
 import { OrderNumberService } from './order-number.service';
 import { OrderStatus, PaymentMethod } from './order-state';
-import { Order, OrderDocument, OrderItem } from './schemas/order.schema';
+import {
+  Order,
+  OrderDocument,
+  OrderItem,
+  ShippingAddress,
+} from './schemas/order.schema';
 import { ProductSummaryService } from '../products/product-summary.service';
-import { CouponsService, type LeanCoupon } from '../coupons/coupons.service';
+import {
+  CouponsService,
+  type CouponUser,
+  type LeanCoupon,
+} from '../coupons/coupons.service';
 import { computeTotals } from './totals';
 
-/** Decision 8: open cash-on-delivery orders one account may have at once. */
+/** Decision 8: open cash-on-delivery orders one customer may have at once. */
 export const MAX_OPEN_COD_ORDERS = 3;
 /** "Open": placed, not yet shipped, delivered or cancelled. */
 const OPEN_COD_STATUSES = [OrderStatus.Pending, OrderStatus.Confirmed];
-const CHECKOUT_COUNTER = 'checkout-user';
+/** Pieces in one cash order without an account. */
+export const MAX_PIECES_GUEST_COD = 30;
+
+/** What an account and a guest both choose. */
+type OrderRequest = Omit<CheckoutDto, 'addressId'>;
+
+/** Who is buying: the only thing that differs between the two checkouts. */
+interface Buyer {
+  /** null: a guest. */
+  userId: Types.ObjectId | null;
+  role: string;
+  email: string | null;
+  cart: CartOwner;
+  /** Asked only for a new order: an old address may be gone on a retry. */
+  address: () => Promise<ShippingAddress>;
+  coupon: () => CouponUser;
+  /** "How many orders in this hour?" */
+  counter: { name: string; id: string; limit: number; seconds: number };
+}
 
 type LeanVariant = ProductVariant & { _id: Types.ObjectId };
 type LeanProduct = Product & { _id: Types.ObjectId };
@@ -56,6 +84,7 @@ const isDuplicateKey = (error: unknown) =>
   (error as { code?: number }).code === 11000;
 
 export interface CheckoutResult {
+  /** A guest's has its accessToken loaded. */
   order: OrderDocument;
   /** false = idempotent replay of an order created by an earlier request. */
   created: boolean;
@@ -71,7 +100,6 @@ export class CheckoutService {
   constructor(
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
-    @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     @InjectModel(ProductVariant.name)
     private readonly variantModel: Model<ProductVariantDocument>,
     @InjectModel(Product.name)
@@ -87,60 +115,106 @@ export class CheckoutService {
     private readonly rateLimiter: RateLimiterService,
     private readonly coupons: CouponsService,
     private readonly attributes: AttributesService,
+    private readonly delivery: DeliveryService,
     config: ConfigService,
   ) {
     this.paymentDeadlineMs =
       Number(config.getOrThrow('PAYMENT_DEADLINE_MINUTES')) * 60_000;
   }
 
-  async checkout(
+  /** A customer with an account: her cart, one of her addresses. */
+  checkout(
     user: AuthenticatedUser,
     idempotencyKey: string,
     dto: CheckoutDto,
   ): Promise<CheckoutResult> {
-    const userId = new Types.ObjectId(user.userId);
-    const requestHash = this.hashRequest(dto);
+    return this.place(
+      {
+        userId: new Types.ObjectId(user.userId),
+        role: user.role,
+        email: user.email,
+        cart: { userId: user.userId },
+        // Must be her own: else 404.
+        address: () =>
+          this.addressesService.findOwned(user.userId, dto.addressId),
+        coupon: () => ({ userId: user.userId }),
+        counter: {
+          name: 'checkout-user',
+          id: user.userId,
+          ...RATE_LIMITS.checkoutUser,
+        },
+      },
+      idempotencyKey,
+      dto,
+      { addressId: dto.addressId },
+    );
+  }
 
-    // ---- 1. Idempotent replay: this key was already used by this user.
+  /**
+   * Without an account (website, decision 2): name, mobile and address. The
+   * order gets a secret key, her only way back to it.
+   */
+  guestCheckout(
+    guest: { cartToken?: string; ip: string },
+    idempotencyKey: string,
+    dto: GuestCheckoutDto,
+  ): Promise<CheckoutResult> {
+    return this.place(
+      {
+        userId: null,
+        role: 'guest',
+        email: dto.email ?? null,
+        cart: { guestToken: guest.cartToken },
+        address: () => Promise.resolve(dto.address),
+        coupon: () => ({ phone: dto.address.phone }),
+        counter: {
+          name: 'checkout-guest',
+          id: guest.ip,
+          ...RATE_LIMITS.checkoutGuest,
+        },
+      },
+      idempotencyKey,
+      dto,
+      // The cart's secret is part of it: guests share the "no user" of the
+      // idempotency index, so a guessed key alone must open nobody's order.
+      {
+        address: { ...dto.address },
+        email: dto.email ?? null,
+        cartToken: guest.cartToken ?? null,
+      },
+    );
+  }
+
+  private async place(
+    buyer: Buyer,
+    idempotencyKey: string,
+    dto: OrderRequest,
+    fingerprint: Record<string, unknown>,
+  ): Promise<CheckoutResult> {
+    const { userId } = buyer;
+    const requestHash = this.hashRequest(dto, fingerprint);
+
+    // ---- 1. Idempotent replay: this key was already used by this buyer.
     const previous = await this.findByKey(userId, idempotencyKey);
     if (previous) {
       return this.withPayment(
         this.replay(previous, requestHash),
-        user,
+        buyer.email,
         idempotencyKey,
       );
     }
 
-    // ---- 1b. A verified email (decision 2). After the replay on purpose: an
-    // order already placed is returned even if the email changed since.
-    // Read from the database, not the token: verifying takes effect at once.
-    if (
-      !(await this.userModel.exists({
-        _id: userId,
-        emailVerifiedAt: { $ne: null },
-      }))
-    ) {
-      throw new ApiException(
-        HttpStatus.FORBIDDEN,
-        'EMAIL_NOT_VERIFIED',
-        'Please confirm your email address before placing an order',
-      );
+    // ---- 2. Limits (OWASP API6): an order reserves stock at once, so nobody
+    // can place them without end. Then the address, and do we go there?
+    await this.assertBelowHourlyLimit(buyer);
+    const address = await buyer.address();
+    if (dto.paymentMethod === PaymentMethod.CashOnDelivery) {
+      await this.assertFewOpenOrders(userId, address.phone);
     }
-
-    // ---- 1c. Decision 8 (OWASP API6): an order reserves stock at once, so
-    // one account can't place them without end.
-    await this.assertWithinOrderLimits(user.userId, dto.paymentMethod);
-
-    // ---- 2. Address (must be the user's own: else 404).
-    const address = await this.addressesService.findOwned(
-      user.userId,
-      dto.addressId,
-    );
+    const delivery = await this.delivery.forOrder(address.governorate);
 
     // ---- 3. Cart, recomputed from the catalog (same rules as GET /cart).
-    const { cartId, view } = await this.cartService.getCheckoutCart(
-      user.userId,
-    );
+    const { cartId, view } = await this.cartService.getCheckoutCart(buyer.cart);
     if (!cartId || view.items.length === 0) {
       throw new ApiException(
         HttpStatus.BAD_REQUEST,
@@ -162,6 +236,21 @@ export class CheckoutService {
       );
     }
 
+    // One fake cash order must not empty the shop. An account has a history,
+    // and a card pays before we pack anything.
+    if (
+      !userId &&
+      dto.paymentMethod === PaymentMethod.CashOnDelivery &&
+      view.itemCount > MAX_PIECES_GUEST_COD
+    ) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        'GUEST_ORDER_TOO_BIG',
+        `Without an account, at most ${MAX_PIECES_GUEST_COD} pieces in one cash order`,
+        { max: MAX_PIECES_GUEST_COD },
+      );
+    }
+
     // ---- 4. Snapshot every line from the catalog, and compute the totals.
     const items = await this.snapshotLines(
       view.items.map((i) => ({
@@ -175,12 +264,16 @@ export class CheckoutService {
     // the real guarantee is the conditional update in the transaction.
     let applied: { coupon: LeanCoupon; discount: number } | null = null;
     if (dto.couponCode) {
-      applied = await this.coupons.check(dto.couponCode, subtotal, user.userId);
+      applied = await this.coupons.check(
+        dto.couponCode,
+        subtotal,
+        buyer.coupon(),
+      );
     }
     const { couponDiscount, shippingFee, total } = computeTotals(
       subtotal,
       applied?.discount ?? 0,
-      this.coupons.shipping,
+      delivery,
     );
     if (total !== dto.expectedTotal) {
       throw new ApiException(
@@ -221,7 +314,7 @@ export class CheckoutService {
         if (applied) {
           await this.coupons.redeemInTransaction(
             applied.coupon,
-            userId,
+            buyer.coupon(),
             orderId,
             session,
           );
@@ -293,7 +386,7 @@ export class CheckoutService {
             reason: 'checkout',
             refType: 'order',
             refId: orderNumber,
-            createdBy: userId,
+            createdBy: userId ?? undefined,
           });
         }
         await this.movementModel.insertMany(movements, { session });
@@ -304,6 +397,12 @@ export class CheckoutService {
               _id: orderId,
               orderNumber,
               user: userId,
+              ...(userId
+                ? {}
+                : {
+                    guestEmail: buyer.email,
+                    accessToken: randomBytes(32).toString('base64url'),
+                  }),
               items,
               shippingAddress: {
                 fullName: address.fullName,
@@ -328,6 +427,7 @@ export class CheckoutService {
                   }
                 : null,
               shippingFee,
+              deliveryDays: delivery.days,
               total,
               currency: view.currency,
               paymentMethod: dto.paymentMethod,
@@ -341,7 +441,7 @@ export class CheckoutService {
                   to: initialStatus,
                   at: new Date(),
                   by: userId,
-                  byRole: user.role,
+                  byRole: buyer.role,
                   reason: null,
                 },
               ],
@@ -366,10 +466,14 @@ export class CheckoutService {
         return created;
       });
       // Counted only now: a checkout that failed placed nothing.
-      const { limit, seconds } = RATE_LIMITS.checkoutUser;
-      await this.rateLimiter.hit(CHECKOUT_COUNTER, user.userId, limit, seconds);
+      const { name, id, limit, seconds } = buyer.counter;
+      await this.rateLimiter.hit(name, id, limit, seconds);
       // AFTER the commit: the HTTP call to the provider.
-      return this.withPayment({ order, created: true }, user, idempotencyKey);
+      return this.withPayment(
+        { order, created: true },
+        buyer.email,
+        idempotencyKey,
+      );
     } catch (error) {
       // A parallel request with the SAME key won the race to the unique
       // index. Our transaction was rolled back (stock untouched); answer
@@ -379,7 +483,7 @@ export class CheckoutService {
         if (winner) {
           return this.withPayment(
             this.replay(winner, requestHash),
-            user,
+            buyer.email,
             idempotencyKey,
           );
         }
@@ -390,40 +494,40 @@ export class CheckoutService {
 
   // ---------------------------------------------------------------------------
 
-  /**
-   * 10 placed orders per hour per account, and at most 3 OPEN cash-on-delivery
-   * orders. Card orders aren't counted there: unpaid ones give their stock
-   * back at the payment deadline by themselves.
-   * (A soft limit: two checkouts at the very same moment can both pass.)
-   */
-  private async assertWithinOrderLimits(
-    userId: string,
-    paymentMethod: PaymentMethod,
-  ): Promise<void> {
-    const wait = await this.rateLimiter.blockedFor(
-      CHECKOUT_COUNTER,
-      userId,
-      RATE_LIMITS.checkoutUser.limit,
-    );
+  /** Placed orders per hour: for one account, or for one visitor. */
+  private async assertBelowHourlyLimit({ counter }: Buyer): Promise<void> {
+    const { name, id, limit } = counter;
+    const wait = await this.rateLimiter.blockedFor(name, id, limit);
     if (wait > 0) {
       throw new TooManyRequestsException(wait);
     }
-    if (paymentMethod !== PaymentMethod.CashOnDelivery) {
-      return;
-    }
+  }
+
+  /**
+   * At most 3 OPEN cash orders: for one account, and without an account for
+   * one mobile (all its orders count, also those of an account). Card orders
+   * aren't counted: unpaid ones give their stock back by themselves.
+   * (A soft limit: two checkouts at the very same moment can both pass.)
+   */
+  private async assertFewOpenOrders(
+    userId: Types.ObjectId | null,
+    phone: string,
+  ): Promise<void> {
     const open = await this.orderModel.countDocuments({
-      user: new Types.ObjectId(userId),
+      ...(userId
+        ? { user: userId }
+        : { 'shippingAddress.phone': { $in: mobileForms(phone) } }),
       paymentMethod: PaymentMethod.CashOnDelivery,
       status: { $in: OPEN_COD_STATUSES },
     });
-    if (open >= MAX_OPEN_COD_ORDERS) {
-      throw new ApiException(
-        HttpStatus.CONFLICT,
-        'TOO_MANY_OPEN_ORDERS',
-        `You already have ${open} orders waiting for delivery. Please wait for one to arrive, or cancel one.`,
-        { open, max: MAX_OPEN_COD_ORDERS },
-      );
-    }
+    if (open < MAX_OPEN_COD_ORDERS) return;
+    throw new ApiException(
+      HttpStatus.CONFLICT,
+      'TOO_MANY_OPEN_ORDERS',
+      'Too many orders are waiting for delivery. Please wait for one to arrive, or cancel one.',
+      // Anybody can type anybody's mobile: then we don't say how many.
+      userId ? { open, max: MAX_OPEN_COD_ORDERS } : undefined,
+    );
   }
 
   /** Copies what the order must remember, read fresh from the catalog. */
@@ -497,8 +601,11 @@ export class CheckoutService {
     });
   }
 
-  private findByKey(userId: Types.ObjectId, idempotencyKey: string) {
-    return this.orderModel.findOne({ user: userId, idempotencyKey }).exec();
+  private findByKey(userId: Types.ObjectId | null, idempotencyKey: string) {
+    return this.orderModel
+      .findOne({ user: userId, idempotencyKey })
+      .select('+accessToken')
+      .exec();
   }
 
   /**
@@ -509,7 +616,7 @@ export class CheckoutService {
    */
   private async withPayment(
     result: { order: OrderDocument; created: boolean },
-    user: AuthenticatedUser,
+    email: string | null,
     idempotencyKey: string,
   ): Promise<CheckoutResult> {
     const { order } = result;
@@ -526,7 +633,7 @@ export class CheckoutService {
         order,
         {
           name: order.shippingAddress.fullName,
-          email: user.email,
+          email: email ?? '', // the DTO asks a guest with a card for one
           phone: order.shippingAddress.phone,
         },
         idempotencyKey,
@@ -558,9 +665,12 @@ export class CheckoutService {
   }
 
   /** Fingerprint of what the client asked for (same key + other body = bug). */
-  private hashRequest(dto: CheckoutDto): string {
+  private hashRequest(
+    dto: OrderRequest,
+    buyer: Record<string, unknown>,
+  ): string {
     const fingerprint = JSON.stringify({
-      addressId: dto.addressId,
+      ...buyer,
       paymentMethod: dto.paymentMethod,
       expectedTotal: dto.expectedTotal,
       notes: dto.notes ?? null,

@@ -29,12 +29,17 @@ const models = MongooseModule.forFeature([
       inject: [ConfigService],
       useFactory: (config: ConfigService): PaymentProvider => {
         const publicUrl = config.getOrThrow<string>('APP_PUBLIC_URL');
+        const page = config.get<string>('PAYMENT_RETURN_URL');
+        const returnUrl = (orderNumber: string) =>
+          page
+            ? `${page}?order=${encodeURIComponent(orderNumber)}`
+            : `${publicUrl}/payments/return`;
         if (config.get<string>('PAYMENT_PROVIDER') === 'xpay') {
           return new XPayPaymentProvider({
             secretKey: config.getOrThrow('XPAY_SECRET_KEY'),
             webhookSecret: config.getOrThrow('XPAY_WEBHOOK_SECRET'),
             baseUrl: config.getOrThrow('XPAY_BASE_URL'),
-            publicUrl,
+            returnUrl,
             // The XPay page closes 1 minute before this deadline.
             deadlineMinutes: Number(
               config.getOrThrow('PAYMENT_DEADLINE_MINUTES'),
@@ -51,6 +56,7 @@ const models = MongooseModule.forFeature([
             ),
             baseUrl: config.getOrThrow('PAYMOB_BASE_URL'),
             publicUrl,
+            returnUrl,
           });
         }
         return new FakePaymentProvider({

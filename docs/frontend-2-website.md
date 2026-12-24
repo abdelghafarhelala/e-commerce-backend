@@ -43,8 +43,8 @@ Product list and page, search suggestions, category tree, a cart without login (
 | 3 ✅ | No girl/boy and no season on a product | Half of the filter panel is empty | 1 |
 | 4 ✅ | Photos of a color can't be chosen | Tapping "blue" still shows the brown pajamas | 1 |
 | 5 ✅ | The product list can't filter by size, color or age | Parents choose by size first | 2 |
-| 6 | An order needs an account **and** a confirmed email | A mother must open her email before buying pajamas. Many will leave | 7 |
-| 7 | One delivery price for all of Egypt | Aswan costs the same as Cairo | 7 |
+| 6 | An order needed an account **and** a confirmed email | A mother must open her email before buying pajamas. Many will leave | 7 ✅ |
+| 7 | There was one delivery price for all of Egypt | Aswan costs the same as Cairo | 7 ✅ |
 | 8 | Our emails are only in English. (Their links opened a page that didn't exist: done in Step 6) | An Egyptian mother gets an English email | 8 |
 
 ---
@@ -143,14 +143,18 @@ Same rhythm as before: **test first, one commit per step, a PR you merge.** When
 - The keys to a login are in cookies that no script on the page can read. A guest's cart joins her account's.
 - *Backend:* sign up without a gender, favourites with the same product data as the shop's lists.
 - *Settings:* the backend's `EMAIL_VERIFY_URL` and `PASSWORD_RESET_URL` must have the website's address, and the website needs its `PROXY_SECRET`.
-- *Not built:* "tell me when it's back" and "the price dropped" from the drawing of the favourites (Step 15 and later), and my orders (Step 7).
+- *Not built:* "tell me when it's back" and "the price dropped" from the drawing of the favourites (Step 15 and later), and my orders (Step 8).
 
 **You learn:** where a browser can keep a secret, and why a key that works only once needs a queue.
 
-### Step 7: Checkout (`S12` to `S14`, `S35`)
+### Step 7: Checkout (`S12` to `S14`, `S35`) ✅
 - *Backend:* orders without an account, delivery price and days by governorate. The dashboard shows "guest" and edits the prices.
 - Protection against fake orders: limits for each visitor and each mobile number, and your staff confirms by phone before sending.
 - Cash, or card on the payment company's own page. We never see a card number.
+- After ordering she lands on `/order`. A guest's key to it is behind the `#` of the address, which a browser never sends to any server, so it is in no log.
+- An account doesn't need a confirmed email to order any more: a guest has no email at all.
+- *Settings:* the backend's `PAYMENT_RETURN_URL` must be the website's `/order`.
+- *Not built:* mobile wallets (the payment company must turn them on first), "free exchange in 14 days" and a day of arrival (only what the owner enters: "in 2 to 4 days").
 
 **You learn:** opening a door to everyone without opening it to abuse.
 

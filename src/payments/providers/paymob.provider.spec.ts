@@ -16,6 +16,7 @@ describe('PaymobPaymentProvider.parseWebhook', () => {
     cardIntegrationId: 1,
     baseUrl: 'https://accept.paymob.com',
     publicUrl: 'https://shop.test',
+    returnUrl: (n: string) => `https://shop.test/payments/return?order=${n}`,
   });
 
   const transaction = (overrides: Record<string, unknown> = {}) => ({

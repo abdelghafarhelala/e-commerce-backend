@@ -57,7 +57,8 @@ export interface XPayOptions {
   /** whsec_... of the webhook endpoint. */
   webhookSecret: string;
   baseUrl: string;
-  publicUrl: string;
+  /** The page she comes back to, whether she paid or not. */
+  returnUrl: (orderNumber: string) => string;
   /**
    * Our payment deadline. The XPay page closes 1 minute earlier, so nobody
    * can pay after we released the stock (config guarantees >= 31).
@@ -96,9 +97,9 @@ export class XPayPaymentProvider implements PaymentProvider {
         },
         afterCompletion: {
           type: 'redirect',
-          redirect: { url: `${this.opts.publicUrl}/payments/return` },
+          redirect: { url: this.opts.returnUrl(input.orderNumber) },
         },
-        cancelUrl: `${this.opts.publicUrl}/payments/return`,
+        cancelUrl: this.opts.returnUrl(input.orderNumber),
         metadata: { orderNumber: input.orderNumber },
         // XPay's minimum is 30.
         expiresAfterMinutes: Math.max(30, this.opts.deadlineMinutes - 1),

@@ -56,7 +56,9 @@ All counters are in Redis, so they hold across servers. Over a limit: `429 TOO_M
 | `POST /auth/verify-email/resend` | 3 / hour | user |
 | `POST /admin/uploads` | 30 / minute | admin |
 | placed orders (`POST /checkout`) | 10 / hour | user (only orders really placed count) |
-| open cash-on-delivery orders | 3 at once | user (`409 TOO_MANY_OPEN_ORDERS`) |
+| `POST /checkout/guest` | 60 / 15 min | IP |
+| placed orders without an account | 20 / hour | IP |
+| open cash-on-delivery orders | 3 at once | user, or mobile number for a guest (`409 TOO_MANY_OPEN_ORDERS`) |
 
 Payment webhooks are never rate limited (the provider must always get through). Lists answer at most **100 rows** (`?limit=` above that: `400`).
 
@@ -65,7 +67,7 @@ Payment webhooks are never rate limited (the provider must always get through). 
 - **Passwords:** 8 characters minimum, 72 bytes maximum (bcrypt's limit), not the email / name / a repeat or run (`aaaaaaaa`, `12345678`), not on the common list. No "must contain a digit" rules. Refused: `400 WEAK_PASSWORD`, `data.reason`: `TOO_SHORT`, `TOO_LONG`, `SAME_AS_PERSONAL_INFO`, `COMMON_PASSWORD`. Checked on register, admin create/update, and reset.
 - **Login** takes the same time whether the email exists or not, and answers the same `401`.
 - **Register** with a used email: `409` (decision 3).
-- **Email verification:** sign-up sends a link (24 hours, one use). Until then everything works except checkout (`403 EMAIL_NOT_VERIFIED`). Changing the email (admin) clears the verification. Users from before Phase 8: migration #6 marks them verified.
+- **Email verification:** sign-up sends a link (24 hours, one use). Everything works without it, also checkout (since the website's Step 7: a guest orders without any email). Changing the email (admin) clears the verification. Users from before Phase 8: migration #6 marks them verified.
 - **Taking access back:** access tokens live 15 minutes. A per-user "valid after" date makes older tokens fail at once (`401`), set on: role change (both ways), delete, password change (reset or admin; also ends every session), logout-all. Plain logout ends that device's refresh token; its access token lives until it expires.
 - **JWT keys:** `HS256` only; the header's `kid` names the secret. Rotation, with nobody logged out: put the current secret in `JWT_ACCESS_SECRET_PREVIOUS`, set a new `JWT_ACCESS_SECRET`, deploy, wait 15 minutes, remove the previous one, deploy. If the old secret leaked: skip the wait (everyone refreshes once).
 
@@ -107,13 +109,13 @@ Every answer has an `X-Request-Id` header (the client may send its own: up to 64
 |------|--------|------|
 | `TOO_MANY_REQUESTS` | 429 | any limit; `data.retryAfter` + `Retry-After` header |
 | `WEAK_PASSWORD` | 400 | `data.reason` as above |
-| `EMAIL_NOT_VERIFIED` | 403 | checkout before verifying the email |
 | `VERIFY_TOKEN_INVALID` | 400 | a bad, used or expired verification link |
 | `EMAIL_ALREADY_VERIFIED` | 409 | resend when already verified |
 | `OPERATOR_NOT_ALLOWED` | 400 | a `$` key; `data.path` |
 | `BODY_TOO_DEEP` | 400 | a body nested deeper than 32 levels |
 | `WEB_CLIENT_HEADER_REQUIRED` | 403 | `/auth/web/*` without `X-Web-Client: 1` (CSRF) |
-| `TOO_MANY_OPEN_ORDERS` | 409 | a 4th open cash-on-delivery order; `data: { open, max }` |
+| `TOO_MANY_OPEN_ORDERS` | 409 | a 4th open cash-on-delivery order; `data: { open, max }`, `null` for a guest |
+| `GUEST_ORDER_TOO_BIG` | 409 | more than 30 pieces, cash, no account |
 | (no code) | 401 | `This session has ended, log in again`: the token was taken back (refresh, or log in) |
 
 ## Tests
@@ -125,7 +127,7 @@ Every answer has an `X-Request-Id` header (the client may send its own: up to 64
 - **Any `429`:** wait `Retry-After` seconds; show "try again in N minutes" on login, sign-up and checkout.
 - **Any `401`:** refresh once, then retry. If refresh fails too, go to login. Since Phase 8 this also happens after an admin changes the user's role, deletes them, or changes their password, and after "log out of all devices". Tokens last 15 minutes now, so refreshes are more frequent.
 - **Sign-up:** show "check your email". The email link opens `EMAIL_VERIFY_URL?token=...`: send `POST /auth/verify-email { token }`. Show a banner while `emailVerifiedAt` is `null` (`GET /users/me`), with a "send again" button (`POST /auth/verify-email/resend`).
-- **Checkout:** `403 EMAIL_NOT_VERIFIED` → open the verification banner; `409 TOO_MANY_OPEN_ORDERS` → "you have 3 orders on the way; wait for one or cancel one"; `429` → wait.
+- **Checkout:** `409 TOO_MANY_OPEN_ORDERS` → "you have 3 orders on the way; wait for one or cancel one"; `429` → wait.
 - **Passwords:** show the `WEAK_PASSWORD` reason in plain words; don't add "needs a digit" rules on the phone (the server doesn't have them).
 - **Profile:** edit with `PATCH /users/me` (name, phone, gender). Email and password changes aren't there yet.
 - **Shopper screens:** only `/store/...` for products and categories (`/products`, `/categories`, `/attributes` are admin-only).

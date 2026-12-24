@@ -14,7 +14,7 @@ describe('XPayPaymentProvider', () => {
     secretKey: 'sk_test_abc',
     webhookSecret: secret,
     baseUrl: 'https://api.xpay.app',
-    publicUrl: 'https://shop.test',
+    returnUrl: (n) => `https://shop.test/payments/return?order=${n}`,
     deadlineMinutes: 31,
     now: () => now * 1000,
   });
@@ -210,7 +210,9 @@ describe('XPayPaymentProvider', () => {
         ],
         afterCompletion: {
           type: 'redirect',
-          redirect: { url: 'https://shop.test/payments/return' },
+          redirect: {
+            url: 'https://shop.test/payments/return?order=ORD-2026-000001',
+          },
         },
         metadata: { orderNumber: 'ORD-2026-000001' },
         expiresAfterMinutes: 30,
@@ -223,7 +225,7 @@ describe('XPayPaymentProvider', () => {
           secretKey: 'sk_test_abc',
           webhookSecret: secret,
           baseUrl: 'https://api.xpay.app',
-          publicUrl: 'https://shop.test',
+          returnUrl: (n) => `https://shop.test/payments/return?order=${n}`,
           deadlineMinutes,
         }).createPayment({
           orderNumber: 'ORD-1',

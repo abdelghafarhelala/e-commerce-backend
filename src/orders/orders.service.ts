@@ -33,7 +33,11 @@ import {
   orderTotalsPipeline,
   toStatusCounts,
 } from './admin-order-list';
-import { AdminOrderQueryDto, OrderListQueryDto } from './dto/order-query.dto';
+import {
+  AdminOrderQueryDto,
+  CustomerKind,
+  OrderListQueryDto,
+} from './dto/order-query.dto';
 import {
   canTransition,
   CUSTOMER_CANCELLABLE,
@@ -92,6 +96,15 @@ export class OrdersService {
     return this.findOrThrow(this.scope(orderNumber, userId));
   }
 
+  /** A guest's order, by the secret key of her link. */
+  async findByToken(token: string | undefined): Promise<OrderDocument> {
+    // Without this, "no key" would find the orders that have none.
+    if (!token) {
+      throw new NotFoundException('Order not found');
+    }
+    return this.findOrThrow({ accessToken: token });
+  }
+
   async adminList(
     query: AdminOrderQueryDto,
   ): Promise<Paginated<OrderDocument>> {
@@ -127,6 +140,10 @@ export class OrdersService {
     query: AdminOrderQueryDto,
   ): Promise<Record<string, unknown> | null> {
     const filter: Record<string, unknown> = {};
+    if (query.customer) {
+      filter.user =
+        query.customer === CustomerKind.Guest ? null : { $ne: null };
+    }
     if (query.status) {
       filter.status = query.status;
     }
@@ -159,10 +176,14 @@ export class OrdersService {
         .findOne({ email: query.email.toLowerCase() }, { _id: 1 })
         .lean()
         .exec();
-      if (!user) {
-        return null;
-      }
-      filter.user = user._id;
+      filter.$and = [
+        {
+          $or: [
+            { guestEmail: query.email.toLowerCase() },
+            ...(user ? [{ user: user._id }] : []),
+          ],
+        },
+      ];
     }
     if (query.search) {
       const users = await this.userModel
@@ -172,6 +193,7 @@ export class OrdersService {
       filter.$or = [
         ...orderSearch(query.search),
         { user: { $in: users.map((user) => user._id) } },
+        { guestEmail: emailStart(query.search).email },
       ];
     }
     return filter;
@@ -192,6 +214,18 @@ export class OrdersService {
    */
   async adminFind(orderNumber: string): Promise<Record<string, unknown>> {
     const order = await this.findOrThrow(this.scope(orderNumber));
+    if (!order.user) {
+      return {
+        ...(order.toJSON() as unknown as Record<string, unknown>),
+        customer: {
+          id: null,
+          name: order.shippingAddress.fullName,
+          email: order.guestEmail,
+          deleted: false,
+          guest: true,
+        },
+      };
+    }
     const user = await this.userModel
       .findById(order.user, { name: 1, email: 1, deletedAt: 1 })
       .lean()
@@ -203,12 +237,14 @@ export class OrdersService {
             name: user.name,
             email: user.email,
             deleted: false,
+            guest: false,
           }
         : {
             id: String(order.user),
             name: DELETED_USER_NAME,
             email: null,
             deleted: true,
+            guest: false,
           };
     return {
       ...(order.toJSON() as unknown as Record<string, unknown>),
@@ -417,7 +453,24 @@ export class OrdersService {
     user: AuthenticatedUser,
     key: string,
   ): Promise<{ payment: PaymentDocument; created: boolean }> {
-    const order = await this.findOrThrow(this.scope(orderNumber, user.userId));
+    return this.startPayment(
+      await this.findOrThrow(this.scope(orderNumber, user.userId)),
+      user.email,
+      key,
+    );
+  }
+
+  /** The same for a guest, with the key of her link. */
+  async payByToken(token: string | undefined, key: string) {
+    const order = await this.findByToken(token);
+    return this.startPayment(order, order.guestEmail ?? '', key);
+  }
+
+  private async startPayment(
+    order: OrderDocument,
+    email: string,
+    key: string,
+  ): Promise<{ payment: PaymentDocument; created: boolean }> {
     const payable =
       order.paymentMethod === PaymentMethod.Card &&
       order.status === OrderStatus.AwaitingPayment &&
@@ -436,7 +489,7 @@ export class OrdersService {
         order,
         {
           name: order.shippingAddress.fullName,
-          email: user.email,
+          email,
           phone: order.shippingAddress.phone,
         },
         key,

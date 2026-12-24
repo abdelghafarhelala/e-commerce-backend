@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AttributesModule } from '../attributes/attributes.module';
 import { AuthModule } from '../auth/auth.module';
+import { DeliveryModule } from '../delivery/delivery.module';
 import {
   ProductVariant,
   ProductVariantSchema,
@@ -20,6 +21,7 @@ import { Cart, CartSchema } from './schemas/cart.schema';
     ]),
     AuthModule,
     AttributesModule,
+    DeliveryModule,
   ],
   controllers: [CartController],
   providers: [CartService],

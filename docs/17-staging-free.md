@@ -136,8 +136,9 @@ If Render gives your service a different address (step 6.4), change the webhook 
    | `APP_PUBLIC_URL`, `CORS_ORIGINS` | `https://ecommerce-staging.onrender.com` |
    | `PASSWORD_RESET_URL` | `https://kids-store-website.abdelghafarhelala.workers.dev/reset-password` |
    | `EMAIL_VERIFY_URL` | `https://kids-store-website.abdelghafarhelala.workers.dev/verify-email` |
+   | `PAYMENT_RETURN_URL` | `https://kids-store-website.abdelghafarhelala.workers.dev/order` |
 
-   `JWT_ACCESS_SECRET` and `QUEUE_DASHBOARD_PASSWORD` are created by Render: you never type them. The last two are pages of the website (its Step 6): the links in our emails open them.
+   `JWT_ACCESS_SECRET` and `QUEUE_DASHBOARD_PASSWORD` are created by Render: you never type them. The last three are pages of the website: the links in our emails open the first two, and the payment company sends the customer back to the third.
 4. **Apply**. The first deploy builds the image (a few minutes) and starts it. On the service's page, check its address. If it isn't exactly `https://ecommerce-staging.onrender.com` (Render adds letters when a name is taken), go to **Environment**, fix the three values that contain it, and save: Render redeploys.
 5. **Logs** tab: you should see `9 migration(s) ran on start`, then `Nest application successfully started`. Render marks the deploy **Live** once `/health/ready` answers 200.
 

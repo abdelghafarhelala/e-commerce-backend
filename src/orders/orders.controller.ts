@@ -21,6 +21,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { requireIdempotencyKey } from '../common/idempotency-key';
+import type { PaymentDocument } from '../payments/schemas/payment.schema';
 import { Role } from '../users/enums/role.enum';
 import {
   AdminOrderQueryDto,
@@ -81,15 +82,49 @@ export class OrdersController {
     @Headers('idempotency-key') idempotencyKey: string | undefined,
   ) {
     const key = requireIdempotencyKey(idempotencyKey);
-    const { payment, created } = await this.ordersService.pay(
-      orderNumber,
-      req.user,
-      key,
+    return paymentAnswer(
+      res,
+      await this.ordersService.pay(orderNumber, req.user, key),
     );
-    (res.locals as { statusCode?: number }).statusCode = created
-      ? HttpStatus.CREATED
-      : HttpStatus.OK;
-    return { orderNumber: payment.orderNumber, payment };
+  }
+}
+
+const paymentAnswer = (
+  res: Response,
+  { payment, created }: { payment: PaymentDocument; created: boolean },
+) => {
+  (res.locals as { statusCode?: number }).statusCode = created
+    ? HttpStatus.CREATED
+    : HttpStatus.OK;
+  return { orderNumber: payment.orderNumber, payment };
+};
+
+/**
+ * One order bought without an account. The key from checkout is the proof. It
+ * comes in a header: an address is written in logs, a header isn't.
+ */
+@ApiTags('orders')
+@ApiHeader({ name: 'X-Order-Token', required: true })
+@Controller('guest-orders/current')
+export class GuestOrdersController {
+  constructor(private readonly ordersService: OrdersService) {}
+
+  @Get()
+  @ResponseMessage('order retrieved successfully')
+  findOne(@Headers('x-order-token') token: string | undefined) {
+    return this.ordersService.findByToken(token);
+  }
+
+  @Post('pay')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ResponseMessage('payment started')
+  async pay(
+    @Res({ passthrough: true }) res: Response,
+    @Headers('x-order-token') token: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+  ) {
+    const key = requireIdempotencyKey(idempotencyKey);
+    return paymentAnswer(res, await this.ordersService.payByToken(token, key));
   }
 }
 

@@ -29,7 +29,17 @@ export class OrderListQueryDto {
   limit?: number = 10;
 }
 
+export enum CustomerKind {
+  Account = 'account',
+  Guest = 'guest',
+}
+
 export class AdminOrderQueryDto extends OrderListQueryDto {
+  /** Bought with an account, or without. */
+  @IsOptional()
+  @IsEnum(CustomerKind)
+  customer?: CustomerKind;
+
   @IsOptional()
   @IsEnum(OrderStatus)
   status?: OrderStatus;
