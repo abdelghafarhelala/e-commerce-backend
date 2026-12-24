@@ -40,6 +40,11 @@ const models = MongooseModule.forFeature([
             webhookSecret: config.getOrThrow('XPAY_WEBHOOK_SECRET'),
             baseUrl: config.getOrThrow('XPAY_BASE_URL'),
             returnUrl,
+            // The website then offers another try at once, and doesn't wait
+            // for a payment. Only a hint: what counts is XPay's own word.
+            ...(page && {
+              cancelUrl: (n: string) => `${returnUrl(n)}&back=1`,
+            }),
             // The XPay page closes 1 minute before this deadline.
             deadlineMinutes: Number(
               config.getOrThrow('PAYMENT_DEADLINE_MINUTES'),

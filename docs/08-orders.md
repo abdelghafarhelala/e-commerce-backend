@@ -74,8 +74,12 @@ The same answers as above, plus `accessToken`: the key to this one order. Nobody
 |---|---|---|---|
 | GET | `/guest-orders/current` | `X-Order-Token` | The order. A wrong key: 404 |
 | POST | `/guest-orders/current/pay` | `X-Order-Token`, `Idempotency-Key` | Pay by card again after a failed try |
+| POST | `/guest-orders/current/cancel` | `X-Order-Token` | `{ reason? }`. The same rules as an account's cancel |
+| POST | `/guest-orders/find` | none | `{ orderNumber, phone }`, for a guest who lost the link. See below |
 
 _Why a header and not the address:_ addresses are written in logs, headers aren't.
+
+**Finding an order without the link.** The order number and the mobile number are a *weak* proof: order numbers count up, and many people know her mobile. So it opens less than the link does: status, times, products, totals, governorate and city. Never the name, street, mobile or the link's key, and no cancelling or paying. A wrong number, a wrong mobile and an account's order all get the same 404. Guessing stops at 10 wrong tries an hour for one mobile, and 20 questions per visitor in 15 minutes (429).
 
 **Against fake orders** (nothing is paid in advance, so somebody could order for fun):
 
@@ -115,14 +119,14 @@ pending → confirmed → processing → shipped → delivered → returned
 
 - `TRANSITIONS` in `order-state.ts` is the only source of allowed changes. Invalid → 409 `INVALID_STATUS_TRANSITION` with `data.allowed`.
 - Updates are atomic with the expected current status in the filter; a concurrent change → 409 `ORDER_STATUS_CHANGED` with the current status.
-- **Cancel** = status + stock back (`$inc`) + `return` movements in one transaction. Customers: own orders in `pending`/`confirmed`. Admins: also `processing`. Not cancellable → 409 `ORDER_NOT_CANCELLABLE`. A second cancel is refused, so stock is returned once.
+- **Cancel** = status + stock back (`$inc`) + `return` movements in one transaction. Customers and guests: own orders in `awaiting_payment`/`pending`/`confirmed`. Was it paid already? It stays `paid`, and the admins get the email `refund-needed`: a person sends the money back with the refund button. Admins: also `processing`. Not cancellable → 409 `ORDER_NOT_CANCELLABLE`. A second cancel is refused, so stock is returned once.
 - `delivered → returned` does **not** restock automatically (a person inspects the item first).
 
 ## Order routes
 
 | Method | Path | Who | Notes |
 |---|---|---|---|
-| GET | `/orders` | JWT | Own orders, newest first, `?page&limit` |
+| GET | `/orders` | JWT | Own orders, newest first, `?group&page&limit`. `group=current`: still on the way; `past`: delivered, returned, cancelled |
 | GET | `/orders/:orderNumber` | JWT | Own order; others → 404 |
 | POST | `/orders/:orderNumber/cancel` | JWT | `{ reason? }` |
 | GET | `/admin/orders` | admin | `?customer=account\|guest&status&paymentStatus&paymentMethod&governorate&minTotal&maxTotal&from&to&search&sort&page&limit`. `search`: part of an order number, a name (any Arabic spelling), a phone (4 digits or more) or the start of an email. `sort`: `newest` (default), `oldest`, `total_asc`, `total_desc`. Also `orderNumber` and `email`, exact |
@@ -136,4 +140,4 @@ pending → confirmed → processing → shipped → delivered → returned
 - Generate a UUID when the checkout screen opens; send it as `Idempotency-Key` on every attempt **and every retry**. Make a new one only when the cart or the address changes.
 - After a network error on "Place order", **retry with the same key**. A new key could create a second order.
 - Send `expectedTotal` = the total on screen. On `TOTAL_CHANGED`, show `data.total` and ask the user to confirm; on `CART_NOT_READY` / `OUT_OF_STOCK`, send them back to the cart.
-- Show orders by `orderNumber`; the timeline is `statusHistory`.
+- Show orders by `orderNumber`; the timeline is `statusHistory`. Customers get `{ from, to, at }`; who of the staff did it, and why, is only in the admin's answers.

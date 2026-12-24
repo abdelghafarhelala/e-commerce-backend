@@ -15,6 +15,7 @@ describe('XPayPaymentProvider', () => {
     webhookSecret: secret,
     baseUrl: 'https://api.xpay.app',
     returnUrl: (n) => `https://shop.test/payments/return?order=${n}`,
+    cancelUrl: (n) => `https://shop.test/payments/return?order=${n}&back=1`,
     deadlineMinutes: 31,
     now: () => now * 1000,
   });
@@ -214,6 +215,8 @@ describe('XPayPaymentProvider', () => {
             url: 'https://shop.test/payments/return?order=ORD-2026-000001',
           },
         },
+        cancelUrl:
+          'https://shop.test/payments/return?order=ORD-2026-000001&back=1',
         metadata: { orderNumber: 'ORD-2026-000001' },
         expiresAfterMinutes: 30,
       });

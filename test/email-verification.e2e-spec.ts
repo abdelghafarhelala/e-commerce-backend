@@ -37,7 +37,7 @@ describe('Email verification (e2e)', () => {
   /** The token from the newest verification email to `email`. */
   const tokenFromEmail = (email: string) => {
     const mail = fakeEmails(t.app)
-      .sent.filter((e) => e.to === email && e.subject === 'Confirm your email')
+      .sent.filter((e) => e.to === email && e.subject === 'أكّدي إيميلك')
       .at(-1);
     return mail?.text.match(/verify-email\?token=(\S+)/)?.[1] ?? '';
   };
@@ -70,7 +70,7 @@ describe('Email verification (e2e)', () => {
       expect(s.user.emailVerifiedAt).toBeNull();
       const mails = fakeEmails(t.app).sent.filter((e) => e.to === s.email);
       expect(mails).toHaveLength(1);
-      expect(mails[0].subject).toBe('Confirm your email');
+      expect(mails[0].subject).toBe('أكّدي إيميلك');
       expect(mails[0].text).toContain(
         'http://localhost:3000/verify-email?token=',
       );
@@ -132,7 +132,7 @@ describe('Email verification (e2e)', () => {
         .expect(200);
       await drainQueues(t.app);
       const resetMail = fakeEmails(t.app).sent.find(
-        (e) => e.subject === 'Reset your password',
+        (e) => e.subject === 'كلمة سر جديدة لحسابك',
       );
       const resetToken = resetMail?.text.match(/\?token=(\S+)/)?.[1] ?? '';
       expect(resetToken).not.toBe('');

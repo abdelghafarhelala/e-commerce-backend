@@ -271,7 +271,12 @@ describe('Orders (e2e)', () => {
 
       const res = await cancelAsCustomer(s, order.orderNumber).expect(200);
       expect(res.body.data.status).toBe('cancelled');
-      expect(res.body.data.statusHistory.at(-1)).toMatchObject({
+      // Who and why: only the staff sees that (customer-view.ts).
+      const seen = await t
+        .http()
+        .get(`/admin/orders/${order.orderNumber}`)
+        .set(shop.admin());
+      expect(seen.body.data.statusHistory.at(-1)).toMatchObject({
         from: 'pending',
         to: 'cancelled',
         byRole: 'user',

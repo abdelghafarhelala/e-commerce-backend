@@ -8,6 +8,7 @@ import { ApiException } from '../common/errors/api-exception';
 import { PaymentAttemptsService } from '../payments/payment-attempts.service';
 import { PaymentProviderError } from '../payments/payment-provider';
 import { PaymentDocument } from '../payments/schemas/payment.schema';
+import { OutboxService } from '../outbox/outbox.service';
 import { InventoryMovementType } from '../products/enums/inventory-movement-type.enum';
 import {
   InventoryMovement,
@@ -36,12 +37,16 @@ import {
 import {
   AdminOrderQueryDto,
   CustomerKind,
+  MyOrdersQueryDto,
+  OrderGroup,
   OrderListQueryDto,
 } from './dto/order-query.dto';
 import {
   canTransition,
   CUSTOMER_CANCELLABLE,
+  OrderPaymentStatus,
   OrderStatus,
+  PAST_STATUSES,
   PAYMENT_ONLY_TRANSITIONS,
   PaymentMethod,
   TRANSITIONS,
@@ -81,15 +86,25 @@ export class OrdersService {
     private readonly summaries: ProductSummaryService,
     private readonly audit: AuditService,
     private readonly coupons: CouponsService,
+    private readonly outbox: OutboxService,
   ) {}
 
   // ===================================================================== read
 
   listMine(
     userId: string,
-    query: OrderListQueryDto,
+    query: MyOrdersQueryDto,
   ): Promise<Paginated<OrderDocument>> {
-    return this.paginate({ user: new Types.ObjectId(userId) }, query);
+    const past = {
+      [query.group === OrderGroup.Past ? '$in' : '$nin']: PAST_STATUSES,
+    };
+    return this.paginate(
+      {
+        user: new Types.ObjectId(userId),
+        ...(query.group ? { status: past } : {}),
+      },
+      query,
+    );
   }
 
   findMine(userId: string, orderNumber: string): Promise<OrderDocument> {
@@ -295,6 +310,14 @@ export class OrdersService {
         throw await this.concurrentChange(order._id);
       }
       await this.recordStatusChange(order, to, reason, session);
+      if (to === OrderStatus.Shipped) {
+        await this.outbox.add(
+          'order.shipped',
+          { orderNumber: order.orderNumber },
+          session,
+          `order.shipped:${order.orderNumber}`,
+        );
+      }
       return updated;
     });
   }
@@ -329,8 +352,32 @@ export class OrdersService {
     reason?: string,
   ): Promise<OrderDocument> {
     const isAdmin = actor.role === Role.Admin;
-    const filter = this.scope(orderNumber, isAdmin ? undefined : actor.userId);
+    return this.cancelFound(
+      this.scope(orderNumber, isAdmin ? undefined : actor.userId),
+      actor,
+      reason,
+    );
+  }
 
+  /** The same for a guest, with the key of her link. */
+  async cancelByToken(
+    token: string | undefined,
+    reason?: string,
+  ): Promise<OrderDocument> {
+    const { orderNumber } = await this.findByToken(token);
+    return this.cancelFound(
+      { orderNumber, accessToken: token },
+      { userId: null, role: Role.User },
+      reason,
+    );
+  }
+
+  private cancelFound(
+    filter: Record<string, unknown>,
+    actor: Actor,
+    reason?: string,
+  ): Promise<OrderDocument> {
+    const isAdmin = actor.role === Role.Admin;
     return this.connection.transaction(async (session) => {
       const order = await this.findOrThrow(filter, session);
       const allowed =
@@ -356,6 +403,14 @@ export class OrdersService {
           OrderStatus.Cancelled,
           reason,
           session,
+        );
+      } else if (order.paymentStatus === OrderPaymentStatus.Paid) {
+        // Money goes back only by a person's click: tell them.
+        await this.outbox.add(
+          'order.refund_needed',
+          { orderNumber: order.orderNumber, total: order.total },
+          session,
+          `order.refund_needed:${order.orderNumber}`,
         );
       }
       return cancelled;

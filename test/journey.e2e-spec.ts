@@ -63,7 +63,7 @@ describe('A shopper from sign-up to review (e2e)', () => {
     await t.http().post('/auth/register').send(me).expect(201);
     await runWorker();
     const mail = fakeEmails(t.app).sent.find(
-      (e) => e.to === me.email && e.subject === 'Confirm your email',
+      (e) => e.to === me.email && e.subject === 'أكّدي إيميلك',
     );
     const link = mail?.text.match(/verify-email\?token=(\S+)/)?.[1];
     expect(link).toBeTruthy();

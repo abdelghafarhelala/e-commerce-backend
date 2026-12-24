@@ -2,6 +2,9 @@
  * Emails as plain functions: params in, { subject, text, html } out.
  * Always a text version too (some clients show only that), and EVERY value
  * from users (names, addresses) is HTML-escaped: an email is a web page.
+ *
+ * Customers read Egyptian Arabic, spoken to a mother, like the website.
+ * The staff's emails are in English, like the dashboard.
  */
 export interface RenderedEmail {
   subject: string;
@@ -17,12 +20,25 @@ const escapeHtml = (value: unknown) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
+const amount = (minor: number, minimumFractionDigits: number) =>
+  (minor / 100).toLocaleString('en-US', {
+    minimumFractionDigits,
+    maximumFractionDigits: 2,
+  });
+
 /** 123450 piasters -> "1,234.50 EGP" */
 export const formatMoney = (minor: number, currency = 'EGP') =>
-  `${(minor / 100).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} ${currency}`;
+  `${amount(minor, 2)} ${currency}`;
+
+/** 123450 -> "1,234.50 جنيه", and 86000 -> "860 جنيه", like the website. */
+const pounds = (minor: number) =>
+  `${amount(minor, minor % 100 === 0 ? 0 : 2)} جنيه`;
+
+/**
+ * "ORD-2026-000001" in the middle of Arabic: these two invisible signs keep
+ * its parts in their order (Unicode: "first strong isolate").
+ */
+const isolate = (value: string) => `\u2068${value}\u2069`;
 
 /** Paragraphs -> text + escaped html. */
 function email(subject: string, paragraphs: string[]): RenderedEmail {
@@ -33,35 +49,154 @@ function email(subject: string, paragraphs: string[]): RenderedEmail {
   };
 }
 
+interface Button {
+  label: string;
+  url: string;
+}
+
+/**
+ * An email to a customer. Its style is written on each element: many email
+ * programs throw a <style> away. The address stands under the button as
+ * well, for programs that don't show buttons.
+ */
+function letter(
+  subject: string,
+  name: string,
+  paragraphs: string[],
+  button?: Button | null,
+  /** Under the button. */
+  end: string[] = [],
+): RenderedEmail {
+  const hello = `أهلاً ${isolate(name)}،`;
+  const p = (text: string) =>
+    `<p style="margin:0 0 16px">${escapeHtml(text)}</p>`;
+  const link = button && escapeHtml(button.url);
+  return {
+    subject,
+    text: [
+      hello,
+      ...paragraphs,
+      ...(button ? [`${button.label}:\n${button.url}`] : []),
+      ...end,
+    ].join('\n\n'),
+    html: [
+      '<div dir="rtl" lang="ar" style="max-width:560px;margin:0 auto;padding:24px;text-align:right;font-family:Tahoma,Arial,sans-serif;font-size:16px;line-height:1.7;color:#2a2438">',
+      ...[hello, ...paragraphs].map(p),
+      ...(button
+        ? [
+            `<p style="margin:24px 0"><a href="${link}" style="display:inline-block;padding:12px 28px;border-radius:999px;background:#0f766e;color:#ffffff;text-decoration:none;font-weight:bold">${escapeHtml(button.label)}</a></p>`,
+            `<p style="margin:0 0 16px;font-size:13px;color:#6b6578">لو الزرار مش شغّال، افتحي اللينك ده:<br><a href="${link}" dir="ltr" style="color:#0f766e;word-break:break-all">${link}</a></p>`,
+          ]
+        : []),
+      ...end.map(p),
+      '</div>',
+    ].join('\n'),
+  };
+}
+
 interface OrderParams {
   name: string;
   orderNumber: string;
   total: number;
+  /**
+   * Her order on the website. Filled in just before sending (order-links.ts),
+   * never in a queue job: a guest's has the key to her order in it.
+   */
+  url?: string | null;
 }
+const seeOrder = ({ url }: OrderParams): Button | null =>
+  url ? { label: 'شوفي طلبك', url } : null;
+/** A guest's link is a key. */
+const keepIt = ({ url }: OrderParams) =>
+  url?.includes('#k=') ? ['اللينك ده بيفتح طلبك إنتي، فماتبعتيهوش لحد.'] : [];
 
 export const templates = {
   'order-confirmed': (p: OrderParams) =>
-    email(`Order ${p.orderNumber} confirmed`, [
-      `Hi ${p.name},`,
-      `We received your order ${p.orderNumber} (${formatMoney(p.total)}). You'll pay cash on delivery.`,
-      'We will let you know when it ships.',
-    ]),
+    letter(
+      `طلبك وصلنا: ${isolate(p.orderNumber)}`,
+      p.name,
+      [
+        `طلبك رقم ${isolate(p.orderNumber)} وصلنا. الإجمالي ${pounds(p.total)}، تدفعيه كاش لما تستلمي.`,
+        'هنكلّمك على الموبايل نأكّد معاكي، وهنبعتلك إيميل لما الطلب يخرج للتوصيل.',
+      ],
+      seeOrder(p),
+      keepIt(p),
+    ),
   'order-paid': (p: OrderParams) =>
-    email(`Payment received for ${p.orderNumber}`, [
-      `Hi ${p.name},`,
-      `We received your payment of ${formatMoney(p.total)} for order ${p.orderNumber}.`,
-      'We are preparing it now.',
-    ]),
+    letter(
+      `الدفع تم: ${isolate(p.orderNumber)}`,
+      p.name,
+      [
+        `استلمنا ${pounds(p.total)} لطلبك رقم ${isolate(p.orderNumber)}. شكراً ليكي.`,
+        'هنجهّزه، وهنبعتلك إيميل لما يخرج للتوصيل.',
+      ],
+      seeOrder(p),
+      keepIt(p),
+    ),
+  'order-shipped': (p: OrderParams & { isCash: boolean }) =>
+    letter(
+      `طلبك في الطريق: ${isolate(p.orderNumber)}`,
+      p.name,
+      [
+        `طلبك رقم ${isolate(p.orderNumber)} خرج مع المندوب.`,
+        p.isCash
+          ? `جهّزي ${pounds(p.total)} كاش، وخلّي موبايلك جنبك، ممكن يكلّمك.`
+          : 'الطلب مدفوع، ومش هتدفعي حاجة للمندوب. خلّي موبايلك جنبك، ممكن يكلّمك.',
+      ],
+      seeOrder(p),
+      keepIt(p),
+    ),
   'order-refunded': (p: OrderParams) =>
-    email(`Refund for ${p.orderNumber}`, [
-      `Hi ${p.name},`,
-      `Your refund of ${formatMoney(p.total)} for order ${p.orderNumber} is done. Banks usually show it within 5-10 working days.`,
-    ]),
+    letter(
+      `فلوسك رجعت: ${isolate(p.orderNumber)}`,
+      p.name,
+      [
+        `رجّعنا ${pounds(p.total)} بتاعة الطلب رقم ${isolate(p.orderNumber)} على الكارت.`,
+        'البنك ممكن ياخد من 5 لـ 10 أيام شغل لحد ما تظهر في حسابك.',
+      ],
+      seeOrder(p),
+      keepIt(p),
+    ),
   'late-payment-refunded': (p: OrderParams) =>
-    email(`Your payment for ${p.orderNumber} was refunded`, [
-      `Hi ${p.name},`,
-      `Your payment for order ${p.orderNumber} arrived after the order had expired, and the items were no longer available.`,
-      `We refunded the full ${formatMoney(p.total)}. Sorry about that!`,
+    letter(
+      `هنرجّعلك فلوس الطلب ${isolate(p.orderNumber)}`,
+      p.name,
+      [
+        `الدفع بتاع الطلب رقم ${isolate(p.orderNumber)} وصلنا بعد ما الطلب اتلغى، والحاجة مبقتش متاحة.`,
+        `هنرجّعلك الـ ${pounds(p.total)} كلها على الكارت. حقّك علينا!`,
+      ],
+      seeOrder(p),
+      keepIt(p),
+    ),
+  'password-reset': (p: { name: string; resetUrl: string }) =>
+    letter(
+      'كلمة سر جديدة لحسابك',
+      p.name,
+      [
+        'حد طلب يغيّر كلمة السر بتاعة حسابك. لو إنتي، دوسي على الزرار ده خلال 30 دقيقة.',
+      ],
+      { label: 'اختاري كلمة سر جديدة', url: p.resetUrl },
+      ['لو مش إنتي، سيبي الإيميل ده: كلمة السر بتاعتك زي ما هي.'],
+    ),
+  'verify-email': (p: { name: string; verifyUrl: string }) =>
+    letter(
+      'أكّدي إيميلك',
+      p.name,
+      ['دوسي على الزرار ده خلال 24 ساعة، عشان نتأكد إن الإيميل ده بتاعك.'],
+      { label: 'أكّدي الإيميل', url: p.verifyUrl },
+      ['لو ماعملتيش حساب عندنا، سيبي الإيميل ده.'],
+    ),
+  'password-changed': (p: { name: string }) =>
+    letter('كلمة السر بتاعتك اتغيّرت', p.name, [
+      'كلمة السر بتاعة حسابك اتغيّرت دلوقتي، وخرّجنا حسابك من كل الأجهزة.',
+      'لو مش إنتي اللي غيّرتيها، ادخلي على الموقع ودوسي "نسيتي كلمة السر؟" حالاً.',
+    ]),
+
+  // ------------------------------------------------------------- the staff's
+  'refund-needed': (p: { orderNumber: string; total: number }) =>
+    email(`Refund needed: ${p.orderNumber}`, [
+      `The customer cancelled order ${p.orderNumber}, which was already paid by card (${formatMoney(p.total)}).`,
+      'Open the order in the dashboard and press "Refund" to send the money back.',
     ]),
   'low-stock': (p: {
     name: string;
@@ -72,24 +207,6 @@ export const templates = {
     email(`Low stock: ${p.name} (${p.stock} left)`, [
       `${p.name} (SKU ${p.sku}) is down to ${p.stock}, at or below its alert level of ${p.threshold}.`,
       'Restock it from the admin dashboard before it sells out.',
-    ]),
-  'password-reset': (p: { name: string; resetUrl: string }) =>
-    email('Reset your password', [
-      `Hi ${p.name},`,
-      `Someone (hopefully you) asked to reset your password. Open this link within 30 minutes: ${p.resetUrl}`,
-      "If it wasn't you, ignore this email: your password stays the same.",
-    ]),
-  'verify-email': (p: { name: string; verifyUrl: string }) =>
-    email('Confirm your email', [
-      `Hi ${p.name},`,
-      `Please confirm this is your email address by opening this link within 24 hours: ${p.verifyUrl}`,
-      "If you didn't create an account, ignore this email.",
-    ]),
-  'password-changed': (p: { name: string }) =>
-    email('Your password was changed', [
-      `Hi ${p.name},`,
-      'Your password was just changed and every device was logged out.',
-      "If this wasn't you, reset your password now and contact us.",
     ]),
   'daily-report': (p: {
     date: string;

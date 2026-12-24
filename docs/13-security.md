@@ -58,6 +58,8 @@ All counters are in Redis, so they hold across servers. Over a limit: `429 TOO_M
 | placed orders (`POST /checkout`) | 10 / hour | user (only orders really placed count) |
 | `POST /checkout/guest` | 60 / 15 min | IP |
 | placed orders without an account | 20 / hour | IP |
+| `POST /guest-orders/find` | 20 / 15 min | IP |
+| wrong order numbers for one mobile | 10 / hour | mobile number (hashed), from any IP |
 | open cash-on-delivery orders | 3 at once | user, or mobile number for a guest (`409 TOO_MANY_OPEN_ORDERS`) |
 
 Payment webhooks are never rate limited (the provider must always get through). Lists answer at most **100 rows** (`?limit=` above that: `400`).
@@ -80,7 +82,7 @@ Payment webhooks are never rate limited (the provider must always get through). 
 
 ## Who can call what
 
-Every route is in [`test/route-access.e2e-spec.ts`](../test/route-access.e2e-spec.ts): `public` (12), `guest-or-user` (5, the cart), `user` (17), `admin` (41). A new route fails that test until it's added, on purpose. Everything under `/admin` is admin-only. The admin catalog reads (`GET /products`, `/categories`, `/attributes`) are admin-only since Phase 8 (decision 7): shoppers use `/store`. Someone else's address or order is always `404`, never `403`.
+Every route is in [`test/route-access.e2e-spec.ts`](../test/route-access.e2e-spec.ts): `public`, `guest-or-user` (the cart), `user`, `admin`. A new route fails that test until it's added, on purpose. Everything under `/admin` is admin-only. The admin catalog reads (`GET /products`, `/categories`, `/attributes`) are admin-only since Phase 8 (decision 7): shoppers use `/store`. Someone else's address or order is always `404`, never `403`.
 
 ## Audit log (`audit_logs`)
 

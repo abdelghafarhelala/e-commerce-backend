@@ -47,7 +47,7 @@ describe('Password reset (e2e)', () => {
     const s = await registerShopper(t);
     const { mail, token } = await requestLink(s.email);
 
-    expect(mail?.subject).toBe('Reset your password');
+    expect(mail?.subject).toBe('كلمة سر جديدة لحسابك');
     expect(mail?.text).toContain('http://localhost:3000/reset-password?token=');
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/); // 32 random bytes
     const [row] = await t
@@ -88,7 +88,7 @@ describe('Password reset (e2e)', () => {
     await drainQueues(t.app);
     expect(fakeEmails(t.app).sent.at(-1)).toMatchObject({
       to: s.email,
-      subject: 'Your password was changed',
+      subject: 'كلمة السر بتاعتك اتغيّرت',
     });
   });
 

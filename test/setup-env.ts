@@ -31,6 +31,7 @@ process.env.ADMIN_ALERT_EMAILS = 'alerts@shop.test';
 process.env.CORS_ORIGINS = 'http://localhost,https://admin.example.com';
 process.env.APP_PUBLIC_URL = 'http://localhost:3001';
 process.env.PASSWORD_RESET_URL = 'http://localhost:3000/reset-password';
+process.env.PAYMENT_RETURN_URL = 'http://localhost:3000/order';
 process.env.EMAIL_VERIFY_URL = 'http://localhost:3000/verify-email';
 delete process.env.QUEUE_DASHBOARD_PASSWORD;
 // Files (Phase 7): the local MinIO, but always the test bucket, whatever .env says.

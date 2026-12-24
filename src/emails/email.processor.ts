@@ -12,6 +12,7 @@ import {
 } from './email-sender';
 import { EmailLog, EmailLogDocument } from './email-log.schema';
 import type { EmailJob } from './emails.service';
+import { OrderLinksService } from './order-links.service';
 import { renderEmail } from './templates';
 
 const DUPLICATE_KEY = 11000;
@@ -22,6 +23,7 @@ export class EmailProcessor extends JobProcessor {
     @Inject(EMAIL_SENDER) private readonly sender: EmailSender,
     @InjectModel(EmailLog.name)
     private readonly emailLog: Model<EmailLogDocument>,
+    private readonly orderLinks: OrderLinksService,
   ) {
     super();
   }
@@ -37,8 +39,15 @@ export class EmailProcessor extends JobProcessor {
     if (await this.emailLog.exists({ key })) {
       return;
     }
+    // Read here, not carried by the job: a guest's link has a secret in it,
+    // and jobs stay in Redis for days.
+    const url =
+      'orderNumber' in params && 'name' in params
+        ? await this.orderLinks.of(params.orderNumber)
+        : null;
     try {
-      await this.sender.send({ to, ...renderEmail(template, params) });
+      const message = renderEmail(template, url ? { ...params, url } : params);
+      await this.sender.send({ to, ...message });
     } catch (error) {
       if (error instanceof PermanentEmailError) {
         // Retrying can't create a mailbox: fail now, keep it for a human.

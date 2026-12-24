@@ -14,6 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -22,13 +23,17 @@ import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { requireIdempotencyKey } from '../common/idempotency-key';
 import type { PaymentDocument } from '../payments/schemas/payment.schema';
+import { RATE_LIMITS, throttle } from '../common/rate-limit/rate-limits';
 import { Role } from '../users/enums/role.enum';
+import { customerView } from './customer-view';
 import {
   AdminOrderQueryDto,
   CancelOrderDto,
-  OrderListQueryDto,
+  FindGuestOrderDto,
+  MyOrdersQueryDto,
   UpdateOrderStatusDto,
 } from './dto/order-query.dto';
+import { GuestOrderFinderService } from './guest-order-finder.service';
 import { OrderRefundsService } from './order-refunds.service';
 import { OrdersService } from './orders.service';
 
@@ -44,30 +49,41 @@ export class OrdersController {
 
   @Get()
   @ResponseMessage('orders retrieved successfully')
-  list(@Req() req: AuthRequest, @Query() query: OrderListQueryDto) {
-    return this.ordersService.listMine(req.user.userId, query);
+  async list(@Req() req: AuthRequest, @Query() query: MyOrdersQueryDto) {
+    const { data, ...page } = await this.ordersService.listMine(
+      req.user.userId,
+      query,
+    );
+    return { data: data.map(customerView), ...page };
   }
 
   @Get(':orderNumber')
   @ResponseMessage('order retrieved successfully')
-  findOne(@Req() req: AuthRequest, @Param('orderNumber') orderNumber: string) {
-    return this.ordersService.findMine(req.user.userId, orderNumber);
+  async findOne(
+    @Req() req: AuthRequest,
+    @Param('orderNumber') orderNumber: string,
+  ) {
+    return customerView(
+      await this.ordersService.findMine(req.user.userId, orderNumber),
+    );
   }
 
   @Post(':orderNumber/cancel')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage('order cancelled')
-  cancel(
+  async cancel(
     @Req() req: AuthRequest,
     @Param('orderNumber') orderNumber: string,
     @Body() dto: CancelOrderDto,
   ) {
     // req.user.role is "user" here even for admins acting as customers:
     // the customer route always scopes to the caller's own orders.
-    return this.ordersService.cancel(
-      orderNumber,
-      { ...req.user, role: Role.User },
-      dto.reason,
+    return customerView(
+      await this.ordersService.cancel(
+        orderNumber,
+        { ...req.user, role: Role.User },
+        dto.reason,
+      ),
     );
   }
 
@@ -99,23 +115,48 @@ const paymentAnswer = (
   return { orderNumber: payment.orderNumber, payment };
 };
 
-/**
- * One order bought without an account. The key from checkout is the proof. It
- * comes in a header: an address is written in logs, a header isn't.
- */
+/** Orders bought without an account. */
 @ApiTags('orders')
-@ApiHeader({ name: 'X-Order-Token', required: true })
-@Controller('guest-orders/current')
+@Controller('guest-orders')
 export class GuestOrdersController {
-  constructor(private readonly ordersService: OrdersService) {}
+  constructor(
+    private readonly ordersService: OrdersService,
+    private readonly finder: GuestOrderFinderService,
+  ) {}
 
-  @Get()
+  /** Without the link: shows less. A POST, so no mobile number in a log. */
+  @Post('find')
+  @HttpCode(HttpStatus.OK)
+  @Throttle(throttle(RATE_LIMITS.findOrder))
   @ResponseMessage('order retrieved successfully')
-  findOne(@Headers('x-order-token') token: string | undefined) {
-    return this.ordersService.findByToken(token);
+  find(@Body() dto: FindGuestOrderDto) {
+    return this.finder.find(dto);
   }
 
-  @Post('pay')
+  // "current": the one of this key. The key from checkout is the proof. It
+  // comes in a header: an address is written in logs, a header isn't.
+  @Get('current')
+  @ApiHeader({ name: 'X-Order-Token', required: true })
+  @ResponseMessage('order retrieved successfully')
+  async findOne(@Headers('x-order-token') token: string | undefined) {
+    return customerView(await this.ordersService.findByToken(token));
+  }
+
+  @Post('current/cancel')
+  @HttpCode(HttpStatus.OK)
+  @ApiHeader({ name: 'X-Order-Token', required: true })
+  @ResponseMessage('order cancelled')
+  async cancel(
+    @Headers('x-order-token') token: string | undefined,
+    @Body() dto: CancelOrderDto,
+  ) {
+    return customerView(
+      await this.ordersService.cancelByToken(token, dto.reason),
+    );
+  }
+
+  @Post('current/pay')
+  @ApiHeader({ name: 'X-Order-Token', required: true })
   @ApiHeader({ name: 'Idempotency-Key', required: true })
   @ResponseMessage('payment started')
   async pay(

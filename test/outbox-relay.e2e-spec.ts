@@ -54,7 +54,9 @@ describe('Outbox relay (e2e)', () => {
     const sent = fakeEmails(t.app).sent;
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ to: s.email });
-    expect(sent[0].subject).toBe(`Order ${order.orderNumber} confirmed`);
+    expect(sent[0].subject).toMatch(
+      new RegExp(`^طلبك وصلنا: .*${order.orderNumber}`),
+    );
   });
 
   it('a paid card order gets a payment receipt (and no "confirmed" email before paying)', async () => {
@@ -67,9 +69,10 @@ describe('Outbox relay (e2e)', () => {
     await drainQueues(t.app);
 
     const sent = fakeEmails(t.app).sent;
-    expect(sent.map((e) => [e.to, e.subject])).toEqual([
-      [s.email, `Payment received for ${order.orderNumber}`],
-    ]);
+    expect(sent.map((e) => e.to)).toEqual([s.email]);
+    expect(sent[0].subject).toMatch(
+      new RegExp(`^الدفع تم: .*${order.orderNumber}`),
+    );
   });
 
   it('running the relay again sends nothing twice', async () => {

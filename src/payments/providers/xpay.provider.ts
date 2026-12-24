@@ -59,6 +59,8 @@ export interface XPayOptions {
   baseUrl: string;
   /** The page she comes back to, whether she paid or not. */
   returnUrl: (orderNumber: string) => string;
+  /** Where "back" goes: she left without paying. Default: the same page. */
+  cancelUrl?: (orderNumber: string) => string;
   /**
    * Our payment deadline. The XPay page closes 1 minute earlier, so nobody
    * can pay after we released the stock (config guarantees >= 31).
@@ -99,7 +101,9 @@ export class XPayPaymentProvider implements PaymentProvider {
           type: 'redirect',
           redirect: { url: this.opts.returnUrl(input.orderNumber) },
         },
-        cancelUrl: this.opts.returnUrl(input.orderNumber),
+        cancelUrl: (this.opts.cancelUrl ?? this.opts.returnUrl)(
+          input.orderNumber,
+        ),
         metadata: { orderNumber: input.orderNumber },
         // XPay's minimum is 30.
         expiresAfterMinutes: Math.max(30, this.opts.deadlineMinutes - 1),

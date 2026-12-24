@@ -34,7 +34,7 @@ Both entry points call `enableShutdownHooks()`: on `SIGTERM` the workers stop ta
 
 | Queue | Job names | Added by |
 |-------|-----------|----------|
-| `events` | outbox types (`order.placed`, `order.paid`, `order.refunded`, `order.late_payment_refunded`, `stock.low`, `auth.password_changed`) + `auth.password_reset_requested` | the outbox relay (job id `outbox_<rowId>`); forgot-password directly |
+| `events` | outbox types (`order.placed`, `order.paid`, `order.shipped`, `order.refund_needed`, `order.refunded`, `order.late_payment_refunded`, `stock.low`, `auth.password_changed`) + `auth.password_reset_requested` | the outbox relay (job id `outbox_<rowId>`); forgot-password directly |
 | `emails` | `send` `{ key, to, template, params }` | `EmailsService.enqueue` (job id = key) |
 | `maintenance` | `outbox-relay`, `release-expired-payments`, `reconcile-payments`, `daily-sales-report`, `check-product-summaries` (Phase 6), `clean-uploads` (Phase 7) | the schedules |
 | `images` | `process` `{ uploadId }` (Phase 7, see [12-files.md](./12-files.md)) | `POST /admin/uploads/:id/complete` (job id `upload_<id>`) |
@@ -70,10 +70,16 @@ Registered only when `JOBS_ENABLED` isn't `false` and the role isn't `api`. Test
 
 Templates in [`templates.ts`](../src/emails/templates.ts) return `{ subject, text, html }`. Every user value is HTML-escaped. Money is shown from piasters (`123450` → `1,234.50 EGP`).
 
+**Customers read Egyptian Arabic**, right to left, like the website. Emails for the staff stay in English, like the dashboard.
+
+**Links to the order.** Each email about an order has a button to its page: `PAYMENT_RETURN_URL` + `?order=…` for an account (she logs in), or `#k=…` for a guest. That last one has the secret key of her order in it, so [`order-links.service.ts`](../src/emails/order-links.service.ts) looks it up **just before sending**. It is never in a queue job, because jobs stay in Redis for days. Without `PAYMENT_RETURN_URL` the emails have no button.
+
 | Template | Sent when | To |
 |----------|-----------|----|
 | `order-confirmed` | `order.placed`, **COD only** (card orders are confirmed by their payment) | customer |
 | `order-paid` | `order.paid` | customer |
+| `order-shipped` | `order.shipped` (an admin sets the status) | customer |
+| `refund-needed` | `order.refund_needed`: she cancelled an order that was paid | admins |
 | `order-refunded` | `order.refunded` | customer |
 | `late-payment-refunded` | `order.late_payment_refunded` | customer |
 | `low-stock` | `stock.low` | admins |
