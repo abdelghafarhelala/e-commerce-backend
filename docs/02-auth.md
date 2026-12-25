@@ -22,6 +22,8 @@ Base path: `/auth`
 |--------|------|------|--------|------|-----------------|
 | POST | `/auth/register` | public | 201 | `RegisterDto` (CreateUserDto **without `role`**) | `{ accessToken, refreshToken, user }` |
 | POST | `/auth/login` | public | 200 | `{ email, password }` | `{ accessToken, refreshToken, user }` |
+| GET | `/auth/google` | public | 200 | — | `{ clientId }`; `null` = turned off, show no button |
+| POST | `/auth/google` | public | 200 | `{ code, codeVerifier, redirectUri, nonce }` | `{ accessToken, refreshToken, user }`; logs in **or** makes the account |
 | POST | `/auth/refresh` | public | 201 | `{ refreshToken }` | `{ accessToken, refreshToken }` (**new** refresh token) |
 | POST | `/auth/web/login` | public + header | 200 | `{ email, password }` | `{ accessToken, user }`; the refresh token is in a cookie |
 | POST | `/auth/web/refresh` | cookie + header | 200 | — | `{ accessToken }` and a **new** cookie |
@@ -38,6 +40,43 @@ Base path: `/auth`
 - **Public register always creates `role: user`.** `RegisterDto` has no `role` field (stripped by `whitelist: true`), and `AuthService.register` forces `Role.User` (defense in depth). Admins are created via `POST /users` (admin-only).
 - Wrong email or password → same `401` message: `Invalid email or password` (no leak of which one failed)
 - Password hashing uses the User schema `pre('save')` hook via `UsersService.create`
+
+## Continue with Google
+
+Like a hotel that trusts a passport: we don't check who she is, Google does, and we read its answer.
+
+1. The website sends her to Google with three random texts: `state` (is the answer for this browser?), `nonce` (is it for this login?) and the hash of a `codeVerifier` (PKCE: a stolen code is worth nothing without the text itself).
+2. Google sends her back to the website with a `code`. It works once, for a few minutes.
+3. The website gives it to `POST /auth/google`. Our backend swaps it at Google for her name and email. That needs `GOOGLE_CLIENT_SECRET`, so only the backend can.
+
+**Whose account is it?** (`google-login.service.ts`)
+
+| Google says | We do |
+|---|---|
+| A Google account that came before (`googleId`) | Log in |
+| The email of an account that **proved** its email | Connect both. The password keeps working |
+| The email of an account that **never** proved it | Connect, but remove the old password and end its sessions: maybe a stranger signed up with her email first |
+| An email that isn't Google's own (not `gmail.com`, no company on Google) and has an account | `409 USE_PASSWORD`: Google can't speak for that mailbox today |
+| A new email | A new account: no password, `phone: null` (her first order that isn't a gift fills it), email already verified |
+| A team account | `403 STAFF_USE_PASSWORD` |
+
+Other answers: `400 GOOGLE_FAILED` (start again), `403 GOOGLE_EMAIL_NOT_VERIFIED`, `403 ACCOUNT_BLOCKED`, `404 GOOGLE_OFF`, `502 GOOGLE_UNREACHABLE`.
+
+An account without a password gets one with "forgot password". Until then `DELETE /users/me` answers `409 NO_PASSWORD`.
+
+### Turning it on
+
+Both settings or neither (then there is no button). In [Google Cloud](https://console.cloud.google.com/auth/overview), free:
+
+1. Make a project, for example with the shop's name.
+2. **Google Auth Platform → Get started**: the shop's name, your email, **External**.
+3. **Clients → Create client → Web application**. Under **Authorized redirect URIs**, exactly:
+   - `https://<the website>/api/account/google/back`
+   - `http://localhost:3000/api/account/google/back` (for your own computer)
+4. Put the two values where the backend runs: `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Never in chat or in the code.
+5. **Audience → Publish app**. Before that, only the test users you list there can log in.
+
+A new domain for the website needs its own line in step 3.
 
 ## Sessions (one per device)
 

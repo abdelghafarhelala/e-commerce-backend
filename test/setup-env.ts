@@ -33,6 +33,9 @@ process.env.APP_PUBLIC_URL = 'http://localhost:3001';
 process.env.PASSWORD_RESET_URL = 'http://localhost:3000/reset-password';
 process.env.PAYMENT_RETURN_URL = 'http://localhost:3000/order';
 process.env.EMAIL_VERIFY_URL = 'http://localhost:3000/verify-email';
+// Never the real Google: test/google-login.e2e-spec.ts answers for it.
+process.env.GOOGLE_CLIENT_ID = 'shop.apps.googleusercontent.com';
+process.env.GOOGLE_CLIENT_SECRET = 'a-pretend-secret';
 delete process.env.QUEUE_DASHBOARD_PASSWORD;
 // Files (Phase 7): the local MinIO, but always the test bucket, whatever .env says.
 // test/utils/test-app.ts refuses any bucket that doesn't end in "-test".

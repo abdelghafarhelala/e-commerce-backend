@@ -87,6 +87,12 @@ services:
       - key: PAYMENT_RETURN_URL # the website's /order page
         sync: false
 
+      # "Continue with Google": both or neither (docs/02-auth.md)
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+
       # Payments: XPay in TEST mode (sk_test_...)
       - key: PAYMENT_PROVIDER
         value: xpay

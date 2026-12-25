@@ -116,7 +116,14 @@ export class AuthService {
     // per-email counter stays (it may be an attack from other IPs).
     const [ipEmail] = failures;
     await this.rateLimiter.reset(ipEmail.name, ipEmail.id);
-    // Only after the right password: nobody else learns that it's blocked.
+    return this.letIn(user, client);
+  }
+
+  /**
+   * They proved who they are (a password, or Google). Only now: nobody else
+   * learns that an account is blocked.
+   */
+  async letIn(user: UserDocument, client: ClientInfo) {
     if (user.blockedAt) {
       throw new ApiException(
         HttpStatus.FORBIDDEN,

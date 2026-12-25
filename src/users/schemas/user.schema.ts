@@ -15,6 +15,7 @@ function hidePassword(
 ): Record<string, unknown> {
   delete ret.password;
   delete ret.refreshTokenHash;
+  delete ret.googleId;
   return ret;
 }
 
@@ -32,8 +33,9 @@ export class User {
   })
   email!: string;
 
-  @Prop({ required: true, trim: true })
-  phone!: string;
+  /** null: they came with Google, which doesn't tell us one. */
+  @Prop({ type: String, default: null, trim: true })
+  phone!: string | null;
 
   @Prop({ required: true, trim: true })
   name!: string;
@@ -51,8 +53,13 @@ export class User {
   })
   gender?: Gender;
 
-  @Prop({ required: true, select: false })
-  password!: string;
+  /** Missing: they came with Google. "Forgot password" gives them one. */
+  @Prop({ type: String, select: false })
+  password?: string;
+
+  /** Google's own id of this person, once they came with Google. */
+  @Prop({ type: String })
+  googleId?: string;
 
   /**
    * When the user proved they own `email` (clicked the link). null = not yet.
@@ -87,8 +94,14 @@ export const UserSchema = SchemaFactory.createForClass(User);
 // The dashboard's list of users: newest or oldest first.
 UserSchema.index({ createdAt: -1, _id: -1 });
 
+// One Google account, one customer. Only rows that have one are in it.
+UserSchema.index(
+  { googleId: 1 },
+  { unique: true, partialFilterExpression: { googleId: { $type: 'string' } } },
+);
+
 UserSchema.pre('save', async function () {
-  if (!this.isModified('password')) {
+  if (!this.password || !this.isModified('password')) {
     return;
   }
   this.password = await bcrypt.hash(this.password, SALT_ROUNDS);

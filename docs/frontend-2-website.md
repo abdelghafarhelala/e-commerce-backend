@@ -191,7 +191,7 @@ Each is its own small step. The order can change after we hear from customers.
 | 13 ✅ | Exchanges and returns asked for on the website | `S17` |
 | 14 ✅ | Reviews with fit and the child's height | `S06`, `S33` |
 | 15 ✅ | "كمّلي الطقم", "قوليلي لما يرجع", gift wrap | `S06`, `S04`, `S10` |
-| 16 | Login with Google, mobile wallets (if the payment company has them) | `S21`, `S13` |
+| 16 ✅ | Login with Google. Mobile wallets: not at XPay today | `S21`, `S13` |
 | 17 | The app, in Flutter: you know this part already | `S24` to `S26` |
 
 **Step 12, how it works** (dashboard → Banners):
@@ -224,6 +224,12 @@ A button for something in Part 2 is **not shown** in Part 1. An empty promise is
 - **Complete the set.** In the dashboard, on a product's edit page, you pick up to 3 products that go with it. The product's page shows them with their sizes, and one button puts the whole set in the cart. What is sold out or hidden is skipped by itself.
 - **Tell me when it's back.** On a product's page, she picks the size that is sold out and types her email. Every 5 minutes a job (`send-stock-alerts`) looks at what is in stock again, writes to everyone who waited for it, and deletes their requests. One request is one email. We don't hold a piece for her, and the email says so. Nobody waits longer than half a year, and one address waits for 20 things at most. The dashboard shows how many wait for each size: that is what to order first.
 - **Gift wrap.** Off until you type a price in the dashboard → Shop settings (0 means free). Then the checkout asks "is it a gift?", with some words for the card. The price is part of the total, and the order shows it to the staff. It goes back to her only when the delivery does: when the whole order came back because of our mistake.
+
+**Step 16, how it works:**
+- **Continue with Google.** Under the login and the sign-up. One tap, no password to remember, and no "confirm your email". She comes back to the page she was on, with her cart and the heart she tapped. The button appears when the backend has its two Google settings: see [02-auth.md](./02-auth.md), "Turning it on".
+- **Not inside Facebook, Instagram or TikTok.** Google refuses a login in the little browser inside other apps, so there is no button there. She can still log in with a password, or buy without an account.
+- **No phone number.** Google doesn't tell us one. The checkout asks for it with the address, as always, and her first order that isn't a gift saves it on her account. Until then the dashboard shows "No number".
+- **Mobile wallets are not built.** XPay's documentation (December 2026) has cards, Apple Pay, Fawry and ValU, and no wallets. Its support turns methods on for an account. What they turn on shows up on XPay's own payment page, but try it on staging first: Fawry, for example, is paid later at a kiosk, and our orders wait for a payment only for a short time.
 
 ## Rules for every page
 

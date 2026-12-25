@@ -31,6 +31,8 @@ const EXPECTED: Record<string, Access> = {
   'GET /health/ready': 'public',
   'POST /auth/register': 'public',
   'POST /auth/login': 'public',
+  'GET /auth/google': 'public',
+  'POST /auth/google': 'public', // the code from Google is the proof
   'POST /auth/refresh': 'public', // the refresh token in the body is the proof
   // Web pages (need the X-Web-Client header; the cookie is the proof).
   'POST /auth/web/login': 'public',

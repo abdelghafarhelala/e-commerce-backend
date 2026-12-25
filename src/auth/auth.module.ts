@@ -13,6 +13,8 @@ import { AuthController } from './auth.controller';
 import { RefreshCookie } from './refresh-cookie';
 import { WebAuthController } from './web-auth.controller';
 import { AuthService } from './auth.service';
+import { GoogleClient } from './google-client';
+import { GoogleLoginService } from './google-login.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
 import { PasswordResetService } from './password-reset.service';
@@ -55,6 +57,8 @@ import { JwtStrategy } from './strategies/jwt.strategy';
   controllers: [AuthController, WebAuthController],
   providers: [
     AuthService,
+    GoogleClient,
+    GoogleLoginService,
     AccessRevocationService,
     PasswordResetService,
     OneTimeTokensService,
