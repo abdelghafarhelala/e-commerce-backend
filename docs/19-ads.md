@@ -38,7 +38,34 @@ Each order that must be packed sends an email to `ADMIN_ALERT_EMAILS` (empty: ev
 
 `DASHBOARD_URL` makes the link in it. For a sound on your phone: turn on notifications for this sender in your email app.
 
-**WhatsApp or Telegram later:** a class with the one method of [`StaffNotifier`](../src/staff-news/staff-notifier.ts), and one line in [`jobs.module.ts`](../src/jobs/jobs.module.ts). All of them are told, also when one of them fails; the failed job is tried again, so a notifier must not send the same order number twice.
+### On Telegram too
+
+Free, and it makes a sound on your phone. Three kinds of news go there, always together with the email: a **new order**, an **exchange or return** somebody asks for, and a **refund** you must send. Low stock and the daily report stay emails only.
+
+A *bot* is an account that a program writes with. You make one, and tell our server its *token* (its password).
+
+1. **Make the bot.** In Telegram, search for **@BotFather** (with the blue check mark) and send `/newbot`. Give it a name, then a username that ends in `bot`. It answers with the token, like `123456789:AA...`.
+
+   **Keep the token secret:** whoever has it can write as your bot. Not in a chat, a screenshot or git. If it leaks, send `/revoke` to @BotFather and use the new one.
+2. **Say hello to it.** A bot can't write to you first. Open your bot and press **Start**. For you and a partner: make a group, add the bot, and send `/start@your_bot_username` in the group.
+3. **Find the chat's number.** In an Incognito window, open this address, with your token in it:
+
+   `https://api.telegram.org/bot<TOKEN>/getUpdates`
+
+   Look for `"chat":{"id":123456789`. That number is the chat ID. A group's starts with `-`: copy the minus too. If it says `"result":[]`, send the bot another message and open the page again.
+4. **In Railway > Variables**, add both, then deploy:
+
+   | Name | Value |
+   |---|---|
+   | `TELEGRAM_BOT_TOKEN` | the token |
+   | `TELEGRAM_CHAT_ID` | the number |
+
+   With a token but no chat ID, or a wrongly typed one, the new version doesn't start, and the log says which setting is wrong. To switch Telegram off, delete both.
+5. **Place a cash test order.** The message comes within some seconds. Then cancel the order.
+
+**Nothing came?** The email still comes. In the dashboard's failed jobs, `telegram answered 401` means a wrong token, `chat not found` a wrong number or no **Start**, and `bot was kicked` that it isn't in the group any more. When Telegram turns your group into a "supergroup", its number changes: do step 3 again.
+
+**WhatsApp later:** a class with the one method of [`StaffNotifier`](../src/staff-news/staff-notifier.ts), and one line in [`jobs.module.ts`](../src/jobs/jobs.module.ts). All of them are told, also when one of them fails; the failed job is tried again, so a notifier must not send the same news twice.
 
 ## 4. Only cash
 
