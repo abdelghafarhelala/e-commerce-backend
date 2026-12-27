@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -18,6 +19,7 @@ import { Role } from '../users/enums/role.enum';
 import { AttributesService } from './attributes.service';
 import {
   CreateAttributeValueDto,
+  SizeChartDto,
   UpdateAttributeValueDto,
 } from './dto/attribute-value.dto';
 import { AttributeQueryDto } from './dto/attribute-query.dto';
@@ -91,6 +93,13 @@ export class AttributesController {
     @Body() dto: UpdateAttributeValueDto,
   ) {
     return this.attributesService.updateValue(id, key, dto);
+  }
+
+  /** All heights of the sizes at once: every line is saved, or none. */
+  @Put(':id/size-chart')
+  @ResponseMessage('size chart updated successfully')
+  updateSizeChart(@Param('id') id: string, @Body() dto: SizeChartDto) {
+    return this.attributesService.updateSizeChart(id, dto);
   }
 
   @Delete(':id/values/:key')

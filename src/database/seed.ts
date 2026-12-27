@@ -15,7 +15,6 @@ import { NestFactory } from '@nestjs/core';
 import { getModelToken } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { AppModule } from '../app.module';
-import type { OptionValue } from '../attributes/option-lists';
 import { STARTER_LISTS } from '../attributes/starter-lists';
 import { Attribute } from '../attributes/schemas/attribute.schema';
 import { Category } from '../categories/schemas/category.schema';
@@ -47,16 +46,7 @@ const NORMAL_USERS = 20;
 const PRODUCT_PICTURES = 12;
 
 const COLORS = STARTER_LISTS.color.values;
-/**
- * Usual heights in centimeters, for the sample shop only. A real shop takes
- * them from its supplier: see starter-lists.ts.
- */
-const HEIGHTS = [50, 62, 68, 74, 80, 86, 92, 98, 104, 110, 116, 122];
-const SIZES: OptionValue[] = STARTER_LISTS.size.values.map((size, i) => ({
-  ...size,
-  minHeightCm: HEIGHTS[i],
-  maxHeightCm: HEIGHTS[i + 1],
-}));
+const SIZES = STARTER_LISTS.size.values;
 const BRANDS = Array.from({ length: 25 }, () => faker.company.name());
 
 /**
@@ -204,10 +194,7 @@ async function bootstrap() {
   }
 
   // 3. Attributes (option keys on variants use these slugs).
-  await attributeModel.insertMany([
-    STARTER_LISTS.color,
-    { ...STARTER_LISTS.size, values: SIZES },
-  ]);
+  await attributeModel.insertMany([STARTER_LISTS.color, STARTER_LISTS.size]);
 
   // 3b. Sample pictures (Phase 7, Step 8), through the same path as an
   //     admin's upload: sharp → 3 WebP sizes → the bucket → `uploads`.

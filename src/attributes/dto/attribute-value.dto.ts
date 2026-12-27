@@ -1,5 +1,8 @@
 import { OmitType, PartialType } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsEnum,
   IsInt,
   IsOptional,
@@ -9,6 +12,8 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 import { Trim } from '../../common/validators/trim';
 import { AgeGroup } from '../option-lists';
@@ -69,6 +74,33 @@ export class CreateAttributeValueDto {
   @Min(30)
   @Max(200)
   maxHeightCm?: number | null;
+}
+
+/** One line of the size chart. Both ends, or none (null). */
+export class SizeHeightDto {
+  @IsString()
+  @MaxLength(60)
+  key!: string;
+
+  @ValidateIf((line: SizeHeightDto) => line.minHeightCm !== null)
+  @IsInt()
+  @Min(30)
+  @Max(200)
+  minHeightCm!: number | null;
+
+  @ValidateIf((line: SizeHeightDto) => line.maxHeightCm !== null)
+  @IsInt()
+  @Min(30)
+  @Max(200)
+  maxHeightCm!: number | null;
+}
+
+export class SizeChartDto {
+  @IsArray()
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => SizeHeightDto)
+  sizes!: SizeHeightDto[];
 }
 
 export class UpdateAttributeValueDto extends PartialType(

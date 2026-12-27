@@ -31,7 +31,7 @@ export interface OptionValue {
   hex?: string | null;
   /** Sizes only, like the two below. */
   ageGroup?: AgeGroup | null;
-  /** null: no size chart from the supplier yet. */
+  /** The size chart: which children it fits. null: not known. */
   minHeightCm?: number | null;
   maxHeightCm?: number | null;
 }

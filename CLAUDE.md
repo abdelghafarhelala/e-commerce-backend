@@ -27,6 +27,7 @@ The list, in the order `npm run migrate` runs them (each also has its own script
 | 10 | `npm run migrate:add-size-and-color-lists` | Gives the `size` and `color` attributes their starter lists (11 sizes, 18 colors); makes the attributes if they are missing. A list that has values already is left alone | Website, Step 1 |
 | 11 | `npm run migrate:fill-variant-size-and-color` | Fills `sizeKey`/`colorKey` of variants whose typed text is exactly a listed value. Counts and shows every other text, changes none of them. Needs #10 first | Website, Step 1 |
 | 12 | `npm run migrate:product-choices` | Fills `choices` on products: the sizes and colors that can be picked, each with its own "in stock", for the website's filters. Needs #11 first | Website, Step 2 |
+| 13 | `npm run migrate:fill-size-heights` | Fills the heights (cm) of the starter sizes that have none, from the European size chart. A height the shop typed stays. Needs #10 first | Website, Step 11 |
 
 Notes:
 - New indexes are created by the app on start (Mongoose), but old ones are **never** dropped automatically: that's why #2 exists.

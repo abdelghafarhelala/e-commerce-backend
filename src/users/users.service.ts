@@ -31,6 +31,7 @@ import {
 const OWNED_COLLECTIONS = [
   'sessions',
   'addresses',
+  'children',
   'carts',
   'wishlist_items',
   'one_time_tokens',
@@ -298,8 +299,8 @@ export class UsersService {
    * Soft delete + anonymize, in ONE transaction (decision 5):
    * 1. the row stays (orders, reviews, audit lines point to it), but its
    *    personal data is replaced: the old email can sign up again;
-   * 2. what only matters to the person goes: sessions, addresses, cart,
-   *    wishlist, pending email links;
+   * 2. what only matters to the person goes: sessions, addresses,
+   *    children, cart, wishlist, pending email links;
    * 3. their reviews stay, shown as "Deleted user", without the child's
    *    height.
    * Then every token they still hold stops working.

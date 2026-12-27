@@ -66,8 +66,8 @@ describe('Variants pick a size and a color (e2e)', () => {
     nameAr: '6-9 شهور',
     order: 3,
     ageGroup: '6-12m',
-    minHeightCm: null,
-    maxHeightCm: null,
+    minHeightCm: 69,
+    maxHeightCm: 74,
   };
   const BLUE = {
     key: 'blue',

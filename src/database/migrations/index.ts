@@ -11,6 +11,7 @@ import { migration as dropOldDiscountFields } from './2026-12-22-drop-old-discou
 import { migration as addSizeAndColorLists } from './2026-12-23-add-size-and-color-lists';
 import { migration as fillVariantSizeAndColor } from './2026-12-23-fill-variant-size-and-color';
 import { migration as productChoices } from './2026-12-23-product-choices';
+import { migration as fillSizeHeights } from './2026-12-27-fill-size-heights';
 
 /**
  * Every migration, in the order they run (by id; the runner sorts them too).
@@ -30,4 +31,5 @@ export const MIGRATIONS: Migration[] = [
   addSizeAndColorLists,
   fillVariantSizeAndColor,
   productChoices,
+  fillSizeHeights,
 ];

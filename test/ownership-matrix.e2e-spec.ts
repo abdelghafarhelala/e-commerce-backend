@@ -21,6 +21,7 @@ describe('Ownership matrix (e2e)', () => {
   let b: typeof a;
   let orderNumber: string;
   let variantId: string;
+  let childId: string;
 
   beforeEach(async () => {
     await t.resetDb();
@@ -34,6 +35,13 @@ describe('Ownership matrix (e2e)', () => {
       .checkout(a.token, { addressId: a.addressId, expectedTotal: 15000 })
       .expect(201);
     orderNumber = order.body.data.orderNumber as string;
+    const child = await t
+      .http()
+      .post('/children')
+      .set(bearer(a.token))
+      .send({ name: 'Yassin', birthday: '2026-04-20', heightCm: 71 })
+      .expect(201);
+    childId = child.body.data.id as string;
     await shop.addToCart(a.token, variantId, 2); // a cart that isn't empty
   });
 
@@ -52,6 +60,21 @@ describe('Ownership matrix (e2e)', () => {
         .http()
         .post(`/addresses/${id}/default`)
         .set(asB()),
+      'PATCH child': t
+        .http()
+        .patch(`/children/${childId}`)
+        .set(asB())
+        .send({ name: 'Hacked' }),
+      'measure child': t
+        .http()
+        .put(`/children/${childId}/heights/today`)
+        .set(asB())
+        .send({ cm: 90 }),
+      'DELETE height': t
+        .http()
+        .delete(`/children/${childId}/heights/2026-12-27`)
+        .set(asB()),
+      'DELETE child': t.http().delete(`/children/${childId}`).set(asB()),
       'GET order': t.http().get(`/orders/${orderNumber}`).set(asB()),
       'cancel order': t
         .http()
@@ -100,6 +123,9 @@ describe('Ownership matrix (e2e)', () => {
     expect(addresses.body.data.map((x: { id: string }) => x.id)).not.toContain(
       a.addressId,
     );
+
+    const children = await t.http().get('/children').set(asB()).expect(200);
+    expect(children.body.data).toEqual([]);
 
     const orders = await t.http().get('/orders').set(asB()).expect(200);
     expect(orders.body.data).toEqual([]);

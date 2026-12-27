@@ -93,7 +93,7 @@ Same rhythm as before: **test first, one commit per step, a PR you merge.** When
 
 ### Step 1: Products that know their size and color (backend + dashboard) ✅
 
-> **Backend and dashboard form done.** What the form sends and gets: [05-products.md](./05-products.md), the lists: [06-attributes.md](./06-attributes.md), photos of a color: [12-files.md](./12-files.md). Still open: the **heights in centimeters** of each size, from your supplier's chart.
+> **Backend and dashboard form done.** What the form sends and gets: [05-products.md](./05-products.md), the lists: [06-attributes.md](./06-attributes.md), photos of a color: [12-files.md](./12-files.md). The heights came with Step 11.
 
 - Arabic and English name and description. Girl/boy/both, season.
 - Lists of **sizes** (with centimeters) and **colors** (with both names and the color itself). A product picks from them; nobody types "blu" again.
@@ -127,7 +127,7 @@ Same rhythm as before: **test first, one commit per step, a PR you merge.** When
 - The product page: photos, colors, the ruler with sizes, "which size?" from height and age. Yassin's size is remembered on her phone, without an account.
 - Google and WhatsApp: titles, a photo and a price in shared links, a list of all pages for Google.
 
-**Left for later:** "which size?" from height and age (needs your size chart), and the list of all pages for Google (Step 10).
+**Left for later:** "which size?" (done in Step 11), and the list of all pages for Google (Step 10).
 
 **You learn:** caching pages, and showing a price that is never old.
 
@@ -186,13 +186,20 @@ Each is its own small step. The order can change after we hear from customers.
 
 | | What | Pictures |
 |---|---|---|
-| 11 | **عيالي**: saved children, height marks, "the next size is near" | `S18`, `S19` |
+| 11 ✅ | "Which size?", the size chart, and **عيالي**: saved children, height marks, "the next size is near" | `S07` to `S09`, `S18`, `S19` |
 | 12 ✅ | Banners and occasions edited from the dashboard, with dates | `S01`, `S31` |
 | 13 ✅ | Exchanges and returns asked for on the website | `S17` |
 | 14 ✅ | Reviews with fit and the child's height | `S06`, `S33` |
 | 15 ✅ | "كمّلي الطقم", "قوليلي لما يرجع", gift wrap | `S06`, `S04`, `S10` |
 | 16 ✅ | Login with Google. Mobile wallets: not at XPay today | `S21`, `S13` |
 | 17 | The app, in Flutter: you know this part already | `S24` to `S26` |
+
+**Step 11, how it works:**
+- **The size chart** (dashboard → Attributes → Size → "Size chart"). From and to, in centimeters, for every size, all in one window. It starts with the European numbers (the list is in [06-attributes.md](./06-attributes.md)). The product page, the ruler on the home page and "which size?" all read it.
+- **Which size?** On the product page, also without an account: she types the height, or picks the age. The answer can be chosen with one tap.
+- **عيالي** (in her account). A first name, a birthday, and the height if she knows it. Each child has their size, a button to everything in it, and a ruler with the heights over time. On a product page she sees which size is for which child.
+- **"The next size is near".** The last height plus what children of this age usually grow (the tables of the World Health Organization). We say it about two months before. After 3 months (6 from the age of two) we ask her to measure again.
+- **Private.** The staff can not see the children, not even an admin. She deletes them whenever she wants, and they go with the account.
 
 **Step 12, how it works** (dashboard → Banners):
 - **Two places.** The *big banner* on top, one at a time. *Occasions*: smaller cards under "لكل مناسبة", at most six.

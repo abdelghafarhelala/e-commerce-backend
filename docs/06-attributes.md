@@ -44,7 +44,18 @@ One value:
 
 Shoppers read both lists, without a login, from `GET /store/filters` ([05-products.md](./05-products.md)).
 
-The starter sizes have **no heights**: they come from the supplier's size chart, not from us.
+The starter sizes come **with heights**: the European size chart, where the number in "size 74" is the tallest child it fits. [C&A](https://www.c-and-a.com/eu/en/shop/baby-clothes-sizes) and [Lidl](https://www.lidl.ie/c/baby-sizes-how-to-find-the-right-size/s10069448) print the same centimeters up to 3 years, and Name It goes on to 122. Your supplier's own chart comes first: change the numbers in the dashboard.
+
+| Size | cm | Size | cm |
+|---|---|---|---|
+| 0-3 months | 50-62 | 2-3 years | 93-98 |
+| 3-6 months | 63-68 | 3-4 years | 99-104 |
+| 6-9 months | 69-74 | 4-5 years | 105-110 |
+| 9-12 months | 75-80 | 5-6 years | 111-116 |
+| 12-18 months | 81-86 | 6-7 years | 117-122 |
+| 18-24 months | 87-92 | | |
+
+Shoppers read them from `GET /store/sizes` ([18-children.md](./18-children.md)).
 
 ## Auth
 
@@ -67,9 +78,10 @@ Base: `/attributes`
 | DELETE | `/attributes/:id` | admin delete |
 | POST | `/attributes/:id/values` | add a size or a color |
 | PATCH | `/attributes/:id/values/:key` | change one (not its `key`) |
+| PUT | `/attributes/:id/size-chart` | `{ sizes: [{ key, minHeightCm, maxHeightCm }] }`: many heights at once, all or nothing. A size you leave out stays |
 | DELETE | `/attributes/:id/values/:key` | only if no product uses it |
 
-The three `values` routes answer with the whole attribute.
+The `values` and `size-chart` routes answer with the whole attribute.
 
 ```http
 POST /attributes/<id of Size>/values
