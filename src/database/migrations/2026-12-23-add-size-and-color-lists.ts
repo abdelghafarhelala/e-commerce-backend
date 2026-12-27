@@ -4,8 +4,8 @@
  * name and its slug; a missing one is made.
  *
  * It adds a list only where there is none: a second run changes nothing, and
- * never brings back a color the shop removed. The heights stay empty: they
- * come from the supplier. The version that ran before ignores the new fields,
+ * never brings back a color the shop removed. The heights come with
+ * them (Step 11; before that, they were empty). The version that ran before ignores the new fields,
  * so it may still be running.
  *
  *   npm run migrate                              # with every other pending migration

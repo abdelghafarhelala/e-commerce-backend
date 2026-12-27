@@ -44,13 +44,13 @@ describe('the starter lists', () => {
     },
   );
 
-  it('every color has a real hex; no size has invented centimeters', () => {
+  it('every color has a real hex; every size has a height', () => {
     for (const { hex } of STARTER_LISTS.color.values) {
       expect(hex).toMatch(/^#[0-9A-F]{6}$/);
     }
     for (const size of STARTER_LISTS.size.values) {
       expect(size.ageGroup).toBeTruthy();
-      expect(size).not.toHaveProperty('minHeightCm');
+      expect(size.minHeightCm).toBeGreaterThan(0);
     }
   });
 });

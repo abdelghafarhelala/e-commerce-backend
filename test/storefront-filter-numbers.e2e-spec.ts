@@ -53,8 +53,8 @@ describe('The numbers beside the filters (e2e)', () => {
       nameAr: '6-9 شهور',
       order: 3,
       ageGroup: '6-12m',
-      minHeightCm: null,
-      maxHeightCm: null,
+      minHeightCm: 69,
+      maxHeightCm: 74,
       count: 0,
     });
     expect(answer.colors.find(({ key }) => key === 'light-blue')).toEqual({

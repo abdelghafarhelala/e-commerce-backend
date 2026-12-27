@@ -60,8 +60,8 @@ describe('The lists of sizes and colors (e2e)', () => {
       order: 3,
       hex: null,
       ageGroup: '6-12m',
-      minHeightCm: null,
-      maxHeightCm: null,
+      minHeightCm: 69,
+      maxHeightCm: 74,
     });
     expect((await read('color')).values[0]).toMatchObject({
       key: 'white',

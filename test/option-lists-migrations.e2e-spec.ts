@@ -51,14 +51,14 @@ describe('Migrations: the lists, and the variants that use them (e2e)', () => {
       expect(sizes.values).toHaveLength(STARTER_LISTS.size.values.length);
       expect(shade).toMatchObject({ slug: 'shade', kind: 'color' });
       expect(material).not.toHaveProperty('kind');
-      // No supplier's chart yet: empty, not invented.
+      // With the European size chart, for the shop to change.
       const admin = await t.loginAsAdmin();
       const res = await t
         .http()
         .get(`/attributes/${String(size)}`)
         .set(bearer(admin))
         .expect(200);
-      expect(res.body.data.values[0].minHeightCm).toBeNull();
+      expect(res.body.data.values[0].minHeightCm).toBe(50);
     });
 
     it('makes them in an empty database, and the app can change them', async () => {

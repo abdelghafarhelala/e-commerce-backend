@@ -8,6 +8,7 @@ import { AttributesModule } from './attributes/attributes.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { CartModule } from './cart/cart.module';
+import { ChildrenModule } from './children/children.module';
 import { CouponsModule } from './coupons/coupons.module';
 import { ReviewsModule } from './reviews/reviews.module';
 import { WishlistModule } from './wishlist/wishlist.module';
@@ -82,6 +83,7 @@ import { UsersModule } from './users/users.module';
     ReviewsModule,
     WishlistModule,
     AddressesModule,
+    ChildrenModule,
     OrdersModule,
     ShopSettingsModule,
     BannersModule,

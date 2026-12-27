@@ -19,6 +19,7 @@ import { CacheService } from '../cache/cache.service';
 import { ProductSummaryService } from '../products/product-summary.service';
 import {
   CreateAttributeValueDto,
+  SizeChartDto,
   UpdateAttributeValueDto,
 } from './dto/attribute-value.dto';
 import {
@@ -232,6 +233,23 @@ export class AttributesService {
         );
       }
       return attribute.values.map((v) => (v.key === key ? next : v));
+    });
+  }
+
+  /** The lines it names get their heights. A size it leaves out stays. */
+  updateSizeChart(id: string, { sizes }: SizeChartDto): Promise<Attribute> {
+    return this.changeValues(id, (attribute) => {
+      for (const { key } of sizes) this.valueOf(attribute, key);
+      return attribute.values.map((value) => {
+        const line = sizes.find(({ key }) => key === value.key);
+        return line
+          ? {
+              ...value,
+              minHeightCm: line.minHeightCm,
+              maxHeightCm: line.maxHeightCm,
+            }
+          : value;
+      });
     });
   }
 

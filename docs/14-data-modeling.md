@@ -46,7 +46,7 @@ A coupon is `{ code, type: 'percent' | 'fixed', value, minSubtotal, maxDiscount,
 **Users** are never removed: orders, reviews and the audit log point to them. Deleting a user, in one transaction:
 
 1. keeps the row, with `deletedAt`, email `deleted-<id>@deleted.invalid`, name `Deleted user`, no phone, no password;
-2. removes their sessions, addresses, cart, wishlist and pending email links;
+2. removes their sessions, addresses, children, cart, wishlist and pending email links;
 3. shows their reviews as "Deleted user" (`authorName: null` for shoppers), and removes the child's height from them.
 
 Then every token they hold stops working. Login, refresh, forgot-password and the admin user list all skip deleted users. The old email can sign up again. The admin order view shows `customer: { name: 'Deleted user', email: null, deleted: true }` for a deleted user, and for orders of users removed before Phase 9.
