@@ -113,6 +113,20 @@ describe('Login with Google (e2e)', () => {
     expect(await users().countDocuments()).toBe(1);
   });
 
+  it('the other tap made the account between our two questions', async () => {
+    const first = await enter().expect(200);
+    // As it was a moment before: nobody with this Google account yet.
+    const looked = jest
+      .spyOn(users(), 'findOne')
+      .mockReturnValueOnce({ exec: () => Promise.resolve(null) } as any);
+    try {
+      const second = await enter().expect(200);
+      expect(second.body.data.user.id).toBe(first.body.data.user.id);
+    } finally {
+      looked.mockRestore();
+    }
+  });
+
   it('joins the account with the same proven email: the password still works', async () => {
     const shopper = shopperSignUp();
     const { user } = await t.app

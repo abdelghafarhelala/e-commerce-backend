@@ -59,6 +59,8 @@ export class GoogleLoginService {
     const sameEmail = await this.users
       .findOne({ email: account.email, ...NOT_DELETED })
       .exec();
+    // Another tap made it since the question above: it's this same account.
+    if (sameEmail?.googleId === account.id) return allowed(sameEmail);
     if (sameEmail) return this.connect(allowed(sameEmail), account);
 
     return this.users.create({
