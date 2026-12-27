@@ -4,7 +4,8 @@
  * - Deterministic: faker.seed(42) => everyone gets the same data.
  * - Idempotent: wipes the seeded collections first, so running it twice
  *   gives the same result.
- * - Refuses to run when NODE_ENV=production.
+ * - Refuses to run when NODE_ENV=production, and on a database with orders,
+ *   or with products or accounts it didn't make (seed-guard.ts).
  *
  * See docs/phase-0-dev-environment.md (Step 5) for the problems this solves.
  */
@@ -12,8 +13,8 @@ import { faker } from '@faker-js/faker';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { getModelToken } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
+import { Connection, Model, Types } from 'mongoose';
 import { AppModule } from '../app.module';
 import { STARTER_LISTS } from '../attributes/starter-lists';
 import { Attribute } from '../attributes/schemas/attribute.schema';
@@ -39,6 +40,7 @@ import { User } from '../users/schemas/user.schema';
 import { seedSampleImages } from './seed-images';
 import { MigrationRunner } from './migration-runner';
 import { MIGRATIONS } from './migrations';
+import { assertSeedable, markAsSeeded } from './seed-guard';
 
 const BATCH_SIZE = 500;
 const NORMAL_USERS = 20;
@@ -136,6 +138,9 @@ async function bootstrap() {
     throw new Error('Refusing to seed when NODE_ENV=production');
   }
 
+  const db = app.get<Connection>(getConnectionToken()).db!;
+  await assertSeedable(db);
+
   const productCount = Number(config.get('SEED_PRODUCTS') ?? 1000);
   const adminEmail =
     config.get<string>('SEED_ADMIN_EMAIL') ?? 'admin@example.com';
@@ -160,6 +165,12 @@ async function bootstrap() {
   const started = Date.now();
 
   // 1. Wipe: children before parents.
+  // The products' ids are made now, so that the mark can name them.
+  const productIds = Array.from(
+    { length: productCount },
+    () => new Types.ObjectId(),
+  );
+  await markAsSeeded(db, productIds);
   console.log(`Wiping database "${userModel.db.name}"...`);
   await movementModel.deleteMany({});
   await variantModel.deleteMany({});
@@ -260,7 +271,7 @@ async function bootstrap() {
   const movements: Record<string, unknown>[] = [];
 
   for (let i = 0; i < productCount; i++) {
-    const productId = new Types.ObjectId();
+    const productId = productIds[i];
     const name = productName();
     // Suffix with the index: faker WILL repeat names => duplicate slug/SKU (E11000).
     // Arabic names slugify to "", so they fall back to "product".
