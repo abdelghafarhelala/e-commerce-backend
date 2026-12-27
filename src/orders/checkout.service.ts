@@ -59,6 +59,8 @@ import { computeTotals } from './totals';
 
 /** Decision 8: open cash-on-delivery orders one customer may have at once. */
 export const MAX_OPEN_COD_ORDERS = 3;
+/** Orders that wait for a payment at a kiosk: they hold stock for a day. */
+export const MAX_OPEN_VOUCHERS = 3;
 /** "Open": placed, not yet shipped, delivered or cancelled. */
 const OPEN_COD_STATUSES = [OrderStatus.Pending, OrderStatus.Confirmed];
 /** Pieces in one cash order without an account. */
@@ -218,6 +220,8 @@ export class CheckoutService {
     const address = await buyer.address();
     if (dto.paymentMethod === PaymentMethod.CashOnDelivery) {
       await this.assertFewOpenOrders(userId, address.phone);
+    } else {
+      await this.assertFewVouchers(userId, address.phone);
     }
     const delivery = await this.delivery.forOrder(address.governorate);
 
@@ -553,9 +557,7 @@ export class CheckoutService {
     phone: string,
   ): Promise<void> {
     const open = await this.orderModel.countDocuments({
-      ...(userId
-        ? { user: userId }
-        : { 'shippingAddress.phone': { $in: mobileForms(phone) } }),
+      ...this.ordersOf(userId, phone),
       paymentMethod: PaymentMethod.CashOnDelivery,
       status: { $in: OPEN_COD_STATUSES },
     });
@@ -567,6 +569,32 @@ export class CheckoutService {
       // Anybody can type anybody's mobile: then we don't say how many.
       userId ? { open, max: MAX_OPEN_COD_ORDERS } : undefined,
     );
+  }
+
+  /** The same limit for orders that wait for their Fawry number to be paid. */
+  private async assertFewVouchers(
+    userId: Types.ObjectId | null,
+    phone: string,
+  ): Promise<void> {
+    const open = await this.orderModel.countDocuments({
+      ...this.ordersOf(userId, phone),
+      status: OrderStatus.AwaitingPayment,
+      voucher: { $ne: null },
+    });
+    if (open < MAX_OPEN_VOUCHERS) return;
+    throw new ApiException(
+      HttpStatus.CONFLICT,
+      'TOO_MANY_UNPAID_ORDERS',
+      'Too many orders are waiting for their payment. Please pay one, or cancel one.',
+      userId ? { open, max: MAX_OPEN_VOUCHERS } : undefined,
+    );
+  }
+
+  /** Without an account, all orders for one mobile. */
+  private ordersOf(userId: Types.ObjectId | null, phone: string) {
+    return userId
+      ? { user: userId }
+      : { 'shippingAddress.phone': { $in: mobileForms(phone) } };
   }
 
   /** Copies what the order must remember, read fresh from the catalog. */

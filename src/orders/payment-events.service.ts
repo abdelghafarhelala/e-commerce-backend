@@ -1,11 +1,16 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { ClientSession, Connection, Model } from 'mongoose';
 import { CouponsService } from '../coupons/coupons.service';
 import { OutboxService } from '../outbox/outbox.service';
 import { PaymentAttemptsService } from '../payments/payment-attempts.service';
-import type { PaymentEvent, ProviderName } from '../payments/payment-provider';
+import type {
+  PaymentEvent,
+  ProviderName,
+  Voucher,
+} from '../payments/payment-provider';
 import {
   PaymentStatus,
   paymentStatusesBefore,
@@ -35,6 +40,12 @@ import { ReturnRefundsService } from './returns/return-refunds.service';
 import { OrdersService, SYSTEM_ACTOR } from './orders.service';
 import { Order, OrderDocument } from './schemas/order.schema';
 import { ProductSummaryService } from '../products/product-summary.service';
+
+const HOUR = 60 * 60_000;
+/** Her money needs a moment to be reported, also in the last minute. */
+const VOUCHER_GRACE_MS = 5 * 60_000;
+/** The provider sends a message when she paid: we rarely need to ask. */
+export const ASK_ABOUT_VOUCHER_EVERY_MS = HOUR;
 
 export interface EventOutcome {
   result: WebhookEventResult | 'duplicate';
@@ -77,6 +88,8 @@ const isDuplicateEvent = (error: unknown) => {
  */
 @Injectable()
 export class PaymentEventsService {
+  private readonly voucherMs: number;
+
   constructor(
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(WebhookEvent.name)
@@ -95,7 +108,10 @@ export class PaymentEventsService {
     private readonly outbox: OutboxService,
     private readonly coupons: CouponsService,
     private readonly summaries: ProductSummaryService,
-  ) {}
+    config: ConfigService,
+  ) {
+    this.voucherMs = Number(config.getOrThrow('PAYMENT_VOUCHER_HOURS')) * HOUR;
+  }
 
   /** A request with a bad signature: keep it (attack detection), do nothing. */
   async recordRejected(provider: string, payload: unknown, note: string) {
@@ -207,6 +223,10 @@ export class PaymentEventsService {
             ...(event.providerTransactionId
               ? { providerTransactionId: event.providerTransactionId }
               : {}),
+            ...(event.voucher && {
+              voucher: event.voucher,
+              askAgainAt: new Date(Date.now() + ASK_ABOUT_VOUCHER_EVERY_MS),
+            }),
           },
         },
         { returnDocument: 'after', session },
@@ -222,7 +242,63 @@ export class PaymentEventsService {
     if (next === PaymentStatus.Refunded) {
       return this.onRefunded(moved, session);
     }
+    if (next === PaymentStatus.Pending && event.voucher) {
+      return this.onVoucher(moved, event.voucher, session);
+    }
+    if (next === PaymentStatus.Failed && moved.voucher) {
+      await this.dropVoucher(moved, session);
+    }
     return processed();
+  }
+
+  /** She has a number to pay with: the order shows it, and waits for her. */
+  private async onVoucher(
+    payment: PaymentDocument,
+    { reference, expiresAt }: Voucher,
+    session: ClientSession,
+  ): Promise<Decision> {
+    const order = await this.orderModel
+      .findOne({ _id: payment.order, status: OrderStatus.AwaitingPayment })
+      .session(session)
+      .exec();
+    if (!order) {
+      return flagged('a number to pay with, for an order that waits no more');
+    }
+    // Counted from the order, not from now: a new number on another try
+    // must not hold the stock for another day.
+    const latest = order.createdAt.getTime() + this.voucherMs;
+    const payBy = new Date(Math.min(expiresAt?.getTime() ?? latest, latest));
+    await this.orderModel.updateOne(
+      { _id: order._id },
+      {
+        $set: { voucher: { reference, payBy } },
+        // $max: never earlier than it was.
+        $max: {
+          paymentDeadline: new Date(payBy.getTime() + VOUCHER_GRACE_MS),
+        },
+      },
+      { session },
+    );
+    const { orderNumber } = order;
+    await this.outbox.add(
+      'order.voucher_ready',
+      { orderNumber },
+      session,
+      `order.voucher_ready:${orderNumber}:${reference}`,
+    );
+    return processed();
+  }
+
+  /** Its number works no more. A number of another try stays. */
+  private async dropVoucher(
+    { order, voucher }: PaymentDocument,
+    session: ClientSession,
+  ) {
+    await this.orderModel.updateOne(
+      { _id: order, 'voucher.reference': voucher?.reference },
+      { $set: { voucher: null } },
+      { session },
+    );
   }
 
   private async onSucceeded(
@@ -253,6 +329,8 @@ export class PaymentEventsService {
               paymentStatus: OrderPaymentStatus.Paid,
               paidAt: event.occurredAt,
               paymentDeadline: null,
+              // Paid in another way after all: no number any more.
+              ...(!payment.voucher && { voucher: null }),
             },
             $push: {
               statusHistory: this.ordersService.historyEntry(

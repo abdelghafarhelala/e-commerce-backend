@@ -1,7 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { integerMinorUnits } from '../../common/validators/money';
-import type { ProviderName } from '../payment-provider';
+import type { ProviderName, Voucher } from '../payment-provider';
 import { PaymentStatus } from '../payment-state';
 
 export type PaymentDocument = HydratedDocument<Payment>;
@@ -18,6 +18,7 @@ export type PaymentDocument = HydratedDocument<Payment>;
     virtuals: true,
     transform: (_doc, ret: Record<string, unknown>) => {
       delete ret.idempotencyKey;
+      delete ret.askAgainAt;
       return ret;
     },
   },
@@ -61,6 +62,23 @@ export class Payment {
   /** When the provider last told us something about this attempt. */
   @Prop({ type: Date, default: null })
   lastEventAt!: Date | null;
+
+  /** She pays later with this number (Fawry). */
+  @Prop({
+    type: new MongooseSchema(
+      {
+        reference: { type: String, required: true },
+        expiresAt: { type: Date, default: null },
+      },
+      { _id: false },
+    ),
+    default: null,
+  })
+  voucher!: Voucher | null;
+
+  /** Reconciliation asks the provider again after this. null: any time. */
+  @Prop({ type: Date, default: null })
+  askAgainAt!: Date | null;
 
   /** Ours: the same key never creates a second attempt (or session). */
   @Prop({ required: true })

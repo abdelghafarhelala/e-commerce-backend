@@ -7,6 +7,7 @@ import {
   PaymentProvider,
   PaymentProviderError,
   RefundInput,
+  Voucher,
   WebhookRequest,
 } from '../payment-provider';
 import { hmacHex, safeEqualHex } from './signature';
@@ -20,6 +21,8 @@ import { hmacHex, safeEqualHex } from './signature';
  *   HMAC-SHA256(whsec, `${t}.${rawBody}`), max 5 minutes old.
  * - Pay only when paymentStatus === 'paid' ("complete" alone can be an
  *   unpaid Fawry reference).
+ * - Fawry: the session is complete but unpaid, and carries the number she
+ *   pays later. Then async_payment_succeeded or async_payment_failed comes.
  * - Refunds: POST /refunds by paymentIntentId, with an Idempotency-Key.
  *   Refund events carry no session id, so they're matched by payment intent.
  */
@@ -34,6 +37,14 @@ interface XPaySession {
   amountTotal: number;
   url?: string;
   paymentIntentId?: string | null;
+  paymentIntent?: {
+    nextAction?: {
+      displayVoucherDetails?: {
+        reference?: string | number;
+        expiresAt?: string | null;
+      } | null;
+    } | null;
+  } | null;
 }
 
 interface XPayRefund {
@@ -66,6 +77,11 @@ export interface XPayOptions {
    * can pay after we released the stock (config guarantees >= 31).
    */
   deadlineMinutes: number;
+  /**
+   * What XPay's page offers. Each one must be on in XPay's own settings too,
+   * or XPay refuses the whole session.
+   */
+  methods: string[];
   /** Clock, replaceable in tests. */
   now?: () => number;
 }
@@ -104,6 +120,7 @@ export class XPayPaymentProvider implements PaymentProvider {
         cancelUrl: (this.opts.cancelUrl ?? this.opts.returnUrl)(
           input.orderNumber,
         ),
+        paymentMethodTypes: this.opts.methods,
         metadata: { orderNumber: input.orderNumber },
         // XPay's minimum is 30.
         expiresAfterMinutes: Math.max(30, this.opts.deadlineMinutes - 1),
@@ -218,6 +235,7 @@ export class XPayPaymentProvider implements PaymentProvider {
     eventId: string,
     occurredAt: Date,
   ): PaymentEvent {
+    const voucher = status === 'pending' ? voucherOf(session) : null;
     return {
       eventId,
       providerRef: session.id,
@@ -226,6 +244,7 @@ export class XPayPaymentProvider implements PaymentProvider {
       amount: session.amountTotal,
       currency: session.currency.toUpperCase(),
       occurredAt,
+      ...(voucher && { voucher }),
     };
   }
 
@@ -275,4 +294,17 @@ function sessionStatus(session: XPaySession): PaymentEventStatus {
     return 'succeeded';
   }
   return session.status === 'expired' ? 'failed' : 'pending';
+}
+
+/** The Fawry number of a session that waits for its money. */
+function voucherOf(session: XPaySession): Voucher | null {
+  const details = session.paymentIntent?.nextAction?.displayVoucherDetails;
+  if (!details?.reference) {
+    return null;
+  }
+  const expiresAt = new Date(details.expiresAt ?? NaN);
+  return {
+    reference: String(details.reference),
+    expiresAt: Number.isNaN(expiresAt.getTime()) ? null : expiresAt,
+  };
 }

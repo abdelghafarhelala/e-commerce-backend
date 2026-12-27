@@ -1,17 +1,23 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { Connection, Model } from 'mongoose';
+import { Connection, Model, Types } from 'mongoose';
 import {
   PAYMENT_PROVIDER,
   type PaymentProvider,
 } from '../payments/payment-provider';
-import { OPEN_PAYMENT_STATUSES } from '../payments/payment-state';
+import {
+  OPEN_PAYMENT_STATUSES,
+  PaymentStatus,
+} from '../payments/payment-state';
 import { Payment, PaymentDocument } from '../payments/schemas/payment.schema';
 import { WebhookEventResult } from '../payments/schemas/webhook-event.schema';
 import { DEADLINE_REASON, OrderStatus } from './order-state';
 import { OrdersService, SYSTEM_ACTOR } from './orders.service';
-import { PaymentEventsService } from './payment-events.service';
+import {
+  ASK_ABOUT_VOUCHER_EVERY_MS,
+  PaymentEventsService,
+} from './payment-events.service';
 import { Order, OrderDocument } from './schemas/order.schema';
 
 /**
@@ -46,7 +52,7 @@ export class PaymentJobsService {
     const due = await this.orderModel
       .find(
         { status: OrderStatus.AwaitingPayment, paymentDeadline: { $lt: now } },
-        { _id: 1 },
+        { _id: 1, voucher: 1 },
       )
       .sort({ paymentDeadline: 1 })
       .limit(batch)
@@ -54,7 +60,11 @@ export class PaymentJobsService {
       .exec();
 
     let released = 0;
-    for (const { _id } of due) {
+    for (const { _id, voucher } of due) {
+      // She may have paid at the kiosk, and the message about it got lost.
+      if (voucher) {
+        await this.askAboutOrder(_id, now);
+      }
       try {
         const done = await this.connection.transaction(async (session) => {
           // Re-read inside the transaction: it may have been paid meanwhile.
@@ -85,6 +95,16 @@ export class PaymentJobsService {
     return released;
   }
 
+  private async askAboutOrder(order: Types.ObjectId, now: Date) {
+    const open = await this.paymentModel
+      .find({ order, status: { $in: OPEN_PAYMENT_STATUSES } })
+      .lean()
+      .exec();
+    for (const payment of open) {
+      await this.ask(payment, now);
+    }
+  }
+
   /**
    * Webhooks get lost (deploys, tunnel URL changed, provider incidents).
    * Ask the provider about attempts that have been open too long, and push
@@ -99,6 +119,8 @@ export class PaymentJobsService {
         provider: this.provider.name,
         status: { $in: OPEN_PAYMENT_STATUSES },
         createdAt: { $lt: new Date(now.getTime() - this.reconcileAfterMs) },
+        // Waiting for a kiosk can take a day: those not every 5 minutes.
+        $or: [{ askAgainAt: null }, { askAgainAt: { $lte: now } }],
       })
       .sort({ createdAt: 1 })
       .limit(batch)
@@ -107,29 +129,52 @@ export class PaymentJobsService {
 
     let changed = 0;
     for (const payment of stale) {
-      try {
-        const event = await this.provider.fetchStatus(payment.providerRef);
-        if (!event || event.status === 'pending') {
-          continue; // nothing final yet: ask again next run
-        }
-        const outcome = await this.paymentEvents.handle(
-          this.provider.name,
-          {
-            ...event,
-            providerRef: payment.providerRef,
-            eventId: `reconcile:${payment.providerRef}:${event.status}`,
-          },
-          { source: 'reconciliation', event },
-        );
-        if (outcome.result === WebhookEventResult.Processed) {
-          changed++;
-        }
-      } catch (error) {
-        this.logger.warn(
-          `reconcile of ${payment.providerRef} failed: ${String(error)}`,
-        );
+      if (await this.ask(payment, now)) {
+        changed++;
       }
     }
     return changed;
+  }
+
+  /** One question to the provider. true: something changed. */
+  private async ask(
+    payment: Payment & { _id: Types.ObjectId },
+    now: Date,
+  ): Promise<boolean> {
+    const { providerRef } = payment;
+    try {
+      const event = await this.provider.fetchStatus(providerRef);
+      // She got a number, and we were never told.
+      const isNewVoucher =
+        !!event?.voucher && payment.status === PaymentStatus.Created;
+      if (!event || (event.status === 'pending' && !isNewVoucher)) {
+        if (payment.voucher) {
+          await this.paymentModel.updateOne(
+            { _id: payment._id },
+            {
+              $set: {
+                askAgainAt: new Date(
+                  now.getTime() + ASK_ABOUT_VOUCHER_EVERY_MS,
+                ),
+              },
+            },
+          );
+        }
+        return false; // nothing final yet: ask again next run
+      }
+      const outcome = await this.paymentEvents.handle(
+        this.provider.name,
+        {
+          ...event,
+          providerRef,
+          eventId: `reconcile:${providerRef}:${event.status}`,
+        },
+        { source: 'reconciliation', event },
+      );
+      return outcome.result === WebhookEventResult.Processed;
+    } catch (error) {
+      this.logger.warn(`reconcile of ${providerRef} failed: ${String(error)}`);
+      return false;
+    }
   }
 }

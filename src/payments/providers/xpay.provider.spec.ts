@@ -17,6 +17,7 @@ describe('XPayPaymentProvider', () => {
     returnUrl: (n) => `https://shop.test/payments/return?order=${n}`,
     cancelUrl: (n) => `https://shop.test/payments/return?order=${n}&back=1`,
     deadlineMinutes: 31,
+    methods: ['card', 'fawry'],
     now: () => now * 1000,
   });
 
@@ -99,6 +100,37 @@ describe('XPayPaymentProvider', () => {
         map('checkout.session.completed', session({ paymentStatus: 'unpaid' }))
           ?.status,
       ).toBe('pending');
+    });
+
+    it('a Fawry number -> pending, with the number and until when it works', () => {
+      const voucher = (details: Record<string, unknown> | null) =>
+        map(
+          'checkout.session.completed',
+          session({
+            paymentStatus: 'unpaid',
+            paymentIntent: {
+              id: 'pi_test_1',
+              nextAction: details && { displayVoucherDetails: details },
+            },
+          }),
+        )?.voucher;
+      expect(
+        voucher({
+          reference: '987654321',
+          expiresAt: '2026-12-15T10:00:00.000Z',
+          instructions: 'x',
+        }),
+      ).toEqual({
+        reference: '987654321',
+        expiresAt: new Date('2026-12-15T10:00:00.000Z'),
+      });
+      // Without a day we can read, our own limit counts.
+      expect(voucher({ reference: 987654321, expiresAt: 'soon' })).toEqual({
+        reference: '987654321',
+        expiresAt: null,
+      });
+      expect(voucher({ reference: '' })).toBeUndefined();
+      expect(voucher(null)).toBeUndefined();
     });
 
     it('async success, async failure and expiry', () => {
@@ -219,6 +251,7 @@ describe('XPayPaymentProvider', () => {
           'https://shop.test/payments/return?order=ORD-2026-000001&back=1',
         metadata: { orderNumber: 'ORD-2026-000001' },
         expiresAfterMinutes: 30,
+        paymentMethodTypes: ['card', 'fawry'],
       });
     });
 
@@ -230,6 +263,7 @@ describe('XPayPaymentProvider', () => {
           baseUrl: 'https://api.xpay.app',
           returnUrl: (n) => `https://shop.test/payments/return?order=${n}`,
           deadlineMinutes,
+          methods: ['card'],
         }).createPayment({
           orderNumber: 'ORD-1',
           amount: 100,

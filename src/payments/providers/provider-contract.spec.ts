@@ -122,6 +122,7 @@ function xpayHarness(): Harness {
     baseUrl: 'https://api.xpay.app',
     returnUrl: (n: string) => `https://shop.test/payments/return?order=${n}`,
     deadlineMinutes: 31,
+    methods: ['card', 'fawry'],
     now: () => now * 1000,
   });
   const type = {

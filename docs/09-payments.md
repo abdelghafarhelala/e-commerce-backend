@@ -28,6 +28,7 @@ The payments module knows **how to talk to the provider**. The orders module dec
 - `status` can start at **`awaiting_payment`** (card). Only a verified payment moves it to `pending`; an admin `PATCH .../status` to `pending` is refused (`409 INVALID_STATUS_TRANSITION`).
 - `paymentStatus`: `unpaid` → `paid` → `refund_pending` → `refunded`. Separate from `status`: a cancelled order can still be `paid` (until refunded).
 - `paymentDeadline` (card orders while unpaid, else `null`), `paidAt`.
+- `voucher` (`{ reference, payBy }` or `null`): she chose Fawry and pays later with this number. See "Fawry".
 
 ### `payments`: one document per **attempt**
 `order`, `orderNumber`, `provider`, `providerRef` (the provider's session id), `providerTransactionId` (set once paid; needed for refunds), `amount` (= `order.total`), `currency`, `status`, `checkoutUrl`, `lastEventAt`, `idempotencyKey` (hidden in JSON).
@@ -115,6 +116,22 @@ Money arrives for a cancelled order:
 5. Still `unpaid` after a minute: show "We're confirming your payment, we'll notify you" and let the order screen refresh later (reconciliation may confirm it a few minutes later).
 6. Show `paymentDeadline` on unpaid orders: "Unpaid orders are cancelled after 15 minutes."
 7. Refund states to display: `refund_pending` "Refund in progress", `refunded` "Refunded".
+
+## Fawry: paying later with a number
+On XPay's page she picks Fawry, gets a **number**, and pays it at a kiosk or in the Fawry app, hours later. In our code such a number is a **voucher**.
+
+1. XPay sends `checkout.session.completed` with `paymentStatus: "unpaid"` and the number. For us that is `pending` + `PaymentEvent.voucher`.
+2. The order gets `voucher: { reference, payBy }`, and `paymentDeadline` moves to `payBy` + 5 minutes. `payBy` is when the number stops working, and never more than `PAYMENT_VOUCHER_HOURS` (24) after the order was **placed**: a new number on another try doesn't start the time again. She gets the email `order-voucher`.
+3. She pays: `async_payment_succeeded` → paid, like a card. The number stays on the order, so we know no card paid (the texts then don't say "back to your card"). The number ends unpaid: `async_payment_failed` → `voucher: null`.
+4. She pays by card after all (`POST .../pay` again): `voucher: null`, and the old attempt is `expired`. If she pays the number **too**, it is flagged as a second payment that needs a refund.
+
+- **Lost messages.** `reconcile` also finds numbers we were never told about. An order with a number is asked about once an hour, not every 5 minutes, and one last time before it is cancelled.
+- **At most 3** orders of one person (without an account: one mobile) may wait for a number: they hold stock and cost nothing. The next card order gets `409 TOO_MANY_UNPAID_ORDERS`.
+- **What the page offers** is `XPAY_PAYMENT_METHODS` (default `card,fawry`; `apple_pay` is possible). Each must also be on in XPay's dashboard (Settings → Payments), or XPay refuses the whole session. **valU is left out on purpose:** XPay's documentation says that its payments can't be refunded through XPay.
+- XPay shows Fawry only from 50 EGP.
+- Not tried yet: a refund of a Fawry payment.
+
+**Try it in test mode:** pick Fawry on the page, copy the number, open `https://developer.fawrystaging.com/public/pay-order/`, and pay it there.
 
 ## Trying it with XPay test mode
 1. `.env`: `PAYMENT_PROVIDER=xpay`, `XPAY_SECRET_KEY=sk_test_…` (Developers → API keys; the `pk_` key isn't needed).

@@ -34,6 +34,17 @@ export const formatMoney = (minor: number, currency = 'EGP') =>
 const pounds = (minor: number) =>
   `${amount(minor, minor % 100 === 0 ? 0 : 2)} جنيه`;
 
+/** "الثلاثاء 15 ديسمبر، 12:30 م": her time, whatever the server's is. */
+const cairoTime = (iso: string) =>
+  new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'Africa/Cairo',
+  }).format(new Date(iso));
+
 /**
  * "ORD-2026-000001" in the middle of Arabic: these two invisible signs keep
  * its parts in their order (Unicode: "first strong isolate").
@@ -129,6 +140,18 @@ export const templates = {
       seeOrder(p),
       keepIt(p),
     ),
+  'order-voucher': (p: OrderParams & { reference: string; payBy: string }) =>
+    letter(
+      `رقم فوري لطلبك ${isolate(p.orderNumber)}`,
+      p.name,
+      [
+        `ادفعي ${pounds(p.total)} بالرقم ده في أي مكان فيه فوري، أو من تطبيق فوري: ${isolate(p.reference)}`,
+        `حاجتك محجوزة ليكي لحد ${cairoTime(p.payBy)}. بعد كده الطلب بيتلغى لوحده.`,
+        'أول ما تدفعي هنبعتلك إيميل، ونبدأ نجهّز طلبك.',
+      ],
+      seeOrder(p),
+      keepIt(p),
+    ),
   'order-paid': (p: OrderParams) =>
     letter(
       `الدفع تم: ${isolate(p.orderNumber)}`,
@@ -153,24 +176,26 @@ export const templates = {
       seeOrder(p),
       keepIt(p),
     ),
-  'order-refunded': (p: OrderParams) =>
+  'order-refunded': (p: OrderParams & { isCard: boolean }) =>
     letter(
       `فلوسك رجعت: ${isolate(p.orderNumber)}`,
       p.name,
       [
-        `رجّعنا ${pounds(p.total)} بتاعة الطلب رقم ${isolate(p.orderNumber)} على الكارت.`,
-        'البنك ممكن ياخد من 5 لـ 10 أيام شغل لحد ما تظهر في حسابك.',
+        `رجّعنا ${pounds(p.total)} بتاعة الطلب رقم ${isolate(p.orderNumber)}${p.isCard ? ' على الكارت' : ''}.`,
+        ...(p.isCard
+          ? ['البنك ممكن ياخد من 5 لـ 10 أيام شغل لحد ما تظهر في حسابك.']
+          : []),
       ],
       seeOrder(p),
       keepIt(p),
     ),
-  'late-payment-refunded': (p: OrderParams) =>
+  'late-payment-refunded': (p: OrderParams & { isCard: boolean }) =>
     letter(
       `هنرجّعلك فلوس الطلب ${isolate(p.orderNumber)}`,
       p.name,
       [
         `الدفع بتاع الطلب رقم ${isolate(p.orderNumber)} وصلنا بعد ما الطلب اتلغى، والحاجة مبقتش متاحة.`,
-        `هنرجّعلك الـ ${pounds(p.total)} كلها على الكارت. حقّك علينا!`,
+        `هنرجّعلك الـ ${pounds(p.total)} كلها${p.isCard ? ' على الكارت' : ''}. حقّك علينا!`,
       ],
       seeOrder(p),
       keepIt(p),
