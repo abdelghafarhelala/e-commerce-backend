@@ -62,6 +62,7 @@ All counters are in Redis, so they hold across servers. Over a limit: `429 TOO_M
 | `POST /guest-orders/find` | 20 / 15 min | IP |
 | wrong order numbers for one mobile | 10 / hour | mobile number (hashed), from any IP |
 | open cash-on-delivery orders | 3 at once | user, or mobile number for a guest (`409 TOO_MANY_OPEN_ORDERS`) |
+| orders waiting for a Fawry number to be paid | 3 at once | user, or mobile number for a guest (`409 TOO_MANY_UNPAID_ORDERS`) |
 
 Payment webhooks are never rate limited (the provider must always get through). Lists answer at most **100 rows** (`?limit=` above that: `400`).
 
@@ -118,6 +119,7 @@ Every answer has an `X-Request-Id` header (the client may send its own: up to 64
 | `BODY_TOO_DEEP` | 400 | a body nested deeper than 32 levels |
 | `WEB_CLIENT_HEADER_REQUIRED` | 403 | `/auth/web/*` without `X-Web-Client: 1` (CSRF) |
 | `TOO_MANY_OPEN_ORDERS` | 409 | a 4th open cash-on-delivery order; `data: { open, max }`, `null` for a guest |
+| `TOO_MANY_UNPAID_ORDERS` | 409 | a 4th card order while 3 wait for a Fawry payment; `data: { open, max }`, `null` for a guest |
 | `GUEST_ORDER_TOO_BIG` | 409 | more than 30 pieces, cash, no account |
 | (no code) | 401 | `This session has ended, log in again`: the token was taken back (refresh, or log in) |
 

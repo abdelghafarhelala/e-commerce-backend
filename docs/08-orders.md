@@ -51,6 +51,7 @@ Idempotency-Key: <one UUID per checkout attempt>
 | 409 `TOTAL_CHANGED` | `expectedTotal` ≠ server total; `data: { expectedTotal, subtotal, shippingFee, total }` |
 | 409 `OUT_OF_STOCK` | Stock taken by someone else meanwhile; `data: { variantId, sku }`; nothing changed |
 | 409 `TOO_MANY_OPEN_ORDERS` | Cash on delivery only: 3 open (pending/confirmed) orders already; `data: { open, max }` (Phase 8, decision 8) |
+| 409 `TOO_MANY_UNPAID_ORDERS` | Card only: 3 orders already wait for their Fawry number to be paid ([09-payments.md](./09-payments.md), "Fawry") |
 | 422 `IDEMPOTENCY_KEY_REUSED` | Same key, different body |
 | 429 `TOO_MANY_REQUESTS` | 10 orders placed in the last hour; `Retry-After` (Phase 8, decision 8) |
 

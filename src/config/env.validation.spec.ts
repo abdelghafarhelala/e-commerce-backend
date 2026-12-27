@@ -102,6 +102,22 @@ describe('env validation: payments', () => {
     ).toBeUndefined();
   });
 
+  it("XPay's page: cards and Fawry, never valU (XPay can't send it back)", () => {
+    const methods = (XPAY_PAYMENT_METHODS?: string) =>
+      envValidationSchema.validate({
+        ...base,
+        PAYMENT_PROVIDER: 'xpay',
+        XPAY_SECRET_KEY: 'sk_test_123',
+        XPAY_WEBHOOK_SECRET: 'whsec_1',
+        ...(XPAY_PAYMENT_METHODS && { XPAY_PAYMENT_METHODS }),
+      });
+    const { value } = methods() as { value: Record<string, unknown> };
+    expect(value.XPAY_PAYMENT_METHODS).toBe('card,fawry');
+    expect(methods('card').error).toBeUndefined();
+    expect(methods('card,valu').error).toBeDefined();
+    expect(methods('card, fawry').error).toBeDefined();
+  });
+
   it('rejects an unknown provider', () => {
     const { error } = envValidationSchema.validate({
       ...base,

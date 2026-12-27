@@ -69,6 +69,11 @@ function xpayKeys() {
     // whsec_... of the webhook endpoint (Developers > Webhooks).
     XPAY_WEBHOOK_SECRET: whenXPay(Joi.string().pattern(/^whsec_/)),
     XPAY_BASE_URL: Joi.string().uri().default('https://api.xpay.app'),
+    // What XPay's page offers, with commas. Each must be on in XPay's own
+    // settings too. No valu: XPay can't send that money back.
+    XPAY_PAYMENT_METHODS: Joi.string()
+      .pattern(/^(card|fawry|apple_pay)(,(card|fawry|apple_pay))*$/)
+      .default('card,fawry'),
   };
 }
 
@@ -268,6 +273,9 @@ export const envValidationSchema = Joi.object({
       then: Joi.number().min(31).default(31),
       otherwise: Joi.number().min(1).default(15),
     }),
+  // She pays later with a number (Fawry): the order waits until the number
+  // ends, and never longer than this after she ordered.
+  PAYMENT_VOUCHER_HOURS: Joi.number().integer().min(1).max(72).default(24),
   // Payments still "created/pending" after this long are checked with the provider.
   PAYMENT_RECONCILE_AFTER_MINUTES: Joi.number().integer().min(1).default(10),
   // Public base URL of this API (the tunnel in dev): webhook + return URLs.

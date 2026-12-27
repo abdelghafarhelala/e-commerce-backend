@@ -35,6 +35,28 @@ describe("customers' emails", () => {
     expect(text(false)).toContain('الطلب مدفوع');
   });
 
+  it('a Fawry number: the number, how much, and until when (Cairo time)', () => {
+    const { subject, text } = renderEmail('order-voucher', {
+      ...order,
+      reference: '987654321',
+      payBy: '2026-12-15T10:30:00.000Z',
+    });
+    expect(subject).toContain('فوري');
+    expect(text).toContain('987654321');
+    expect(text).toContain('860 جنيه');
+    expect(text).toMatch(/15 ديسمبر.*12:30/);
+  });
+
+  it('money goes "to the card" only when a card paid', () => {
+    for (const name of ['order-refunded', 'late-payment-refunded'] as const) {
+      const text = (isCard: boolean) =>
+        renderEmail(name, { ...order, isCard }).text;
+      expect(text(true)).toContain('على الكارت');
+      expect(text(false)).not.toContain('الكارت');
+      expect(text(false)).not.toContain('البنك');
+    }
+  });
+
   it('what somebody typed as a name or got as a link is only text', () => {
     const { html } = renderEmail('password-reset', {
       name: '<script>alert(1)</script>',

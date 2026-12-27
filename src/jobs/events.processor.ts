@@ -16,7 +16,7 @@ import {
   EmailVerificationService,
 } from '../auth/email-verification.service';
 import { PasswordResetService } from '../auth/password-reset.service';
-import { PaymentMethod } from '../orders/order-state';
+import { OrderStatus, PaymentMethod } from '../orders/order-state';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { RefundVia, ReturnKind } from '../orders/returns/return-state';
 import {
@@ -45,6 +45,7 @@ export class EventsProcessor extends JobProcessor {
     (p: Payload, job: Job<Payload>) => Promise<void>
   > = {
     'order.placed': (p) => this.orderEmail(p, 'order-confirmed', true),
+    'order.voucher_ready': (p) => this.voucherEmail(p),
     'order.paid': (p) => this.orderEmail(p, 'order-paid'),
     'order.shipped': (p) => this.orderEmail(p, 'order-shipped'),
     'order.refund_needed': (p) => this.refundNeeded(p),
@@ -116,6 +117,34 @@ export class EventsProcessor extends JobProcessor {
         orderNumber,
         total: order.total,
         isCash: order.paymentMethod === PaymentMethod.CashOnDelivery,
+        // With a Fawry number no card paid.
+        isCard: !order.voucher,
+      },
+    });
+  }
+
+  /** The number to pay with at a kiosk: she may have closed that page. */
+  private async voucherEmail(payload: Payload) {
+    const orderNumber = String(payload.orderNumber);
+    const order = await this.orderModel.findOne({ orderNumber }).lean().exec();
+    if (!order) {
+      throw new UnrecoverableError(`order ${orderNumber} not found`);
+    }
+    const { voucher, status, total } = order;
+    // Paid or cancelled in the meantime: the number would only confuse her.
+    if (!voucher || status !== OrderStatus.AwaitingPayment) return;
+    const user = await this.customerOf(order);
+    if (!user) return;
+    await this.emails.enqueue({
+      key: `order-voucher:${orderNumber}:${voucher.reference}`,
+      to: user.email,
+      template: 'order-voucher',
+      params: {
+        name: user.name,
+        orderNumber,
+        total,
+        reference: voucher.reference,
+        payBy: voucher.payBy.toISOString(),
       },
     });
   }
@@ -167,7 +196,7 @@ export class EventsProcessor extends JobProcessor {
         weShip: one.shippingPaidBy === ReturnShipping.Shop,
         answer: one.answer ?? '',
         amount: refund.amount,
-        isCard: refund.via === RefundVia.Card,
+        isCard: refund.via === RefundVia.Card && !order.voucher,
       },
     });
   }

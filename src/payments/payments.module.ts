@@ -45,6 +45,9 @@ const models = MongooseModule.forFeature([
             ...(page && {
               cancelUrl: (n: string) => `${returnUrl(n)}&back=1`,
             }),
+            methods: config
+              .getOrThrow<string>('XPAY_PAYMENT_METHODS')
+              .split(','),
             // The XPay page closes 1 minute before this deadline.
             deadlineMinutes: Number(
               config.getOrThrow('PAYMENT_DEADLINE_MINUTES'),

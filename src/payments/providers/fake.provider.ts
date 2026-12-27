@@ -8,6 +8,7 @@ import {
   PaymentProvider,
   PaymentProviderError,
   RefundInput,
+  Voucher,
   WebhookRequest,
 } from '../payment-provider';
 import { hmacHex, safeEqualHex } from './signature';
@@ -63,9 +64,22 @@ export class FakePaymentProvider implements PaymentProvider {
     }
     const body = JSON.parse(req.rawBody.toString('utf8')) as Omit<
       PaymentEvent,
-      'occurredAt'
-    > & { occurredAt: string };
-    return { ...body, occurredAt: new Date(body.occurredAt) };
+      'occurredAt' | 'voucher'
+    > & {
+      occurredAt: string;
+      voucher?: { reference: string; expiresAt: string | null };
+    };
+    const { voucher, ...rest } = body;
+    return {
+      ...rest,
+      occurredAt: new Date(body.occurredAt),
+      ...(voucher && {
+        voucher: {
+          reference: voucher.reference,
+          expiresAt: voucher.expiresAt ? new Date(voucher.expiresAt) : null,
+        },
+      }),
+    };
   }
 
   fetchStatus(providerRef: string): Promise<PaymentEvent | null> {
@@ -98,8 +112,12 @@ export class FakePaymentProvider implements PaymentProvider {
     providerRef: string,
     status: PaymentEventStatus,
     amount: number,
+    voucher?: Voucher,
   ): void {
-    this.statuses.set(providerRef, this.event({ providerRef, status, amount }));
+    this.statuses.set(
+      providerRef,
+      this.event({ providerRef, status, amount, voucher }),
+    );
   }
 
   /** A signed webhook request, exactly as the provider would send it. */
@@ -111,6 +129,7 @@ export class FakePaymentProvider implements PaymentProvider {
     eventId?: string;
     transactionId?: string;
     refundId?: string;
+    voucher?: Voucher;
   }): { rawBody: Buffer; headers: Record<string, string> } {
     const rawBody = Buffer.from(JSON.stringify(this.event(e)));
     return {
@@ -130,6 +149,7 @@ export class FakePaymentProvider implements PaymentProvider {
     eventId?: string;
     transactionId?: string;
     refundId?: string;
+    voucher?: Voucher;
   }): PaymentEvent {
     return {
       eventId: e.eventId ?? `evt_${randomUUID()}`,
@@ -141,6 +161,7 @@ export class FakePaymentProvider implements PaymentProvider {
       currency: e.currency ?? 'EGP',
       occurredAt: new Date(),
       ...(e.refundId && { refundId: e.refundId }),
+      ...(e.voucher && { voucher: e.voucher }),
     };
   }
 }

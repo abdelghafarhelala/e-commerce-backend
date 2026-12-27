@@ -1,6 +1,7 @@
 import {
   PAYMENT_PROVIDER,
   PaymentEventStatus,
+  type Voucher,
 } from '../../src/payments/payment-provider';
 import { FakePaymentProvider } from '../../src/payments/providers/fake.provider';
 import { shopHelpers } from './shop';
@@ -51,6 +52,7 @@ export function paymentHelpers(
       currency?: string;
       eventId?: string;
       refundId?: string;
+      voucher?: Voucher;
     }) {
       const { rawBody, headers } = provider.webhook(e);
       return t

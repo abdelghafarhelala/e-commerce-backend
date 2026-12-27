@@ -275,6 +275,22 @@ export class Order {
   @Prop({ type: Date, default: null })
   paymentDeadline!: Date | null;
 
+  /**
+   * She chose to pay later with a number (Fawry), and until when we wait.
+   * It stays after she paid it: then we know that no card paid.
+   */
+  @Prop({
+    type: new MongooseSchema(
+      {
+        reference: { type: String, required: true },
+        payBy: { type: Date, required: true },
+      },
+      { _id: false },
+    ),
+    default: null,
+  })
+  voucher!: { reference: string; payBy: Date } | null;
+
   @Prop({ type: Date, default: null })
   paidAt!: Date | null;
 
@@ -295,6 +311,8 @@ export class Order {
 
   @Prop({ trim: true, maxlength: 500 })
   notes?: string;
+
+  createdAt!: Date;
 }
 
 export const OrderSchema = SchemaFactory.createForClass(Order);

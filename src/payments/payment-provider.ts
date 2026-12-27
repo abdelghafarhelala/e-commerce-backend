@@ -37,6 +37,16 @@ export interface WebhookRequest {
   headers: Record<string, string | string[] | undefined>;
 }
 
+/**
+ * A number to pay later, at a kiosk or in an app (Fawry). The checkout is
+ * over, but the money is not here yet.
+ */
+export interface Voucher {
+  reference: string;
+  /** When the number stops working. null: the provider didn't say. */
+  expiresAt: Date | null;
+}
+
 export interface PaymentEvent {
   /** Unique per event: the deduplication key. */
   eventId: string;
@@ -52,6 +62,8 @@ export interface PaymentEvent {
   occurredAt: Date;
   /** The provider's id of a refund. One payment can have several. */
   refundId?: string | null;
+  /** Only with "pending", when she chose to pay later with a number. */
+  voucher?: Voucher;
 }
 
 export interface RefundInput {
