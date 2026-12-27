@@ -328,6 +328,27 @@ export const envValidationSchema = Joi.object({
   EMAIL_FROM: Joi.string().default('Shop <no-reply@shop.test>'),
   // Comma-separated. Empty: every admin user gets the alerts.
   ADMIN_ALERT_EMAILS: Joi.string().allow('').default(''),
+  // Telegram, for what the staff must act on (docs/19-ads.md). Both or none.
+  TELEGRAM_BOT_TOKEN: Joi.string()
+    .pattern(/^\d+:[\w-]{30,}$/)
+    .allow('')
+    .default('')
+    // Never the value itself: it is a secret, and this stands in the log.
+    .messages({
+      'string.pattern.base':
+        '{{#label}} must be the token from @BotFather, like 123456789:AA...',
+    }),
+  TELEGRAM_CHAT_ID: Joi.string()
+    .pattern(/^-?\d+$/)
+    .messages({
+      'string.pattern.base':
+        '{{#label}} must be a number, like 123456789 or -1001234567890',
+    })
+    .when('TELEGRAM_BOT_TOKEN', {
+      is: Joi.string().min(1).required(),
+      then: Joi.required(),
+      otherwise: Joi.string().allow('').default(''),
+    }),
   // The dashboard's address: the email about a new order links to it.
   DASHBOARD_URL: Joi.string()
     .uri({ scheme: ['http', 'https'] })

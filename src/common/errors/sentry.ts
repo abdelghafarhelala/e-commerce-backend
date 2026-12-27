@@ -62,6 +62,9 @@ const SECRET_QUERY = new RegExp(
   'gi',
 );
 
+/** Telegram wants its secret in the address: /bot<token>/sendMessage */
+const TELEGRAM_TOKEN = /\/bot\d+:[\w-]+/g;
+
 /**
  * The last check before anything leaves our server: no tokens, cookies,
  * passwords or request bodies; of the user, only the id.
@@ -84,6 +87,13 @@ export function scrub(event: ErrorEvent): ErrorEvent {
     }
     if (request.url) {
       request.url = request.url.replace(SECRET_QUERY, `$1=${HIDDEN}`);
+    }
+  }
+  for (const { data } of event.breadcrumbs ?? []) {
+    if (typeof data?.url === 'string') {
+      data.url = data.url
+        .replace(TELEGRAM_TOKEN, `/bot${HIDDEN}`)
+        .replace(SECRET_QUERY, `$1=${HIDDEN}`);
     }
   }
   if (event.user) {

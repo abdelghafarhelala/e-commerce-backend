@@ -80,17 +80,17 @@ describe('News of a new order (e2e)', () => {
 
   it('one way of telling fails once: the others are told, it is tried again', async () => {
     const notifiers = t.app.get<StaffNotifier[]>(STAFF_NOTIFIERS);
-    const telegram = {
-      newOrder: jest
+    const other = {
+      tell: jest
         .fn<Promise<void>, []>()
         .mockRejectedValueOnce(new Error('down'))
         .mockResolvedValue(undefined),
     };
-    notifiers.unshift(telegram);
+    notifiers.unshift(other);
     try {
       await cashOrder();
       await relay();
-      expect(telegram.newOrder).toHaveBeenCalledTimes(2);
+      expect(other.tell).toHaveBeenCalledTimes(2);
       expect(news()).toHaveLength(1);
     } finally {
       notifiers.shift();

@@ -518,3 +518,42 @@ describe('env validation: login with Google', () => {
     expect(works({ ...secret, GOOGLE_CLIENT_ID: 'my shop' })).toBe(false);
   });
 });
+
+describe('env validation: Telegram', () => {
+  const token = `123456789:${'a'.repeat(35)}`;
+  const problem = (settings: Record<string, string>) =>
+    envValidationSchema.validate(
+      {
+        MONGO_URI: 'mongodb://localhost:27018/x',
+        REDIS_URL: 'redis://localhost:6379',
+        CORS_ORIGINS: 'http://localhost',
+        JWT_ACCESS_SECRET: 'x'.repeat(32),
+        JWT_ACCESS_EXPIRES: '15m',
+        ...settings,
+      },
+      { abortEarly: false },
+    ).error?.message;
+
+  it('off without them, or left empty; on with both', () => {
+    const off = { TELEGRAM_BOT_TOKEN: '', TELEGRAM_CHAT_ID: '' };
+    const on = { TELEGRAM_BOT_TOKEN: token, TELEGRAM_CHAT_ID: '-1001234' };
+    expect([problem({}), problem(off), problem(on)]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('a token without a chat, or a wrong one: says so, without the token', () => {
+    const alone = problem({ TELEGRAM_BOT_TOKEN: token });
+    const empty = problem({ TELEGRAM_BOT_TOKEN: token, TELEGRAM_CHAT_ID: '' });
+    const wrong = problem({
+      TELEGRAM_BOT_TOKEN: `bot${token}`,
+      TELEGRAM_CHAT_ID: '1',
+    });
+    expect(alone).toContain('TELEGRAM_CHAT_ID');
+    expect(empty).toContain('TELEGRAM_CHAT_ID');
+    expect(wrong).toContain('@BotFather');
+    expect(`${alone}${empty}${wrong}`).not.toContain(token);
+  });
+});

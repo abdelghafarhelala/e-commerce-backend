@@ -1,7 +1,14 @@
 import { Module } from '@nestjs/common';
 import { ReviewsModule } from '../reviews/reviews.module';
-import { MongooseModule } from '@nestjs/mongoose';
+import { ConfigService } from '@nestjs/config';
+import { getModelToken, MongooseModule } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
 import { AuthModule } from '../auth/auth.module';
+import {
+  EmailLog,
+  EmailLogSchema,
+  type EmailLogDocument,
+} from '../emails/email-log.schema';
 import { EmailsModule } from '../emails/emails.module';
 import { Order, OrderSchema } from '../orders/schemas/order.schema';
 import {
@@ -20,6 +27,8 @@ import {
   STAFF_NOTIFIERS,
   type StaffNotifier,
 } from '../staff-news/staff-notifier';
+import { TelegramClient } from '../staff-news/telegram.client';
+import { TelegramStaffNotifier } from '../staff-news/telegram-staff-notifier';
 import { AdminJobsController } from './admin-jobs.controller';
 import { EventsProcessor } from './events.processor';
 import { MaintenanceProcessor } from './maintenance.processor';
@@ -32,6 +41,7 @@ import { SchedulesService } from './schedules.service';
       { name: Order.name, schema: OrderSchema },
       { name: ReturnRequest.name, schema: ReturnRequestSchema },
       { name: User.name, schema: UserSchema },
+      { name: EmailLog.name, schema: EmailLogSchema },
     ]),
     AuthModule,
     EmailsModule,
@@ -50,10 +60,20 @@ import { SchedulesService } from './schedules.service';
     SchedulesService,
     EmailStaffNotifier,
     {
-      // WhatsApp or Telegram later: one more class here.
+      // WhatsApp later: one more class here.
       provide: STAFF_NOTIFIERS,
-      inject: [EmailStaffNotifier],
-      useFactory: (email: EmailStaffNotifier): StaffNotifier[] => [email],
+      inject: [EmailStaffNotifier, ConfigService, getModelToken(EmailLog.name)],
+      useFactory: (
+        email: EmailStaffNotifier,
+        config: ConfigService,
+        log: Model<EmailLogDocument>,
+      ): StaffNotifier[] => {
+        const token = config.get<string>('TELEGRAM_BOT_TOKEN');
+        const chatId = config.get<string>('TELEGRAM_CHAT_ID');
+        if (!token || !chatId) return [email];
+        const telegram = new TelegramClient({ token, chatId });
+        return [email, new TelegramStaffNotifier(telegram, log)];
+      },
     },
   ],
 })
