@@ -3,7 +3,7 @@ import { shopHelpers } from './utils/shop';
 import { createTestApp, type TestContext } from './utils/test-app';
 import { bearer, validAddress } from './utils/users';
 import { OutboxRelayService } from '../src/outbox/outbox-relay.service';
-import { drainQueues, fakeEmails } from './utils/jobs';
+import { customerEmails, drainQueues, fakeEmails } from './utils/jobs';
 
 /** Website, Step 7: buying without an account. */
 describe('Orders without an account (e2e)', () => {
@@ -128,8 +128,7 @@ describe('Orders without an account (e2e)', () => {
     });
 
     it('a confirmation email, only when she gave one', async () => {
-      const sender = fakeEmails(t.app);
-      sender.reset();
+      fakeEmails(t.app).reset();
       await place(await guestCart()).expect(201);
       await place(await guestCart(), {
         email: 'Mona@Example.com',
@@ -137,7 +136,9 @@ describe('Orders without an account (e2e)', () => {
       }).expect(201);
       await t.app.get(OutboxRelayService).relayPending();
       await drainQueues(t.app);
-      expect(sender.sent.map(({ to }) => to)).toEqual(['mona@example.com']);
+      expect(customerEmails(t.app).map(({ to }) => to)).toEqual([
+        'mona@example.com',
+      ]);
     });
   });
 

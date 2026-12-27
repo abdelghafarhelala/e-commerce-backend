@@ -15,6 +15,11 @@ import { OutboxModule } from '../outbox/outbox.module';
 import { StockAlertsModule } from '../stock-alerts/stock-alerts.module';
 import { UploadsModule } from '../uploads/uploads.module';
 import { User, UserSchema } from '../users/schemas/user.schema';
+import { EmailStaffNotifier } from '../staff-news/email-staff-notifier';
+import {
+  STAFF_NOTIFIERS,
+  type StaffNotifier,
+} from '../staff-news/staff-notifier';
 import { AdminJobsController } from './admin-jobs.controller';
 import { EventsProcessor } from './events.processor';
 import { MaintenanceProcessor } from './maintenance.processor';
@@ -39,6 +44,17 @@ import { SchedulesService } from './schedules.service';
     StockAlertsModule,
   ],
   controllers: [AdminJobsController],
-  providers: [EventsProcessor, MaintenanceProcessor, SchedulesService],
+  providers: [
+    EventsProcessor,
+    MaintenanceProcessor,
+    SchedulesService,
+    EmailStaffNotifier,
+    {
+      // WhatsApp or Telegram later: one more class here.
+      provide: STAFF_NOTIFIERS,
+      inject: [EmailStaffNotifier],
+      useFactory: (email: EmailStaffNotifier): StaffNotifier[] => [email],
+    },
+  ],
 })
 export class JobsModule {}

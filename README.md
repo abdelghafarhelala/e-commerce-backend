@@ -29,7 +29,8 @@ npm run start:dev
 | `npm run db:up` | Start Mongo + Redis and wait until they are healthy |
 | `npm run db:down` | Stop them (data is kept) |
 | `npm run db:reset` | Stop them **and delete all data**, then start fresh |
-| `npm run seed` | Wipe and re-create dev data (refuses to run in production). `SEED_PRODUCTS=100000 npm run seed` for a bigger dataset |
+| `npm run shop:prepare` | A new, empty database for a real shop: admin, categories, sizes, colors. Deletes nothing. [How](docs/19-ads.md) |
+| `npm run seed` | Wipe and re-create dev data (refuses to run in production, and on a database with orders or data it didn't make). `SEED_PRODUCTS=100000 npm run seed` for a bigger dataset |
 | `npm run start:dev` | Run the API with hot reload |
 | `npm run build` | Compile to `dist/` |
 | `npm test` / `npm run test:e2e` | Unit / end-to-end tests |

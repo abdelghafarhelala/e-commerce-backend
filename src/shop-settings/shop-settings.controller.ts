@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Put, UseGuards } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -12,12 +13,19 @@ import { ShopSettingsService } from './shop-settings.service';
 @ApiTags('storefront')
 @Controller('store/settings')
 export class StoreSettingsController {
-  constructor(private readonly settings: ShopSettingsService) {}
+  constructor(
+    private readonly settings: ShopSettingsService,
+    private readonly config: ConfigService,
+  ) {}
 
   @Get()
   @ResponseMessage('shop settings retrieved successfully')
-  read() {
-    return this.settings.current();
+  async read() {
+    return {
+      ...(await this.settings.current()),
+      // A setting of the server, not of the dashboard.
+      cardPayments: this.config.getOrThrow<boolean>('CARD_PAYMENTS'),
+    };
   }
 }
 

@@ -94,6 +94,10 @@ services:
         sync: false
 
       # Payments: XPay in TEST mode (sk_test_...)
+      - key: CARD_PAYMENTS # "true" only when real money can arrive
+        value: "false"
+      - key: DASHBOARD_URL # for the link in "New order" emails
+        sync: false
       - key: PAYMENT_PROVIDER
         value: xpay
       - key: XPAY_SECRET_KEY

@@ -196,6 +196,8 @@ The staging database is empty. Fill it **once**, from your Mac:
 
    It prints `Wiping database "ecommerce_staging"...` and then what it created: 200 products, 20 sample pictures uploaded to R2, and your admin.
 
+Since the ads step it refuses a database that has orders, or products and accounts it didn't make.
+
 ⚠️ The seed **deletes** the products, users and categories of the database `MONGO_URI` points to. Never run it again once people use staging.
 
 ## 8. Check that it works

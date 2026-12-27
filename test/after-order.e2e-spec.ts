@@ -1,6 +1,6 @@
 import { Types } from 'mongoose';
 import { OutboxRelayService } from '../src/outbox/outbox-relay.service';
-import { drainQueues, fakeEmails, queueOf } from './utils/jobs';
+import { customerEmails, drainQueues, fakeEmails, queueOf } from './utils/jobs';
 import { paymentHelpers } from './utils/payments';
 import { shopHelpers } from './utils/shop';
 import { createTestApp, type TestContext } from './utils/test-app';
@@ -208,14 +208,16 @@ describe('After the order (e2e)', () => {
       const { accessToken, orderNumber } = await guestOrder({
         email: 'mona@example.com',
       });
-      const [first] = await letters();
+      await letters();
+      const [first] = customerEmails(t.app);
       expect(first.text).toContain(
         `http://localhost:3000/order#k=${accessToken}`,
       );
       await setStatus(orderNumber, 'confirmed');
       await setStatus(orderNumber, 'processing');
       await setStatus(orderNumber, 'shipped');
-      const sent = await letters();
+      await letters();
+      const sent = customerEmails(t.app);
       expect(sent).toHaveLength(2);
       expect(sent[1].subject).toContain('طلبك في الطريق');
       expect(sent[1].text).toContain('150 جنيه كاش');
