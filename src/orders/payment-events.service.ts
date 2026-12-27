@@ -328,6 +328,7 @@ export class PaymentEventsService {
               status: OrderStatus.Pending,
               paymentStatus: OrderPaymentStatus.Paid,
               paidAt: event.occurredAt,
+              paidWith: event.method ?? null,
               paymentDeadline: null,
               // Paid in another way after all: no number any more.
               ...(!payment.voucher && { voucher: null }),
@@ -417,6 +418,7 @@ export class PaymentEventsService {
               status: OrderStatus.Pending,
               paymentStatus: OrderPaymentStatus.Paid,
               paidAt: event.occurredAt,
+              paidWith: event.method ?? null,
             },
             // A special transition, NOT in the TRANSITIONS table: only this
             // code path may bring a cancelled order back.
@@ -453,7 +455,12 @@ export class PaymentEventsService {
           status: OrderStatus.Cancelled,
           paymentStatus: OrderPaymentStatus.Unpaid,
         },
-        { $set: { paymentStatus: OrderPaymentStatus.RefundPending } },
+        {
+          $set: {
+            paymentStatus: OrderPaymentStatus.RefundPending,
+            paidWith: event.method ?? null,
+          },
+        },
         { returnDocument: 'after', session },
       )
       .exec();

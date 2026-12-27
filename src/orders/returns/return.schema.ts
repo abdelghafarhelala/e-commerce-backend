@@ -69,6 +69,10 @@ export class ReturnRefund {
   /** The payment company's own id: its news about this refund carry it. */
   @Prop({ type: String, default: null })
   providerRefundId!: string | null;
+
+  /** When we last asked the payment company. null: not now. */
+  @Prop({ type: Date, default: null })
+  askedAt!: Date | null;
 }
 export const ReturnRefundSchema = SchemaFactory.createForClass(ReturnRefund);
 

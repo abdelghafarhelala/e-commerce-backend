@@ -8,6 +8,7 @@ import { DiscountType } from '../../products/enums/discount-type.enum';
 import { ProductVariant } from '../../products/schemas/product-variant.schema';
 import { Product } from '../../products/schemas/product.schema';
 import { User } from '../../users/schemas/user.schema';
+import type { PaidWith } from '../../payments/payment-provider';
 import { OrderPaymentStatus, OrderStatus, PaymentMethod } from '../order-state';
 
 export type OrderDocument = HydratedDocument<Order>;
@@ -293,6 +294,10 @@ export class Order {
 
   @Prop({ type: Date, default: null })
   paidAt!: Date | null;
+
+  /** `paymentMethod: card` means "on the payment page". This: what paid. */
+  @Prop({ type: String, enum: ['card', 'wallet'], default: null })
+  paidWith!: PaidWith | null;
 
   @Prop({ type: [StatusChangeSchema], default: [] })
   statusHistory!: StatusChange[];

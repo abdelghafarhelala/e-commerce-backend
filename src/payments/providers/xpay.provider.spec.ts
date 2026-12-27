@@ -285,6 +285,7 @@ describe('XPayPaymentProvider', () => {
       await provider.refund({
         providerTransactionId: 'pi_test_1',
         amount: 25000,
+        alreadyRefunded: 0,
         idempotencyKey: 'refund:ORD-2026-000001',
       });
       const [call] = calls;

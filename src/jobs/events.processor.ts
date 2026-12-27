@@ -28,6 +28,10 @@ import { User, UserDocument } from '../users/schemas/user.schema';
 import { JobProcessor } from './job-processor';
 import { EVENTS_QUEUE } from './queues';
 
+/** A Fawry number or a wallet: then no text about "your card" or her bank. */
+const isCardPaid = ({ voucher, paidWith }: Order) =>
+  !voucher && paidWith !== 'wallet';
+
 type Payload = Record<string, unknown>;
 
 /**
@@ -117,8 +121,7 @@ export class EventsProcessor extends JobProcessor {
         orderNumber,
         total: order.total,
         isCash: order.paymentMethod === PaymentMethod.CashOnDelivery,
-        // With a Fawry number no card paid.
-        isCard: !order.voucher,
+        isCard: isCardPaid(order),
       },
     });
   }
@@ -196,7 +199,7 @@ export class EventsProcessor extends JobProcessor {
         weShip: one.shippingPaidBy === ReturnShipping.Shop,
         answer: one.answer ?? '',
         amount: refund.amount,
-        isCard: refund.via === RefundVia.Card && !order.voucher,
+        isCard: refund.via === RefundVia.Card && isCardPaid(order),
       },
     });
   }

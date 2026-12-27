@@ -107,18 +107,22 @@ Measured on the Mac with the same image, a 512 MB limit and 0.1 CPU (Phase 11): 
 
 → This is **`BREVO_API_KEY`**, used with `EMAIL_TRANSPORT=brevo`. `SMTP_URL` isn't needed then.
 
-## 5. XPay (payments in test mode)
+## 5. Paymob (payments in test mode)
 
 Staging refuses live keys (`APP_ENV=staging`): only test payments.
 
-1. In the XPay dashboard, in **test mode**: **Developers** → **API keys** → the secret key **`sk_test_...`** (or a restricted `rk_test_...`).
-   → **`XPAY_SECRET_KEY`**
-2. **Developers** → **Webhooks** → add an endpoint:
-   `https://ecommerce-staging.onrender.com/payments/webhooks/xpay`
-   (no `/v1`: webhook addresses never move). Select these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `refund.created`, `refund.updated`. Copy its signing secret, **`whsec_...`**.
-   → **`XPAY_WEBHOOK_SECRET`**
+1. In the Paymob dashboard, put the switch at the top on **Test**.
+2. **Settings** → **API Keys**. Press **View** next to each, and copy:
+   - the secret key (`egy_sk_test_...`) → **`PAYMOB_SECRET_KEY`**
+   - the public key (`egy_pk_test_...`) → **`PAYMOB_PUBLIC_KEY`**
+   - the API key (long) → **`PAYMOB_API_KEY`**
+   - the HMAC secret → **`PAYMOB_HMAC_SECRET`**
+3. **Settings** → **Payment Integrations**: the number in the **Integration ID** column, of the cards row → **`PAYMOB_CARD_INTEGRATION_ID`**, and of the mobile wallets row → **`PAYMOB_WALLET_INTEGRATION_ID`**.
+4. Click each of the two numbers, set its **Webhook URL** to
+   `https://ecommerce-staging.onrender.com/payments/webhooks/paymob`
+   (no `/v1`: webhook addresses never move), and save.
 
-If Render gives your service a different address (step 6.4), change the webhook endpoint too.
+If Render gives your service a different address (step 6.4), change the two webhook addresses too.
 
 ## 6. Render (the app)
 
@@ -132,7 +136,7 @@ If Render gives your service a different address (step 6.4), change the webhook 
    | `REDIS_URL` | step 2 |
    | `STORAGE_ENDPOINT`, `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`, `STORAGE_PUBLIC_URL` | step 3 |
    | `SMTP_URL`, `EMAIL_FROM` | step 4 |
-   | `XPAY_SECRET_KEY`, `XPAY_WEBHOOK_SECRET` | step 5 |
+   | the six `PAYMOB_...` values | step 5 |
    | `APP_PUBLIC_URL`, `CORS_ORIGINS` | `https://ecommerce-staging.onrender.com` |
    | `PASSWORD_RESET_URL` | `https://kids-store-website.abdelghafarhelala.workers.dev/reset-password` |
    | `EMAIL_VERIFY_URL` | `https://kids-store-website.abdelghafarhelala.workers.dev/verify-email` |
@@ -162,12 +166,12 @@ On Railway you type every setting yourself, including the ones Render takes from
    NODE_OPTIONS=--max-old-space-size=320
    STORAGE_REGION=auto
    STORAGE_BUCKET=ecommerce-staging
-   PAYMENT_PROVIDER=xpay
+   PAYMENT_PROVIDER=paymob
    EMAIL_TRANSPORT=brevo
    ```
 
    Then the values from your notes, as in the table above, with your Railway address in place of the `onrender.com` one, and `BREVO_API_KEY` in place of `SMTP_URL`. Render would have created two more; make each with `openssl rand -hex 32`: `JWT_ACCESS_SECRET` and `QUEUE_DASHBOARD_PASSWORD`.
-4. **Deploy**, and check the logs as in step 6.5. Put the new address in the XPay webhook too.
+4. **Deploy**, and check the logs as in step 6.5. Put the new address in Paymob's two webhook addresses too.
 
 5. **When the dashboard is online:** add `WEB_PROXY_SECRET` (make it with `openssl rand -hex 32`). Put the same value in Cloudflare as `PROXY_SECRET`. `TRUST_PROXY` stays as it is. *Why:* [frontend-1-dashboard.md](./frontend-1-dashboard.md), Step 9.
 
@@ -209,7 +213,7 @@ Wake it up first (the first request may take 80 seconds), then:
 | `POST /v1/auth/login` with your admin | 200 and tokens |
 | `POST /v1/auth/register` with your own email | 201, and a "Confirm your email" email arrives (Brevo → **Transactional** → **Logs** shows it) |
 | An image upload as admin (`POST /v1/admin/uploads`, the `PUT`, then `.../complete`) | Status `ready` after about 20 to 30 seconds |
-| A checkout paid with XPay's **test** card | The order becomes paid; Render's logs show the webhook `POST /payments/webhooks/xpay 200` |
+| A checkout paid with Paymob's **test** card | The order becomes paid; Render's logs show the webhook `POST /payments/webhooks/paymob 200` |
 | `GET /docs` | 404: API docs are never public in production mode |
 
 ## When something goes wrong
@@ -224,5 +228,5 @@ Wake it up first (the first request may take 80 seconds), then:
 | The seed or an upload fails with `401` and a web page titled "Unauthorized" | `STORAGE_ENDPOINT` is the `pub-....r2.dev` address. It must end in `.r2.cloudflarestorage.com`, with no bucket name after it. |
 | The dashboard says "We couldn't reach the photo storage", and the browser's console says `blocked by CORS policy` | The bucket's CORS rule (part 3, step 6) has the exact address in the browser's address bar, with no `/` at the end. |
 | Image links give 403/404 | The bucket's R2.dev access is allowed, and `STORAGE_PUBLIC_URL` is that address (no `/` at the end). |
-| Payments stay pending | The XPay webhook address is `.../payments/webhooks/xpay` (no `/v1`), and its secret is `XPAY_WEBHOOK_SECRET`. |
+| Payments stay pending | The Webhook URL of both Paymob integrations is `.../payments/webhooks/paymob` (no `/v1`), and `PAYMOB_HMAC_SECRET` is the HMAC secret. |
 | The service is "Suspended" | The 750 free hours ran out (only possible with a second free service in the same workspace). |

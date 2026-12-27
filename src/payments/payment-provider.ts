@@ -12,6 +12,9 @@ export type ProviderName = 'fake' | 'paymob' | 'xpay';
 export type PaymentEventStatus =
   'pending' | 'succeeded' | 'failed' | 'refunded';
 
+/** What she paid with on the provider's page, when it tells us. */
+export type PaidWith = 'card' | 'wallet';
+
 export interface CreatePaymentInput {
   /** Our reference, sent to the provider and echoed back. */
   orderNumber: string;
@@ -64,13 +67,26 @@ export interface PaymentEvent {
   refundId?: string | null;
   /** Only with "pending", when she chose to pay later with a number. */
   voucher?: Voucher;
+  method?: PaidWith;
 }
 
 export interface RefundInput {
   providerTransactionId: string;
   amount: number;
+  /**
+   * What went back of this payment before, as far as we know. A provider
+   * without idempotency keys (Paymob) compares it with its own number.
+   */
+  alreadyRefunded: number;
   /** A retried refund request must never refund twice. */
   idempotencyKey: string;
+}
+
+export interface RefundAnswer {
+  /** The provider's id of the refund. */
+  refundId: string | null;
+  /** Some providers say "done" at once. Else a webhook says it later. */
+  event?: PaymentEvent;
 }
 
 export interface PaymentProvider {
@@ -88,8 +104,8 @@ export interface PaymentProvider {
   /** Asks the provider directly (reconciliation). null = nothing known yet. */
   fetchStatus(providerRef: string): Promise<PaymentEvent | null>;
 
-  /** All of a payment, or a part. The answer: the provider's id of it. */
-  refund(input: RefundInput): Promise<{ refundId: string | null }>;
+  /** All of a payment, or a part. */
+  refund(input: RefundInput): Promise<RefundAnswer>;
 }
 
 export class InvalidWebhookSignatureError extends Error {

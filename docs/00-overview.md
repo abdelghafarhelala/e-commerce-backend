@@ -30,7 +30,7 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 | `PAYMENT_PROVIDER` | `fake` (default: in-memory, no account; tests/CI) \| `paymob` \| `xpay`. Production must be `paymob` or `xpay` (the fake webhook secret is public) |
 | `PAYMENT_DEADLINE_MINUTES` / `PAYMENT_RECONCILE_AFTER_MINUTES` | Unpaid card orders release stock after this (default `15`; with `xpay` default `31` and minimum `31`, because XPay pages live at least 30 minutes and must close first); open payments older than this are checked with the provider (default `10`) |
 | `APP_PUBLIC_URL` | Public URL of this API (the tunnel in dev); builds webhook and return URLs |
-| `PAYMOB_SECRET_KEY` / `PAYMOB_PUBLIC_KEY` / `PAYMOB_HMAC_SECRET` / `PAYMOB_CARD_INTEGRATION_ID` | Required **only** when `PAYMENT_PROVIDER=paymob`. Test-mode keys only on a laptop. `PAYMOB_BASE_URL` defaults to `https://accept.paymob.com` |
+| `PAYMOB_SECRET_KEY` / `PAYMOB_PUBLIC_KEY` / `PAYMOB_API_KEY` / `PAYMOB_HMAC_SECRET` / `PAYMOB_CARD_INTEGRATION_ID` | Required **only** when `PAYMENT_PROVIDER=paymob`. Test-mode keys only on a laptop; staging refuses `_live_` keys, production `_test_` ones. `PAYMOB_WALLET_INTEGRATION_ID` is optional: empty = cards only. `PAYMOB_BASE_URL` defaults to `https://accept.paymob.com` |
 | `FAKE_PAYMENT_WEBHOOK_SECRET` | Signs the fake provider's webhooks (default `fake-webhook-secret`) |
 | `JOBS_ENABLED` | Registers the schedules in Redis at startup (outbox relay, payment deadline, reconciliation, daily report). `false` in tests, which add jobs or call the services directly |
 | `APP_ROLE` | `all` (default: HTTP + jobs), `api` (HTTP only), `worker` (jobs only, `npm run start:worker`) |

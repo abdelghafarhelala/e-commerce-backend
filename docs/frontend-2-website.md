@@ -191,7 +191,7 @@ Each is its own small step. The order can change after we hear from customers.
 | 13 ✅ | Exchanges and returns asked for on the website | `S17` |
 | 14 ✅ | Reviews with fit and the child's height | `S06`, `S33` |
 | 15 ✅ | "كمّلي الطقم", "قوليلي لما يرجع", gift wrap | `S06`, `S04`, `S10` |
-| 16 ✅ | Login with Google. Mobile wallets: not at XPay today | `S21`, `S13` |
+| 16 ✅ | Login with Google. Card or mobile wallet, with Paymob | `S21`, `S13` |
 | 17 | The app, in Flutter: you know this part already | `S24` to `S26` |
 
 **Step 11, how it works:**
@@ -236,8 +236,8 @@ A button for something in Part 2 is **not shown** in Part 1. An empty promise is
 - **Continue with Google.** Under the login and the sign-up. One tap, no password to remember, and no "confirm your email". She comes back to the page she was on, with her cart and the heart she tapped. The button appears when the backend has its two Google settings: see [02-auth.md](./02-auth.md), "Turning it on".
 - **Not inside Facebook, Instagram or TikTok.** Google refuses a login in the little browser inside other apps, so there is no button there. She can still log in with a password, or buy without an account.
 - **No phone number.** Google doesn't tell us one. The checkout asks for it with the address, as always, and her first order that isn't a gift saves it on her account. Until then the dashboard shows "No number".
-- **Mobile wallets are not built.** XPay's documentation (December 2026) has cards, Apple Pay, Fawry and ValU, and no wallets. Its support turns methods on for an account. A new method shows up on XPay's page only after we add it to `XPAY_PAYMENT_METHODS`. Try it on staging first, with a refund.
-- **Fawry (after Step 16).** She picks it on XPay's page and gets a number. Her order page shows it with the amount and until when, and she gets it by email. The order waits for it, at most 24 hours ([09-payments.md](./09-payments.md), "Fawry"). valU is on in our XPay account but hidden: XPay's documentation says it can't refund it.
+- **Card or wallet (after Step 16).** XPay has no mobile wallets and no date for them, so we move to Paymob, which has both on one page: Visa, Mastercard, and wallets like Vodafone Cash. The words "back to your card" are only for a card ([09-payments.md](./09-payments.md), "Paymob").
+- **Fawry (built, and asleep with Paymob).** She picks it on XPay's page and gets a number. Her order page shows it with the amount and until when, and she gets it by email. The order waits for it, at most 24 hours ([09-payments.md](./09-payments.md), "Fawry"). valU is on in our XPay account but hidden: XPay's documentation says it can't refund it.
 
 ## Rules for every page
 
