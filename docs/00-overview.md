@@ -39,6 +39,7 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 | `EMAIL_TRANSPORT` / `SMTP_URL` / `EMAIL_FROM` | `smtp` (default, Mailpit at `smtp://localhost:1025`) \| `brevo` (Brevo's web API over HTTPS, for hosts that block SMTP) \| `fake` (in memory, tests); sender address |
 | `BREVO_API_KEY` | Required **only** when `EMAIL_TRANSPORT=brevo`: an API key (`xkeysib-…`), not the SMTP key |
 | `ADMIN_ALERT_EMAILS` | Comma-separated recipients of new orders, low-stock alerts and daily reports; empty = every admin user |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Telegram messages for the staff: new orders, returns, refunds to send ([how](19-ads.md)). Both or none; empty = off |
 | `DASHBOARD_URL` | The dashboard's address, for the link in the "New order" email. Empty: no link |
 | `PASSWORD_RESET_URL` | Page or deep link that receives `?token=…` (default `http://localhost:3000/reset-password`) |
 | `REPORT_TIMEZONE` | Business time zone of the daily report (default `Africa/Cairo`; must be a valid IANA zone) |
