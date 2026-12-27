@@ -250,6 +250,10 @@ export const envValidationSchema = Joi.object({
   SHIPPING_FEE: Joi.number().integer().min(0).default(5000),
   FREE_SHIPPING_THRESHOLD: Joi.number().integer().min(0).default(100000),
 
+  // Paying online (card, Fawry). Off: only cash on delivery, and the website
+  // says nothing about cards. Turn it on when real money can arrive.
+  CARD_PAYMENTS: Joi.boolean().default(false),
+
   // Payments (Phase 4). Tests and CI use the fake provider: no secrets.
   // The fake provider's webhook secret is in this repo: in production,
   // anyone could mark an order "paid". So production must name a real one.
