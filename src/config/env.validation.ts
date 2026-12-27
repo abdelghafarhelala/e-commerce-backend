@@ -324,6 +324,11 @@ export const envValidationSchema = Joi.object({
   EMAIL_FROM: Joi.string().default('Shop <no-reply@shop.test>'),
   // Comma-separated. Empty: every admin user gets the alerts.
   ADMIN_ALERT_EMAILS: Joi.string().allow('').default(''),
+  // The dashboard's address: the email about a new order links to it.
+  DASHBOARD_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .allow('')
+    .default(''),
   // The page (web or app deep link) that receives ?token=... to reset a password.
   PASSWORD_RESET_URL: Joi.string()
     .uri()

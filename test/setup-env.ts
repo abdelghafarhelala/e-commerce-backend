@@ -27,6 +27,9 @@ process.env.APP_ROLE = 'all';
 process.env.JWT_ACCESS_EXPIRES = '15m';
 process.env.JOB_BACKOFF_MS = '10';
 process.env.ADMIN_ALERT_EMAILS = 'alerts@shop.test';
+process.env.DASHBOARD_URL = 'https://admin.shop.test/';
+// Most tests pay by card; test/cash-only.e2e-spec.ts turns it off.
+process.env.CARD_PAYMENTS = 'true';
 // Addresses the tests check, whatever .env says (it may hold staging's).
 process.env.CORS_ORIGINS = 'http://localhost,https://admin.example.com';
 process.env.APP_PUBLIC_URL = 'http://localhost:3001';

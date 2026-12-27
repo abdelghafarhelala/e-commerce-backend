@@ -1,5 +1,6 @@
 import { Processor } from '@nestjs/bullmq';
 import { Inject } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Job, UnrecoverableError } from 'bullmq';
 import { Model } from 'mongoose';
@@ -25,6 +26,10 @@ import {
 } from '../orders/returns/return.schema';
 import { ReturnShipping } from '../shop-settings/schemas/shop-settings.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
+import {
+  STAFF_NOTIFIERS,
+  type StaffNotifier,
+} from '../staff-news/staff-notifier';
 import { JobProcessor } from './job-processor';
 import { EVENTS_QUEUE } from './queues';
 
@@ -44,9 +49,15 @@ export class EventsProcessor extends JobProcessor {
     string,
     (p: Payload, job: Job<Payload>) => Promise<void>
   > = {
-    'order.placed': (p) => this.orderEmail(p, 'order-confirmed', true),
+    'order.placed': async (p) => {
+      await this.orderEmail(p, 'order-confirmed', true);
+      await this.tellStaff(p, true);
+    },
     'order.voucher_ready': (p) => this.voucherEmail(p),
-    'order.paid': (p) => this.orderEmail(p, 'order-paid'),
+    'order.paid': async (p) => {
+      await this.orderEmail(p, 'order-paid');
+      await this.tellStaff(p, false);
+    },
     'order.shipped': (p) => this.orderEmail(p, 'order-shipped'),
     'order.refund_needed': (p) => this.refundNeeded(p),
     'order.refunded': (p) => this.orderEmail(p, 'order-refunded'),
@@ -72,6 +83,8 @@ export class EventsProcessor extends JobProcessor {
     private readonly passwordResets: PasswordResetService,
     private readonly emailVerification: EmailVerificationService,
     @Inject(EMAIL_SENDER) private readonly sender: EmailSender,
+    @Inject(STAFF_NOTIFIERS) private readonly staff: StaffNotifier[],
+    private readonly config: ConfigService,
   ) {
     super();
   }
@@ -121,6 +134,39 @@ export class EventsProcessor extends JobProcessor {
         isCard: !order.voucher,
       },
     });
+  }
+
+  /**
+   * A new order to pack: a cash one as soon as it is placed, any other when
+   * its money is here (most unpaid ones are never paid).
+   */
+  private async tellStaff(payload: Payload, isCash: boolean) {
+    const orderNumber = String(payload.orderNumber);
+    const order = await this.orderModel.findOne({ orderNumber }).lean().exec();
+    if (!order) {
+      throw new UnrecoverableError(`order ${orderNumber} not found`);
+    }
+    if ((order.paymentMethod === PaymentMethod.CashOnDelivery) !== isCash) {
+      return;
+    }
+    const dashboard = this.config.get<string>('DASHBOARD_URL');
+    const news = {
+      orderNumber,
+      total: order.total,
+      isCash,
+      governorate: order.shippingAddress.governorate,
+      items: order.items.map(({ name, quantity }) => ({ name, quantity })),
+      link: dashboard
+        ? `${dashboard.replace(/\/+$/, '')}/orders/${encodeURIComponent(orderNumber)}`
+        : null,
+    };
+    // All of them get their turn, also when one fails; then the job is
+    // tried again.
+    const results = await Promise.allSettled(
+      this.staff.map((notifier) => notifier.newOrder(news)),
+    );
+    const failed = results.find(({ status }) => status === 'rejected');
+    if (failed) throw (failed as PromiseRejectedResult).reason;
   }
 
   /** The number to pay with at a kiosk: she may have closed that page. */
