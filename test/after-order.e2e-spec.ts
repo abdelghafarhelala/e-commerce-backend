@@ -232,7 +232,9 @@ describe('After the order (e2e)', () => {
     it("an account's opens the order after the login", async () => {
       const s = await shop.shopper();
       const { orderNumber } = await accountOrder(s);
-      const mail = (await letters()).find(({ subject }) =>
+      await letters();
+      // Only hers: the staff's email about the same order may come first.
+      const mail = customerEmails(t.app).find(({ subject }) =>
         subject.includes(orderNumber),
       );
       expect(mail?.text).toContain(

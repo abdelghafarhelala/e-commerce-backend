@@ -155,9 +155,10 @@ Written from [Paymob's documentation](https://developers.paymob.com/paymob-docs/
    - anything else (for example a refund made by hand in Paymob's dashboard): we stop, and a person has to look.
 5. **Two ways to log in.** The secret key makes payments and refunds. The older **API key** is changed for a short-lived token, to ask about transactions.
 6. **The signature** (`?hmac=`) covers 20 fields, not the whole message. `is_refund`, `parent_transaction` and `refunded_amount_cents` are not among them, so the code never trusts one of these alone.
+7. **A second kind of message, only a doorbell.** To the address in Paymob's dashboard comes what they document: `?hmac=` in the address, and `{ type, obj }`. To the `notification_url` that we send with each payment comes something else (seen on staging, December 2026): nothing in the address, and `{ hmac, transaction, intention }`. How that `hmac` is made is not published, and the documented way gives another value. So we never believe this message (`hintIn`): it only makes us ask Paymob at once, at most every 3 seconds for one payment (`askNow`).
 7. **Coming back.** Paymob adds its own words to the address of our order page, and one is also called `order` (its own number). The website finds ours by `ORD-`, and then cleans the address.
 
-**Not tried yet with the real test mode:** a payment by card and by wallet, a refund of each, a refund of a part, how Paymob writes an empty field in the signature, and whether messages about refunds arrive.
+**Not tried yet with the real test mode** (a card payment was, in December 2026): a payment by wallet, a refund of each, a refund of a part, how Paymob writes an empty field in the signature, and whether messages about refunds arrive.
 
 ## Trying it with Paymob's test mode
 1. Paymob dashboard, switch at the top on **Test**. **Settings** → **API Keys**: secret key, public key, API key and HMAC secret. **Settings** → **Payment Integrations**: the two integration IDs. Into `.env`, with `PAYMENT_PROVIDER=paymob` (names in [`.env.example`](../.env.example)).

@@ -170,6 +170,26 @@ export class PaymobPaymentProvider implements PaymentProvider {
     return type === 'TRANSACTION' ? this.toEvent(obj) : null;
   }
 
+  /**
+   * To the `notification_url` of a payment page comes another shape than the
+   * documented one: { hmac, transaction, intention }, nothing in the address
+   * (seen in Dec 2026). How its `hmac` is made is not published, and the
+   * documented way gives another value. So it is only a doorbell.
+   */
+  hintIn({ rawBody }: WebhookRequest): string | null {
+    let body: {
+      obj?: unknown;
+      transaction?: { order?: { id?: unknown } | null } | null;
+    } | null;
+    try {
+      body = JSON.parse(rawBody.toString('utf8')) as typeof body;
+    } catch {
+      return null;
+    }
+    const id = body?.obj ? undefined : body?.transaction?.order?.id;
+    return typeof id === 'number' || typeof id === 'string' ? String(id) : null;
+  }
+
   /** Paymob answers with the LAST transaction of the order. */
   async fetchStatus(providerRef: string): Promise<PaymentEvent | null> {
     const last = await this.withToken<PaymobTransaction>(

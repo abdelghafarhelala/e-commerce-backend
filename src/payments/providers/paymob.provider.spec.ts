@@ -179,6 +179,46 @@ describe('PaymobPaymentProvider.parseWebhook', () => {
   });
 });
 
+/**
+ * What really comes to the `notification_url` of a payment page (seen on
+ * staging, 28 Dec 2026). Not in Paymob's documentation, and its `hmac` isn't
+ * made like the documented one: so it only makes us ask.
+ */
+describe('PaymobPaymentProvider.hintIn', () => {
+  const read = (body: unknown) =>
+    make().hintIn({
+      rawBody: Buffer.from(
+        typeof body === 'string' ? body : JSON.stringify(body),
+      ),
+      query: {},
+      headers: {},
+    });
+
+  it('says which payment to ask about, and nothing else', () => {
+    const news = {
+      paymob_request_id: null,
+      intention: { id: 'pi_test_1' },
+      hmac: 'd32f',
+      transaction: { id: 604003709, success: true, order: { id: 217503754 } },
+      partner_digest: null,
+    };
+    expect(read(news)).toBe('217503754');
+  });
+
+  it('the documented message is not a hint: its signature is checked', () => {
+    const obj = transaction();
+    expect(read({ type: 'TRANSACTION', obj })).toBeNull();
+    expect(read({ type: 'TRANSACTION', obj, transaction: obj })).toBeNull();
+  });
+
+  it('anything else is not a hint', () => {
+    const strange: unknown[] = ['{', 'null', '[]', {}, { transaction: null }];
+    strange.push({ transaction: {} }, { transaction: { order: null } });
+    strange.push({ transaction: { order: { id: { $ne: null } } } });
+    for (const body of strange) expect(read(body)).toBeNull();
+  });
+});
+
 describe('PaymobPaymentProvider, asking Paymob', () => {
   interface Call {
     method: string;

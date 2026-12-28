@@ -24,23 +24,27 @@ import {
   type PaymentProvider,
 } from '../payments/payment-provider';
 import { PaymentEventsService } from './payment-events.service';
+import { PaymentJobsService } from './payment-jobs.service';
 
 /**
  * PUBLIC endpoints (the provider has no JWT). Trust comes only from the
  * signature, checked over the exact bytes received (main.ts creates the app
- * with rawBody: true; so does the test app).
+ * with rawBody: true; so does the test app). News without one we can check is
+ * never believed: it only makes us ask the provider.
  */
 @ApiTags('payments')
 // Saved in the Paymob and XPay dashboards (webhooks) and in payment sessions
 // already started (the return page): never versioned (Phase 11).
 @Controller({ path: 'payments', version: VERSION_NEUTRAL })
 // The provider sends bursts from a few IPs (a sale = many webhooks): a limit
-// would drop real payments. Fake ones are refused by the signature check.
+// would drop real payments. Fake ones are refused by the signature check, and hints
+// have their own limit (askNow).
 @SkipThrottle()
 export class PaymentWebhooksController {
   constructor(
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
     private readonly events: PaymentEventsService,
+    private readonly jobs: PaymentJobsService,
   ) {}
 
   @Post('webhooks/:provider')
@@ -58,14 +62,21 @@ export class PaymentWebhooksController {
       // A setup bug, not the provider's fault: the app lost the raw bytes.
       throw new BadRequestException('raw body missing');
     }
+    const webhook = {
+      rawBody: req.rawBody,
+      query: req.query as Record<string, string | undefined>,
+      headers: req.headers,
+    };
+    const hinted = this.provider.hintIn?.(webhook);
+    if (hinted) {
+      await this.jobs.askNow(hinted);
+      // The same answer to a true and a false one: it tells nobody anything.
+      return { result: 'asked' };
+    }
     const payload = readPayload(req.rawBody);
     let event: PaymentEvent | null;
     try {
-      event = this.provider.parseWebhook({
-        rawBody: req.rawBody,
-        query: req.query as Record<string, string | undefined>,
-        headers: req.headers,
-      });
+      event = this.provider.parseWebhook(webhook);
     } catch (error) {
       if (error instanceof InvalidWebhookSignatureError) {
         await this.events.recordRejected(name, payload, error.message);

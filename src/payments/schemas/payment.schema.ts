@@ -19,6 +19,7 @@ export type PaymentDocument = HydratedDocument<Payment>;
     transform: (_doc, ret: Record<string, unknown>) => {
       delete ret.idempotencyKey;
       delete ret.askAgainAt;
+      delete ret.hintedAt;
       return ret;
     },
   },
@@ -79,6 +80,10 @@ export class Payment {
   /** Reconciliation asks the provider again after this. null: any time. */
   @Prop({ type: Date, default: null })
   askAgainAt!: Date | null;
+
+  /** When unproven news last made us ask the provider. */
+  @Prop({ type: Date, default: null })
+  hintedAt!: Date | null;
 
   /** Ours: the same key never creates a second attempt (or session). */
   @Prop({ required: true })

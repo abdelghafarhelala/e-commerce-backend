@@ -20,6 +20,8 @@ import {
 } from './payment-events.service';
 import { Order, OrderDocument } from './schemas/order.schema';
 
+const HINT_EVERY_MS = 3000;
+
 /**
  * Background jobs for card payments. The methods take `now` so tests can
  * move the clock instead of waiting 15 minutes.
@@ -138,6 +140,30 @@ export class PaymentJobsService {
       }
     }
     return changed;
+  }
+
+  /**
+   * Somebody says that there is news about this payment. Anybody can say so:
+   * we only ask the provider, about payments we wait for, and not more often
+   * than every few seconds. A lost one is found by reconcile() later.
+   */
+  async askNow(providerRef: string, now = new Date()): Promise<boolean> {
+    const payment = await this.paymentModel
+      .findOneAndUpdate(
+        {
+          provider: this.provider.name,
+          providerRef,
+          status: { $in: [...OPEN_PAYMENT_STATUSES, PaymentStatus.Failed] },
+          $or: [
+            { hintedAt: null },
+            { hintedAt: { $lte: new Date(now.getTime() - HINT_EVERY_MS) } },
+          ],
+        },
+        { $set: { hintedAt: now } },
+      )
+      .lean()
+      .exec();
+    return payment ? this.ask(payment, now) : false;
   }
 
   /** One question to the provider. true: something changed. */
