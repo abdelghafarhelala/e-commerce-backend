@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import { Session } from '../src/auth/schemas/session.schema';
 import { ADMIN, createTestApp, TestContext } from './utils/test-app';
 import { bearer } from './utils/users';
 
@@ -95,9 +96,22 @@ describe('Web login (e2e)', () => {
     await refresh(second).expect(200);
   });
 
+  it('a reload before the new cookie was saved: still logged in', async () => {
+    const cookie = cookieOf(await login().expect(200));
+    await refresh(cookie).expect(200); // the page was gone before the answer
+
+    await refresh(cookie).expect(200);
+  });
+
   it('refresh with a used cookie: 401, the cookie is removed, the family is revoked', async () => {
     const first = cookieOf(await login().expect(200));
     const second = cookieOf(await refresh(first).expect(200));
+    await t
+      .getModel<Session>(Session.name)
+      .updateMany(
+        { revokedAt: { $ne: null } },
+        { revokedAt: new Date(Date.now() - 31_000) },
+      );
 
     const res = await refresh(first).expect(401);
 

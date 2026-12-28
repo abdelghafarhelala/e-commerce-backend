@@ -4,7 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import bcrypt from 'bcrypt';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { ClientSession, Connection, Model } from 'mongoose';
+import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { ApiException } from '../common/errors/api-exception';
 import { TooManyRequestsException } from '../common/errors/too-many-requests.exception';
 import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
@@ -32,6 +32,8 @@ export interface TokenPair {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** How long an answer that never arrived can be asked for again. */
+const LOST_ANSWER_MS = 30_000;
 
 @Injectable()
 export class AuthService {
@@ -142,17 +144,18 @@ export class AuthService {
     const tokenHash = this.hash(refreshToken);
 
     const rotated = await this.connection.transaction(async (session) => {
+      const newId = new Types.ObjectId();
       // Atomic "use once": the condition (not revoked, not expired) and the
       // revoke happen in one operation. If 5 requests race with the same
-      // token, exactly one matches; the others get null. (Same idea as the
-      // inventory $inc fix.)
-      const old = await this.sessionModel
-        .findOneAndUpdate(
-          { tokenHash, revokedAt: null, expiresAt: { $gt: new Date() } },
-          { revokedAt: new Date() },
-          { session },
-        )
-        .exec();
+      // token, exactly one matches. (Same idea as the inventory $inc fix.)
+      const old =
+        (await this.sessionModel
+          .findOneAndUpdate(
+            { tokenHash, revokedAt: null, expiresAt: { $gt: new Date() } },
+            { revokedAt: new Date(), replacedBy: newId },
+            { session },
+          )
+          .exec()) ?? (await this.answerAgain(tokenHash, newId, session));
       if (!old) {
         // Don't throw here: throwing would abort the transaction, and we
         // decide what to do (reuse detection) outside of it.
@@ -163,13 +166,7 @@ export class AuthService {
       if (!user || user.blockedAt) {
         return null;
       }
-      const tokens = await this.createSession(
-        user,
-        old.familyId,
-        client,
-        session,
-      );
-      return tokens;
+      return this.createSession(user, old.familyId, client, newId, session);
     });
 
     if (rotated) {
@@ -180,23 +177,61 @@ export class AuthService {
     throw new UnauthorizedException('Invalid refresh token');
   }
 
-  async logout(sessionId: string, userId: string): Promise<void> {
-    await this.sessionModel
-      .updateOne(
-        { _id: sessionId, user: userId, revokedAt: null },
-        { revokedAt: new Date() },
+  /**
+   * The page was reloaded, or the signal was gone, before our answer arrived:
+   * the device still has the old token, and must not be logged out for that.
+   * We can tell: it's only seconds ago, and nobody has used the new token.
+   * That one is revoked, so there is still one working token in a family.
+   */
+  private async answerAgain(
+    tokenHash: string,
+    newId: Types.ObjectId,
+    session: ClientSession,
+  ): Promise<SessionDocument | null> {
+    const old = await this.sessionModel
+      .findOne(
+        {
+          tokenHash,
+          revokedAt: { $gt: new Date(Date.now() - LOST_ANSWER_MS) },
+          replacedBy: { $exists: true },
+        },
+        null,
+        { session },
       )
       .exec();
+    if (!old) return null;
+    const unused = await this.sessionModel
+      .findOneAndUpdate(
+        { _id: old.replacedBy, revokedAt: null },
+        { revokedAt: new Date(), replacedBy: newId },
+        { session },
+      )
+      .exec();
+    if (!unused) return null;
+    await this.sessionModel
+      .updateOne({ _id: old._id }, { replacedBy: newId }, { session })
+      .exec();
+    return old;
+  }
+
+  async logout(sessionId: string, userId: string): Promise<void> {
+    await this.endLogin({ _id: sessionId, user: userId });
   }
 
   /** A web logout: the cookie's token says which session to end. */
   async logoutByRefreshToken(refreshToken: string): Promise<void> {
-    await this.sessionModel
-      .updateOne(
-        { tokenHash: this.hash(refreshToken), revokedAt: null },
-        { revokedAt: new Date() },
-      )
-      .exec();
+    await this.endLogin({ tokenHash: this.hash(refreshToken) });
+  }
+
+  /**
+   * The whole family: after a lost answer, the session that this device knows
+   * is not the one that still works.
+   */
+  private async endLogin(
+    which: { _id: string; user: string } | { tokenHash: string },
+  ): Promise<void> {
+    const known = await this.sessionModel.findOne(which).exec();
+    if (known) await this.revokeFamily(known.familyId);
   }
 
   /** Every device: refresh tokens (sessions) AND access tokens already out. */
@@ -246,12 +281,14 @@ export class AuthService {
     user: UserDocument,
     familyId: string,
     client: ClientInfo,
+    id = new Types.ObjectId(),
     session?: ClientSession,
   ): Promise<TokenPair> {
     const refreshToken = randomBytes(32).toString('base64url');
     const [doc] = await this.sessionModel.create(
       [
         {
+          _id: id,
           user: user._id,
           tokenHash: this.hash(refreshToken),
           familyId,
@@ -282,14 +319,13 @@ export class AuthService {
     const existing = await this.sessionModel
       .findOne({ tokenHash, revokedAt: { $ne: null } })
       .exec();
-    if (existing) {
-      await this.sessionModel
-        .updateMany(
-          { familyId: existing.familyId, revokedAt: null },
-          { revokedAt: new Date() },
-        )
-        .exec();
-    }
+    if (existing) await this.revokeFamily(existing.familyId);
+  }
+
+  private async revokeFamily(familyId: string): Promise<void> {
+    await this.sessionModel
+      .updateMany({ familyId, revokedAt: null }, { revokedAt: new Date() })
+      .exec();
   }
 
   private hash(token: string): string {

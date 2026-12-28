@@ -89,14 +89,17 @@ Collection `sessions` ([schema](../src/auth/schemas/session.schema.ts)):
 | `familyId` | Shared by all rotations of one login |
 | `userAgent`, `ip` | From the login request, shown in `GET /auth/sessions` |
 | `revokedAt` | `null` while active |
+| `replacedBy` | The session that took its place in a rotation (not set by a logout) |
 | `expiresAt` | TTL index: MongoDB deletes the row after this date |
 
 ### Refresh token
 
 - An **opaque random string** (32 random bytes, base64url), **not a JWT**. Lifetime: `REFRESH_TOKEN_TTL_DAYS` (default 30).
 - Stored only as a SHA-256 hash. A fast hash is fine because the token is random (unguessable), and it lets us look the session up by hash.
-- **Rotation:** every `/auth/refresh` revokes the presented session and creates a new one in the same family, in one transaction. The "use once" revoke is a single atomic `findOneAndUpdate`, so parallel refreshes with the same token give exactly one success.
+- **Rotation:** every `/auth/refresh` revokes the presented session and creates a new one in the same family, in one transaction. The "use once" revoke is a single atomic `findOneAndUpdate`, so of parallel refreshes with the same token exactly one new token keeps working.
 - **Reuse detection:** if an already-revoked token is presented again, the whole family is revoked (someone replayed a stolen or old token), and the device must log in again.
+- **A lost answer:** a page that is reloaded, or a phone without signal, can miss the new token. So for 30 seconds the old one gets another answer, but only while **nobody has used** the new one, which is then revoked. There is still one working token per login, and a thief and the real user can't both go on: the second one to come back ends the family. `replacedBy` on the session says which one took its place.
+- **Logout** ends the whole family, not only the session that the device knows.
 
 ### Web pages: the refresh token in a cookie
 
@@ -109,8 +112,8 @@ A browser has no safe place for a refresh token: any injected script can read `l
 
 ### ⚠️ Client contract (Flutter)
 
-- After **every** refresh, store the **new** `refreshToken`. The old one stops working immediately.
-- Don't fire several refreshes in parallel with the same token: only one wins, and the rest look like token reuse, which logs the device out. Queue requests behind a single in-flight refresh.
+- After **every** refresh, store the **new** `refreshToken`. The old one is only good for a new answer, for 30 seconds, when this one got lost.
+- Don't fire several refreshes in parallel with the same token: only one of the answers keeps working, and using another one later logs the device out. Queue requests behind a single in-flight refresh.
 
 ## JWT design (access token)
 

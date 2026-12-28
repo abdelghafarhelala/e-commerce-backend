@@ -15,8 +15,8 @@ function hideTokenHash(
 /**
  * One row per logged-in device. Each refresh ROTATES the session: the old row
  * is revoked and a new one is created in the same `familyId`.
- * If a revoked token is ever used again, the whole family is revoked
- * (someone is replaying a stolen token).
+ * If a revoked token is used again, the whole family is revoked (someone is
+ * replaying a stolen token), unless its answer got lost: see AuthService.
  */
 @Schema({
   timestamps: true,
@@ -54,6 +54,10 @@ export class Session {
 
   @Prop({ type: Date, default: null })
   revokedAt!: Date | null;
+
+  /** Rotated: the session that took its place. Not set by a logout. */
+  @Prop({ type: MongooseSchema.Types.ObjectId })
+  replacedBy?: Types.ObjectId;
 
   @Prop({ type: Date, required: true })
   expiresAt!: Date;

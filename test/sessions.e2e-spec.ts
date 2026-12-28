@@ -1,3 +1,4 @@
+import { Session } from '../src/auth/schemas/session.schema';
 import { createTestApp, TestContext } from './utils/test-app';
 
 const USER = {
@@ -32,6 +33,16 @@ describe('Sessions (e2e)', () => {
   };
   const refresh = (refreshToken: string) =>
     t.http().post('/auth/refresh').send({ refreshToken });
+  const next = async (refreshToken: string) =>
+    (await refresh(refreshToken).expect(201)).body.data.refreshToken as string;
+  /** As if every token so far was exchanged more than 30 seconds ago. */
+  const halfAMinuteLater = () =>
+    t
+      .getModel<Session>(Session.name)
+      .updateMany(
+        { revokedAt: { $ne: null } },
+        { revokedAt: new Date(Date.now() - 31_000) },
+      );
 
   it('two devices stay logged in at the same time', async () => {
     const phone = await login('phone');
@@ -55,11 +66,56 @@ describe('Sessions (e2e)', () => {
     const stolen = phone.refreshToken;
 
     // The real user refreshes normally...
-    const next = (await refresh(stolen).expect(201)).body.data.refreshToken;
+    const latest = await next(stolen);
+    await halfAMinuteLater();
     // ...then the thief replays the old token: rejected...
     await refresh(stolen).expect(401);
     // ...and the family is revoked, so the latest token is dead too.
-    await refresh(next).expect(401);
+    await refresh(latest).expect(401);
+  });
+
+  describe('the answer got lost: a reload, or no signal for a moment', () => {
+    it('the same token gets a new answer', async () => {
+      const { refreshToken } = await login('phone');
+      await next(refreshToken); // never arrived
+      await next(refreshToken); // this one neither
+
+      const arrived = await next(refreshToken);
+
+      await refresh(arrived).expect(201);
+    });
+
+    it('the lost token does not stay open: used later, all of it ends', async () => {
+      const { refreshToken } = await login('phone');
+      const lost = await next(refreshToken);
+      const arrived = await next(refreshToken);
+      await halfAMinuteLater();
+
+      await refresh(lost).expect(401);
+      await refresh(arrived).expect(401);
+    });
+
+    it('its answer was used, so it did arrive: a stolen token, at any time', async () => {
+      const { refreshToken } = await login('phone');
+      const latest = await next(await next(refreshToken));
+
+      await refresh(refreshToken).expect(401);
+      await refresh(latest).expect(401);
+    });
+
+    it('after a logout nothing opens it again', async () => {
+      const phone = await login('phone');
+      const lost = await next(phone.refreshToken);
+      await next(phone.refreshToken);
+      await t
+        .http()
+        .post('/auth/logout')
+        .set('Authorization', `Bearer ${phone.accessToken}`)
+        .expect(200);
+
+      await refresh(phone.refreshToken).expect(401);
+      await refresh(lost).expect(401);
+    });
   });
 
   it('logout revokes only the current device', async () => {
@@ -110,11 +166,14 @@ describe('Sessions (e2e)', () => {
     expect(JSON.stringify(sessions)).not.toContain('tokenHash');
   });
 
-  it('parallel refresh with the same token: only ONE succeeds (race)', async () => {
+  it('parallel refresh with the same token: only ONE new token works (race)', async () => {
     const phone = await login('phone');
-    const results = await Promise.all(
-      Array.from({ length: 5 }, () => refresh(phone.refreshToken)),
+    await Promise.all(
+      Array.from({ length: 5 }, () => refresh(phone.refreshToken).expect(201)),
     );
-    expect(results.filter((r) => r.status === 201)).toHaveLength(1);
+    const alive = await t
+      .getModel<Session>(Session.name)
+      .countDocuments({ userAgent: { $ne: 'phone' }, revokedAt: null });
+    expect(alive).toBe(2); // this one, and the one from signing up
   });
 });
