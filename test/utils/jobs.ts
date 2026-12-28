@@ -11,6 +11,12 @@ export const queueOf = (app: INestApplication, name: QueueName) =>
 export const fakeEmails = (app: INestApplication) =>
   app.get<FakeEmailSender>(EMAIL_SENDER);
 
+/** What customers got: without the emails to the staff. */
+export const customerEmails = (app: INestApplication) =>
+  fakeEmails(app).sent.filter(
+    ({ to }) => to !== process.env.ADMIN_ALERT_EMAILS,
+  );
+
 /** Empties every queue (jobs, schedulers, history). */
 export async function resetQueues(app: INestApplication): Promise<void> {
   await Promise.all(

@@ -104,6 +104,7 @@ export interface CheckoutResult {
 @Injectable()
 export class CheckoutService {
   private readonly paymentDeadlineMs: number;
+  private readonly takesCards: boolean;
 
   constructor(
     @InjectConnection() private readonly connection: Connection,
@@ -130,6 +131,7 @@ export class CheckoutService {
   ) {
     this.paymentDeadlineMs =
       Number(config.getOrThrow('PAYMENT_DEADLINE_MINUTES')) * 60_000;
+    this.takesCards = config.getOrThrow<boolean>('CARD_PAYMENTS');
   }
 
   /** A customer with an account: her cart, one of her addresses. */
@@ -211,6 +213,14 @@ export class CheckoutService {
         this.replay(previous, requestHash),
         buyer.email,
         idempotencyKey,
+      );
+    }
+
+    if (dto.paymentMethod === PaymentMethod.Card && !this.takesCards) {
+      throw new ApiException(
+        HttpStatus.CONFLICT,
+        'CARD_PAYMENTS_OFF',
+        'We only take cash on delivery at the moment',
       );
     }
 

@@ -6,6 +6,8 @@
  * Customers read Egyptian Arabic, spoken to a mother, like the website.
  * The staff's emails are in English, like the dashboard.
  */
+import type { NewOrderNews } from '../staff-news/staff-notifier';
+
 export interface RenderedEmail {
   subject: string;
   text: string;
@@ -59,6 +61,13 @@ function email(subject: string, paragraphs: string[]): RenderedEmail {
     html: paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join('\n'),
   };
 }
+
+/** "north_sinai" -> "North Sinai" */
+const placeName = (governorate: string) =>
+  governorate
+    .split(/[_-]/)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
 
 interface Button {
   label: string;
@@ -281,6 +290,18 @@ export const templates = {
       `The customer cancelled order ${p.orderNumber}, which was already paid by card (${formatMoney(p.total)}).`,
       'Open the order in the dashboard and press "Refund" to send the money back.',
     ]),
+  // The subject alone says enough on a locked phone.
+  'new-order': (p: NewOrderNews) =>
+    email(
+      `New order: ${formatMoney(p.total)}, ${placeName(p.governorate)} (${p.orderNumber})`,
+      [
+        `${p.orderNumber}: ${formatMoney(p.total)}, ${p.isCash ? 'cash on delivery' : 'already paid'}, to ${placeName(p.governorate)}.`,
+        ...p.items.map(({ name, quantity }) => `${quantity} x ${name}`),
+        p.link
+          ? `Call the customer and confirm it: ${p.link}`
+          : 'Open "Orders" in the dashboard, call the customer and confirm it.',
+      ],
+    ),
   'return-requested': (p: {
     returnNumber: string;
     orderNumber: string;

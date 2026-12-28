@@ -7,6 +7,19 @@ describe('Sentry setup', () => {
     expect(initSentry({ SENTRY_DSN: '' })).toBe(false);
   });
 
+  it("scrub: hides the Telegram bot's token in the addresses we called", () => {
+    const event = scrub({
+      type: undefined,
+      breadcrumbs: [
+        { data: { url: `https://api.telegram.org/bot12:AA-b_c/sendMessage` } },
+        { message: 'no address' },
+      ],
+    });
+    expect(event.breadcrumbs?.[0].data?.url).toBe(
+      'https://api.telegram.org/bot[Redacted]/sendMessage',
+    );
+  });
+
   it('scrub: hides secret headers, drops cookies and bodies, keeps only the user id', () => {
     const event = scrub({
       type: undefined,

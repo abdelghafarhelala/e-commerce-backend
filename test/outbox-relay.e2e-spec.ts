@@ -3,7 +3,7 @@ import { EVENTS_QUEUE } from '../src/jobs/queues';
 import { paymentHelpers } from './utils/payments';
 import { shopHelpers } from './utils/shop';
 import { createTestApp, type TestContext } from './utils/test-app';
-import { drainQueues, fakeEmails, queueOf } from './utils/jobs';
+import { drainQueues, customerEmails, fakeEmails, queueOf } from './utils/jobs';
 
 /**
  * Phase 5, Step 3: Phase 4 wrote outbox rows in the same transaction as the
@@ -51,7 +51,7 @@ describe('Outbox relay (e2e)', () => {
     await drainQueues(t.app);
 
     expect((await rows())[0]).toMatchObject({ status: 'sent' });
-    const sent = fakeEmails(t.app).sent;
+    const sent = customerEmails(t.app);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ to: s.email });
     expect(sent[0].subject).toMatch(
@@ -68,7 +68,7 @@ describe('Outbox relay (e2e)', () => {
     expect(await relay.relayPending()).toBe(2); // order.placed + order.paid
     await drainQueues(t.app);
 
-    const sent = fakeEmails(t.app).sent;
+    const sent = customerEmails(t.app);
     expect(sent.map((e) => e.to)).toEqual([s.email]);
     expect(sent[0].subject).toMatch(
       new RegExp(`^الدفع تم: .*${order.orderNumber}`),
@@ -81,7 +81,7 @@ describe('Outbox relay (e2e)', () => {
     await drainQueues(t.app);
     expect(await relay.relayPending()).toBe(0);
     await drainQueues(t.app);
-    expect(fakeEmails(t.app).sent).toHaveLength(1);
+    expect(customerEmails(t.app)).toHaveLength(1);
   });
 
   it('crash after queueing but before marking "sent": the lease expires, the row is retried, BullMQ keeps ONE job', async () => {
@@ -103,7 +103,7 @@ describe('Outbox relay (e2e)', () => {
     await drainQueues(t.app);
 
     expect((await rows())[0]).toMatchObject({ status: 'sent' });
-    expect(fakeEmails(t.app).sent).toHaveLength(1);
+    expect(customerEmails(t.app)).toHaveLength(1);
   });
 
   it('a row another relay is working on (lease still valid) is left alone', async () => {

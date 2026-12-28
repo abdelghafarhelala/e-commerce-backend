@@ -76,7 +76,8 @@ describe('Low-stock alerts (e2e)', () => {
     await drainQueues(t.app);
 
     const toAdmins = fakeEmails(t.app).sent.filter(
-      (e) => e.to === 'alerts@shop.test', // ADMIN_ALERT_EMAILS in tests
+      // ADMIN_ALERT_EMAILS in tests. They hear of the new order too.
+      (e) => e.to === 'alerts@shop.test' && !e.subject.startsWith('New order'),
     );
     expect(toAdmins).toHaveLength(1);
     expect(toAdmins[0].subject).toBe('Low stock: Blue Mug (5 left)');

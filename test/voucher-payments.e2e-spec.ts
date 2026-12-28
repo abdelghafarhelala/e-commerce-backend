@@ -1,6 +1,6 @@
 import { PaymentJobsService } from '../src/orders/payment-jobs.service';
 import { OutboxRelayService } from '../src/outbox/outbox-relay.service';
-import { drainQueues, fakeEmails } from './utils/jobs';
+import { customerEmails, drainQueues, fakeEmails } from './utils/jobs';
 import { paymentHelpers } from './utils/payments';
 import { shopHelpers } from './utils/shop';
 import { createTestApp, TestContext } from './utils/test-app';
@@ -169,7 +169,7 @@ describe('Paying later with a number (e2e)', () => {
       .expect(200);
     await relay.relayPending();
     await drainQueues(t.app);
-    const { sent } = fakeEmails(t.app);
+    const sent = customerEmails(t.app);
     expect(sent.map(({ to }) => to)).toEqual([waiting.s.email]);
     expect(sent[0].text).toContain('987654321');
     expect(sent[0].text).toContain('http://localhost:3000/order?order=');

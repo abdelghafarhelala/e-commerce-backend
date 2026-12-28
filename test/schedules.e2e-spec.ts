@@ -1,7 +1,7 @@
 import { SchedulesService } from '../src/jobs/schedules.service';
 import { MAINTENANCE_QUEUE } from '../src/jobs/queues';
 import { PaymentJobsService } from '../src/orders/payment-jobs.service';
-import { drainQueues, fakeEmails, queueOf } from './utils/jobs';
+import { customerEmails, drainQueues, fakeEmails, queueOf } from './utils/jobs';
 import { paymentHelpers } from './utils/payments';
 import { shopHelpers } from './utils/shop';
 import { createTestApp, type TestContext } from './utils/test-app';
@@ -98,7 +98,7 @@ describe('Scheduled jobs on many servers (e2e)', () => {
 
     await maintenance().add('outbox-relay', {});
     await drainQueues(t.app);
-    const sent = [...fakeEmails(t.app).sent, ...fakeEmails(t2.app).sent];
+    const sent = [...customerEmails(t.app), ...customerEmails(t2.app)];
     expect(sent.map((e) => e.to)).toEqual([s.email]);
   });
 

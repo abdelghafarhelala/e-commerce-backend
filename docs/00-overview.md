@@ -15,18 +15,19 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 
 | Key | Role |
 |-----|------|
-| `NODE_ENV` | `development` \| `test` \| `production` (default `development`). Swagger is off in production, and the seed refuses to run there |
+| `NODE_ENV` | `development` \| `test` \| `production` (default `development`). Swagger is off in production, and the seed refuses to run there (and on any database with orders, or data it didn't make) |
 | `MONGO_URI` | Mongo connection string. Docker: `mongodb://localhost:27018/ecommerce?replicaSet=rs0` (replica set, so transactions work) |
 | `REDIS_URL` | Redis (Docker: `redis://localhost:6379`): queues, schedules, rate limits. Tests use database `/15` |
 | `PORT` | HTTP port (default `3001`) |
 | `TRUST_PROXY` | Proxies in front of the app (default `0`: `X-Forwarded-For` ignored). Behind one load balancer: `1`. See [13-security.md](./13-security.md) |
 | `EMAIL_VERIFY_URL` | Page that receives `?token=` from the "Confirm your email" email (default `http://localhost:3000/verify-email`) |
-| `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_PRODUCTS` | Used by `npm run seed` only |
+| `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_PRODUCTS` | Used by `npm run seed`; the first two also by `npm run shop:prepare` |
 | `JWT_ACCESS_SECRET` | Signs/verifies access tokens (HS256 only, `kid` in each token). Production refuses the `.env.example` value (anything with `change-me`) |
 | `JWT_ACCESS_SECRET_PREVIOUS` | Optional. During a key rotation: the OLD secret, still accepted for 15 minutes. See [13-security.md](./13-security.md) |
 | `JWT_ACCESS_EXPIRES` | Access token lifetime: `30s`, `15m`, `1h`... Default `15m`, at most `1h` (Phase 8): the app refuses to start with more |
 | `REFRESH_TOKEN_TTL_DAYS` | Session / refresh token lifetime in days (default `30`). Refresh tokens are opaque strings in the `sessions` collection, not JWTs |
 | `SHIPPING_FEE` / `FREE_SHIPPING_THRESHOLD` | Checkout shipping in piasters (defaults `5000` = 50 EGP, free from `100000` = 1,000 EGP) |
+| `CARD_PAYMENTS` | `true`: cards and wallets too (Fawry with XPay). Default `false`: only cash on delivery, here and on the website. See [19-ads.md](./19-ads.md) |
 | `PAYMENT_PROVIDER` | `fake` (default: in-memory, no account; tests/CI) \| `paymob` \| `xpay`. Production must be `paymob` or `xpay` (the fake webhook secret is public) |
 | `PAYMENT_DEADLINE_MINUTES` / `PAYMENT_RECONCILE_AFTER_MINUTES` | Unpaid card orders release stock after this (default `15`; with `xpay` default `31` and minimum `31`, because XPay pages live at least 30 minutes and must close first); open payments older than this are checked with the provider (default `10`) |
 | `APP_PUBLIC_URL` | Public URL of this API (the tunnel in dev); builds webhook and return URLs |
@@ -37,7 +38,9 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 | `QUEUE_PREFIX` / `JOB_BACKOFF_MS` | Redis key prefix of the queues (default `shop`); first retry delay, doubling (default `5000`) |
 | `EMAIL_TRANSPORT` / `SMTP_URL` / `EMAIL_FROM` | `smtp` (default, Mailpit at `smtp://localhost:1025`) \| `brevo` (Brevo's web API over HTTPS, for hosts that block SMTP) \| `fake` (in memory, tests); sender address |
 | `BREVO_API_KEY` | Required **only** when `EMAIL_TRANSPORT=brevo`: an API key (`xkeysib-…`), not the SMTP key |
-| `ADMIN_ALERT_EMAILS` | Comma-separated recipients of low-stock alerts and daily reports; empty = every admin user |
+| `ADMIN_ALERT_EMAILS` | Comma-separated recipients of new orders, low-stock alerts and daily reports; empty = every admin user |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Telegram messages for the staff: new orders, returns, refunds to send ([how](19-ads.md)). Both or none; empty = off |
+| `DASHBOARD_URL` | The dashboard's address, for the link in the "New order" email. Empty: no link |
 | `PASSWORD_RESET_URL` | Page or deep link that receives `?token=…` (default `http://localhost:3000/reset-password`) |
 | `REPORT_TIMEZONE` | Business time zone of the daily report (default `Africa/Cairo`; must be a valid IANA zone) |
 | `QUEUE_DASHBOARD_PASSWORD` | 16+ characters: enables Bull Board at `/admin/queues` (user `admin`). Unset: no dashboard |

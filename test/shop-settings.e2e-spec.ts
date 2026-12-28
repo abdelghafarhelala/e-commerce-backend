@@ -37,6 +37,7 @@ describe('Shop settings (e2e)', () => {
       returnRulesAr: null,
       returnRulesEn: null,
       giftWrapPrice: null,
+      cardPayments: true,
     });
   });
 

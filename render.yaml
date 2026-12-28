@@ -93,6 +93,14 @@ services:
       - key: GOOGLE_CLIENT_SECRET
         sync: false
 
+      - key: CARD_PAYMENTS # "true" only when real money can arrive
+        value: "false"
+      - key: TELEGRAM_BOT_TOKEN # empty = no Telegram messages
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+      - key: DASHBOARD_URL # for the link in "New order" emails
+        sync: false
       # Payments: Paymob in TEST mode (egy_sk_test_...)
       - key: PAYMENT_PROVIDER
         value: paymob

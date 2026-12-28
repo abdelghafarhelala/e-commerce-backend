@@ -1,5 +1,6 @@
 import { Processor } from '@nestjs/bullmq';
 import { Inject } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Job, UnrecoverableError } from 'bullmq';
 import { Model } from 'mongoose';
@@ -25,6 +26,11 @@ import {
 } from '../orders/returns/return.schema';
 import { ReturnShipping } from '../shop-settings/schemas/shop-settings.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
+import {
+  STAFF_NOTIFIERS,
+  type StaffNews,
+  type StaffNotifier,
+} from '../staff-news/staff-notifier';
 import { JobProcessor } from './job-processor';
 import { EVENTS_QUEUE } from './queues';
 
@@ -48,9 +54,15 @@ export class EventsProcessor extends JobProcessor {
     string,
     (p: Payload, job: Job<Payload>) => Promise<void>
   > = {
-    'order.placed': (p) => this.orderEmail(p, 'order-confirmed', true),
+    'order.placed': async (p) => {
+      await this.orderEmail(p, 'order-confirmed', true);
+      await this.newOrder(p, true);
+    },
     'order.voucher_ready': (p) => this.voucherEmail(p),
-    'order.paid': (p) => this.orderEmail(p, 'order-paid'),
+    'order.paid': async (p) => {
+      await this.orderEmail(p, 'order-paid');
+      await this.newOrder(p, false);
+    },
     'order.shipped': (p) => this.orderEmail(p, 'order-shipped'),
     'order.refund_needed': (p) => this.refundNeeded(p),
     'order.refunded': (p) => this.orderEmail(p, 'order-refunded'),
@@ -76,6 +88,8 @@ export class EventsProcessor extends JobProcessor {
     private readonly passwordResets: PasswordResetService,
     private readonly emailVerification: EmailVerificationService,
     @Inject(EMAIL_SENDER) private readonly sender: EmailSender,
+    @Inject(STAFF_NOTIFIERS) private readonly staff: StaffNotifier[],
+    private readonly config: ConfigService,
   ) {
     super();
   }
@@ -124,6 +138,48 @@ export class EventsProcessor extends JobProcessor {
         isCard: isCardPaid(order),
       },
     });
+  }
+
+  /**
+   * A new order to pack: a cash one as soon as it is placed, any other when
+   * its money is here (most unpaid ones are never paid).
+   */
+  private async newOrder(payload: Payload, isCash: boolean) {
+    const orderNumber = String(payload.orderNumber);
+    const order = await this.orderModel.findOne({ orderNumber }).lean().exec();
+    if (!order) {
+      throw new UnrecoverableError(`order ${orderNumber} not found`);
+    }
+    if ((order.paymentMethod === PaymentMethod.CashOnDelivery) !== isCash) {
+      return;
+    }
+    const dashboard = this.config.get<string>('DASHBOARD_URL');
+    await this.tellStaff({
+      template: 'new-order',
+      id: orderNumber,
+      params: {
+        orderNumber,
+        total: order.total,
+        isCash,
+        governorate: order.shippingAddress.governorate,
+        items: order.items.map(({ name, quantity }) => ({ name, quantity })),
+        link: dashboard
+          ? `${dashboard.replace(/\/+$/, '')}/orders/${encodeURIComponent(orderNumber)}`
+          : null,
+      },
+    });
+  }
+
+  /**
+   * All of them get their turn, also when one fails; then the job is tried
+   * again.
+   */
+  private async tellStaff(news: StaffNews) {
+    const results = await Promise.allSettled(
+      this.staff.map((notifier) => notifier.tell(news)),
+    );
+    const failed = results.find(({ status }) => status === 'rejected');
+    if (failed) throw (failed as PromiseRejectedResult).reason;
   }
 
   /** The number to pay with at a kiosk: she may have closed that page. */
@@ -207,32 +263,26 @@ export class EventsProcessor extends JobProcessor {
   private async returnRequested(payload: Payload) {
     const { returnNumber, orderNumber, item, kind } =
       await this.findReturn(payload);
-    for (const to of await this.adminAlerts.recipients()) {
-      await this.emails.enqueue({
-        key: `return-requested:${returnNumber}:${to}`,
-        to,
-        template: 'return-requested',
-        params: {
-          returnNumber,
-          orderNumber,
-          item: item.name,
-          isExchange: kind === ReturnKind.Exchange,
-        },
-      });
-    }
+    await this.tellStaff({
+      template: 'return-requested',
+      id: returnNumber,
+      params: {
+        returnNumber,
+        orderNumber,
+        item: item.name,
+        isExchange: kind === ReturnKind.Exchange,
+      },
+    });
   }
 
   /** She cancelled an order that was paid: somebody must send it back. */
   private async refundNeeded(payload: Payload) {
     const orderNumber = String(payload.orderNumber);
-    for (const to of await this.adminAlerts.recipients()) {
-      await this.emails.enqueue({
-        key: `refund-needed:${orderNumber}:${to}`,
-        to,
-        template: 'refund-needed',
-        params: { orderNumber, total: Number(payload.total) },
-      });
-    }
+    await this.tellStaff({
+      template: 'refund-needed',
+      id: orderNumber,
+      params: { orderNumber, total: Number(payload.total) },
+    });
   }
 
   /** One email per admin; the key includes the job id (one per crossing). */
