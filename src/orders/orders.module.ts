@@ -34,6 +34,7 @@ import {
 import { OrdersService } from './orders.service';
 import { OrderRefundsService } from './order-refunds.service';
 import { PaymentEventsService } from './payment-events.service';
+import { REFUND_NEWS } from './refund-news';
 import { PaymentJobsService } from './payment-jobs.service';
 import { PaymentWebhooksController } from './payment-webhooks.controller';
 import { Counter, CounterSchema } from './schemas/counter.schema';
@@ -90,6 +91,7 @@ import { ReturnsService } from './returns/returns.service';
     OrderNumberService,
     OrdersService,
     PaymentEventsService,
+    { provide: REFUND_NEWS, useExisting: PaymentEventsService },
     PaymentJobsService,
     OrderRefundsService,
     PieceStockService,

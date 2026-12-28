@@ -1,5 +1,6 @@
 import {
   PAYMENT_PROVIDER,
+  type PaidWith,
   PaymentEventStatus,
   type Voucher,
 } from '../../src/payments/payment-provider';
@@ -53,6 +54,7 @@ export function paymentHelpers(
       eventId?: string;
       refundId?: string;
       voucher?: Voucher;
+      method?: PaidWith;
     }) {
       const { rawBody, headers } = provider.webhook(e);
       return t

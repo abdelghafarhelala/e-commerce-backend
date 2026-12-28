@@ -66,8 +66,11 @@ function paymobHarness(): Harness {
   const provider = new PaymobPaymentProvider({
     secretKey: 'sk',
     publicKey: 'pk',
+    apiKey: 'ak',
     hmacSecret: secret,
     cardIntegrationId: 1,
+    walletIntegrationId: 2,
+    deadlineMinutes: 15,
     baseUrl: 'https://accept.paymob.com',
     publicUrl: 'https://shop.test',
     returnUrl: (n: string) => `https://shop.test/payments/return?order=${n}`,

@@ -93,7 +93,6 @@ services:
       - key: GOOGLE_CLIENT_SECRET
         sync: false
 
-      # Payments: XPay in TEST mode (sk_test_...)
       - key: CARD_PAYMENTS # "true" only when real money can arrive
         value: "false"
       - key: TELEGRAM_BOT_TOKEN # empty = no Telegram messages
@@ -102,9 +101,18 @@ services:
         sync: false
       - key: DASHBOARD_URL # for the link in "New order" emails
         sync: false
+      # Payments: Paymob in TEST mode (egy_sk_test_...)
       - key: PAYMENT_PROVIDER
-        value: xpay
-      - key: XPAY_SECRET_KEY
+        value: paymob
+      - key: PAYMOB_SECRET_KEY
         sync: false
-      - key: XPAY_WEBHOOK_SECRET
+      - key: PAYMOB_PUBLIC_KEY
+        sync: false
+      - key: PAYMOB_API_KEY
+        sync: false
+      - key: PAYMOB_HMAC_SECRET
+        sync: false
+      - key: PAYMOB_CARD_INTEGRATION_ID
+        sync: false
+      - key: PAYMOB_WALLET_INTEGRATION_ID
         sync: false

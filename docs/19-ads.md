@@ -69,7 +69,7 @@ A *bot* is an account that a program writes with. You make one, and tell our ser
 
 ## 4. Only cash
 
-`CARD_PAYMENTS=false` (also the default): the backend refuses new card orders (`409 CARD_PAYMENTS_OFF`), and `GET /store/settings` tells the website with `cardPayments: false`, which then shows no word about cards or Fawry. An old order that waits for its payment can still be paid. Set it to `true` when real money can arrive.
+`CARD_PAYMENTS=false` (also the default): the backend refuses new card orders (`409 CARD_PAYMENTS_OFF`), and `GET /store/settings` tells the website with `cardPayments: false`, which then shows no word about cards, wallets or Fawry. An old order that waits for its payment can still be paid. Set it to `true` when real money can arrive.
 
 ## 5. The pixels
 

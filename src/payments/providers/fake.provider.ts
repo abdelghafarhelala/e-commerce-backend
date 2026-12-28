@@ -3,10 +3,12 @@ import {
   CreatedPayment,
   CreatePaymentInput,
   InvalidWebhookSignatureError,
+  PaidWith,
   PaymentEvent,
   PaymentEventStatus,
   PaymentProvider,
   PaymentProviderError,
+  RefundAnswer,
   RefundInput,
   Voucher,
   WebhookRequest,
@@ -31,6 +33,10 @@ export class FakePaymentProvider implements PaymentProvider {
   private failRefunds = 0;
   /** Every refund the provider accepted, deduplicated by idempotency key. */
   readonly refunds = new Map<string, RefundInput>();
+  /** How often we were asked for a refund, repeated ones too. */
+  refundsAsked = 0;
+  /** Like Paymob: the answer to a refund already says that it is done. */
+  confirmsRefundsAtOnce = false;
   /** How many times createPayment really created a session. */
   createdCount = 0;
 
@@ -86,7 +92,8 @@ export class FakePaymentProvider implements PaymentProvider {
     return Promise.resolve(this.statuses.get(providerRef) ?? null);
   }
 
-  refund(input: RefundInput): Promise<{ refundId: string | null }> {
+  refund(input: RefundInput): Promise<RefundAnswer> {
+    this.refundsAsked++;
     if (this.failRefunds > 0) {
       this.failRefunds--;
       return Promise.reject(new PaymentProviderError('fake provider is down'));
@@ -94,7 +101,22 @@ export class FakePaymentProvider implements PaymentProvider {
     if (!this.refunds.has(input.idempotencyKey)) {
       this.refunds.set(input.idempotencyKey, input);
     }
-    return Promise.resolve({ refundId: `re_${input.idempotencyKey}` });
+    const refundId = `re_${input.idempotencyKey}`;
+    return Promise.resolve({
+      refundId,
+      ...(this.confirmsRefundsAtOnce && {
+        event: {
+          eventId: `evt_${refundId}`,
+          providerRef: null,
+          providerTransactionId: input.providerTransactionId,
+          status: 'refunded' as const,
+          amount: input.amount,
+          currency: 'EGP',
+          occurredAt: new Date(),
+          refundId,
+        },
+      }),
+    });
   }
 
   // ------------------------------------------------- test helpers ("be the provider")
@@ -130,6 +152,7 @@ export class FakePaymentProvider implements PaymentProvider {
     transactionId?: string;
     refundId?: string;
     voucher?: Voucher;
+    method?: PaidWith;
   }): { rawBody: Buffer; headers: Record<string, string> } {
     const rawBody = Buffer.from(JSON.stringify(this.event(e)));
     return {
@@ -150,6 +173,7 @@ export class FakePaymentProvider implements PaymentProvider {
     transactionId?: string;
     refundId?: string;
     voucher?: Voucher;
+    method?: PaidWith;
   }): PaymentEvent {
     return {
       eventId: e.eventId ?? `evt_${randomUUID()}`,
@@ -162,6 +186,7 @@ export class FakePaymentProvider implements PaymentProvider {
       occurredAt: new Date(),
       ...(e.refundId && { refundId: e.refundId }),
       ...(e.voucher && { voucher: e.voucher }),
+      ...(e.method && { method: e.method }),
     };
   }
 }

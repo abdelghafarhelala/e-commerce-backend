@@ -31,6 +31,7 @@ describe('env validation: payments', () => {
         'PAYMOB_SECRET_KEY',
         'PAYMOB_PUBLIC_KEY',
         'PAYMOB_HMAC_SECRET',
+        'PAYMOB_API_KEY',
         'PAYMOB_CARD_INTEGRATION_ID',
       ]),
     );
@@ -40,9 +41,10 @@ describe('env validation: payments', () => {
     const { error } = envValidationSchema.validate({
       ...base,
       PAYMENT_PROVIDER: 'paymob',
-      PAYMOB_SECRET_KEY: 'sk',
-      PAYMOB_PUBLIC_KEY: 'pk',
+      PAYMOB_SECRET_KEY: 'egy_sk_test_1',
+      PAYMOB_PUBLIC_KEY: 'egy_pk_test_1',
       PAYMOB_HMAC_SECRET: 'hmac',
+      PAYMOB_API_KEY: 'api',
       PAYMOB_CARD_INTEGRATION_ID: '123',
     });
     expect(error).toBeUndefined();
@@ -351,9 +353,10 @@ describe('env validation: secrets in production', () => {
     CORS_ORIGINS: 'https://shop.example',
     JWT_ACCESS_SECRET: strong,
     PAYMENT_PROVIDER: 'paymob',
-    PAYMOB_SECRET_KEY: 'sk',
-    PAYMOB_PUBLIC_KEY: 'pk',
+    PAYMOB_SECRET_KEY: 'egy_sk_live_1',
+    PAYMOB_PUBLIC_KEY: 'egy_pk_live_1',
     PAYMOB_HMAC_SECRET: 'hmac',
+    PAYMOB_API_KEY: 'api',
     PAYMOB_CARD_INTEGRATION_ID: 1,
     STORAGE_ACCESS_KEY: 'AKIAREALKEY',
     STORAGE_SECRET_KEY: 'real-storage-secret',
@@ -483,6 +486,31 @@ describe('env validation: stages (APP_ENV)', () => {
     expect(check({ ...live, XPAY_SECRET_KEY: 'sk_live_1' }).problems).toEqual(
       [],
     );
+  });
+
+  it('Paymob: the same for both of its keys, and the wallet number is optional', () => {
+    const problems = (mode: string, appEnv: string, more: object = {}) =>
+      check({
+        ...live,
+        APP_ENV: appEnv,
+        PAYMENT_PROVIDER: 'paymob',
+        PAYMOB_SECRET_KEY: `egy_sk_${mode}_1`,
+        PAYMOB_PUBLIC_KEY: `egy_pk_${mode}_1`,
+        PAYMOB_HMAC_SECRET: 'hmac',
+        PAYMOB_API_KEY: 'api',
+        PAYMOB_CARD_INTEGRATION_ID: '1',
+        ...more,
+      }).problems;
+    const both = ['PAYMOB_SECRET_KEY', 'PAYMOB_PUBLIC_KEY'];
+    expect(problems('test', 'staging')).toEqual([]);
+    expect(problems('live', 'production')).toEqual([]);
+    expect(problems('live', 'staging')).toEqual(both);
+    expect(problems('test', 'production')).toEqual(both);
+    const wallet = (value: string) =>
+      problems('test', 'staging', { PAYMOB_WALLET_INTEGRATION_ID: value });
+    expect(wallet('2')).toEqual([]);
+    expect(wallet('')).toEqual([]);
+    expect(wallet('vodafone')).toEqual(['PAYMOB_WALLET_INTEGRATION_ID']);
   });
 
   it('staging and production run the production build (NODE_ENV=production)', () => {

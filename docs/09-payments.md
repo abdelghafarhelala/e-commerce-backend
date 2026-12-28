@@ -8,7 +8,7 @@ Built in [Phase 4](./phase-4-payments.md). Cash on delivery (`cod`) is unchanged
 |---|---|
 | [`src/payments/payment-provider.ts`](../src/payments/payment-provider.ts) | The **port**: `PaymentProvider` (`createPayment`, `parseWebhook`, `fetchStatus`, `refund`) and `PaymentEvent`, in our words (piasters, our statuses) |
 | [`src/payments/providers/fake.provider.ts`](../src/payments/providers/fake.provider.ts) | In-memory adapter for tests and local dev. Signs webhooks with HMAC-SHA256 over the **raw body** (header `x-fake-signature`). Test helpers: `webhook()`, `setStatus()`, `failNextCreate()`, `failNextRefund()`, `refunds` |
-| [`src/payments/providers/paymob.provider.ts`](../src/payments/providers/paymob.provider.ts) | Paymob adapter: Intention API, Unified Checkout URL, HMAC-SHA512 over a fixed field list (`hmac` query param). ⚠️ Verify endpoints against Paymob's docs with one sandbox payment |
+| [`src/payments/providers/paymob.provider.ts`](../src/payments/providers/paymob.provider.ts) | Paymob adapter: **cards and mobile wallets**. How it works: "Paymob" below |
 | [`src/payments/providers/xpay.provider.ts`](../src/payments/providers/xpay.provider.ts) | XPay adapter (from docs.xpay.app): Checkout Sessions (`providerRef` = `cs_…`), webhooks `XPay-Signature: t=…,v1=…` = HMAC-SHA256 of `t.rawBody` (max 5 min old), paid only when `paymentStatus === "paid"`, refunds by payment intent with an `Idempotency-Key`. Refund events carry no session id, so they're matched by `providerTransactionId` (the payment intent) |
 | [`src/payments/providers/signature.ts`](../src/payments/providers/signature.ts) | `safeEqualHex`: constant-time comparison (`timingSafeEqual`) |
 | [`src/payments/payment-state.ts`](../src/payments/payment-state.ts) | Payment state machine (forward-only) |
@@ -28,6 +28,7 @@ The payments module knows **how to talk to the provider**. The orders module dec
 - `status` can start at **`awaiting_payment`** (card). Only a verified payment moves it to `pending`; an admin `PATCH .../status` to `pending` is refused (`409 INVALID_STATUS_TRANSITION`).
 - `paymentStatus`: `unpaid` → `paid` → `refund_pending` → `refunded`. Separate from `status`: a cancelled order can still be `paid` (until refunded).
 - `paymentDeadline` (card orders while unpaid, else `null`), `paidAt`.
+- `paidWith`: `card`, `wallet` or `null` (not paid, or the provider didn't say). For the texts: "back to your card" is wrong for a wallet.
 - `voucher` (`{ reference, payBy }` or `null`): she chose Fawry and pays later with this number. See "Fawry".
 
 ### `payments`: one document per **attempt**
@@ -93,7 +94,7 @@ One transaction:
    - order `cancelled` → **late payment** rule (below).
 6. `refunded`: order `paid/refund_pending` → `refunded`, outbox `order.refunded`.
 
-A **part** can go back too, when a customer returns some of an order ([08-orders.md](./08-orders.md), "Exchanges and returns"). `refunded` is first tried as such a part: by the refund's own id (`PaymentEvent.refundId`), or, when the news comes before we know the id, by its exact amount. The order becomes `refunded` only when the parts add up to all she paid. Tested with the fake provider only: try one in XPay's test mode before relying on it. Paymob's messages about parts are not handled.
+A **part** can go back too, when a customer returns some of an order ([08-orders.md](./08-orders.md), "Exchanges and returns"). `refunded` is first tried as such a part: by the refund's own id (`PaymentEvent.refundId`), or, when the news comes before we know the id, by its exact amount. The order becomes `refunded` only when the parts add up to all she paid. Tested with the fake provider and written for the formats of XPay and Paymob: try one in test mode before relying on it.
 
 Provider HTTP calls (a late-payment refund) run **after** the commit.
 
@@ -142,8 +143,27 @@ On XPay's page she picks Fawry, gets a **number**, and pays it at a kiosk or in 
 
 Tests always use the fake provider (`test/setup-env.ts` forces it), whatever `.env` says.
 
-## Trying it with the Paymob sandbox
-1. Paymob **test** account; put the test keys in `.env` with `PAYMENT_PROVIDER=paymob`.
+## Paymob: cards and mobile wallets
+Written from [Paymob's documentation](https://developers.paymob.com/paymob-docs/) (December 2026). Test and live use the same address; the keys decide.
+
+1. **Paying.** `POST /v1/intention/` with one **integration ID** for each way to pay (a number that Paymob gives to "cards" and to "wallets"). She picks on Paymob's page. The page closes 1 minute before our own deadline.
+2. **A refused card is not the end.** She can try again on the same page, so one Paymob order can have several transactions. That's why the release job asks Paymob about failed attempts too, before it cancels an order.
+3. **Money going back is a new, "successful" transaction**, a child of the payment. We read it as a refund, never as a second payment.
+4. **No double refunds.** Paymob has no `Idempotency-Key`: asked twice, it pays twice. So before each refund we ask Paymob how much of this payment went back already, and compare it with our books (`RefundInput.alreadyRefunded`):
+   - the same: send the refund;
+   - exactly this refund more: it was sent and only the answer got lost, so we only write it down;
+   - anything else (for example a refund made by hand in Paymob's dashboard): we stop, and a person has to look.
+5. **Two ways to log in.** The secret key makes payments and refunds. The older **API key** is changed for a short-lived token, to ask about transactions.
+6. **The signature** (`?hmac=`) covers 20 fields, not the whole message. `is_refund`, `parent_transaction` and `refunded_amount_cents` are not among them, so the code never trusts one of these alone.
+7. **Coming back.** Paymob adds its own words to the address of our order page, and one is also called `order` (its own number). The website finds ours by `ORD-`, and then cleans the address.
+
+**Not tried yet with the real test mode:** a payment by card and by wallet, a refund of each, a refund of a part, how Paymob writes an empty field in the signature, and whether messages about refunds arrive.
+
+## Trying it with Paymob's test mode
+1. Paymob dashboard, switch at the top on **Test**. **Settings** → **API Keys**: secret key, public key, API key and HMAC secret. **Settings** → **Payment Integrations**: the two integration IDs. Into `.env`, with `PAYMENT_PROVIDER=paymob` (names in [`.env.example`](../.env.example)).
 2. `cloudflared tunnel --url http://localhost:3001` → set `APP_PUBLIC_URL` to the printed URL, restart the app.
-3. Checkout with `paymentMethod: "card"`, open `checkoutUrl`, pay with a Paymob test card.
-4. Check `webhook_events` (a `processed` row) and the order (`paid`). If the HMAC never matches, compare `PAYMOB_HMAC_FIELDS` with Paymob's current docs.
+3. In **Payment Integrations**, open each of the two and set the **Webhook URL** to `<APP_PUBLIC_URL>/payments/webhooks/paymob` (no `/v1`). We send this address with every payment too; the setting is for messages that don't belong to one, like a refund made by hand. A message that comes twice is counted once.
+4. Checkout with `paymentMethod: "card"`, and open `checkoutUrl`.
+   - Card: `5123 4567 8901 2346`, name `Test Account`, `01/39`, CVV `123`.
+   - Wallet: number `01010101010`, PIN `123456`, OTP `123456`.
+5. Check `webhook_events` (a `processed` row) and the order (`paid`, with `paidWith`). If the HMAC never matches, compare `PAYMOB_HMAC_FIELDS` with Paymob's current docs.

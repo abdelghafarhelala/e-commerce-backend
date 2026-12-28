@@ -58,13 +58,19 @@ const models = MongooseModule.forFeature([
           return new PaymobPaymentProvider({
             secretKey: config.getOrThrow('PAYMOB_SECRET_KEY'),
             publicKey: config.getOrThrow('PAYMOB_PUBLIC_KEY'),
+            apiKey: config.getOrThrow('PAYMOB_API_KEY'),
             hmacSecret: config.getOrThrow('PAYMOB_HMAC_SECRET'),
             cardIntegrationId: Number(
               config.getOrThrow('PAYMOB_CARD_INTEGRATION_ID'),
             ),
+            walletIntegrationId:
+              Number(config.get('PAYMOB_WALLET_INTEGRATION_ID')) || null,
             baseUrl: config.getOrThrow('PAYMOB_BASE_URL'),
             publicUrl,
             returnUrl,
+            deadlineMinutes: Number(
+              config.getOrThrow('PAYMENT_DEADLINE_MINUTES'),
+            ),
           });
         }
         return new FakePaymentProvider({

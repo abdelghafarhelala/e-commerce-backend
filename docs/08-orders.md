@@ -203,7 +203,7 @@ When every piece of an order was refunded, the order becomes `returned`.
 
 Codes: `RETURN_NOT_POSSIBLE` (not delivered), `RETURN_TOO_LATE`, `RETURN_NOTHING_LEFT`, `EXCHANGE_NOT_POSSIBLE`, `RETURN_STATUS_CHANGED`, `RETURN_NOT_REFUNDABLE`, `OUT_OF_STOCK`.
 
-**Not yet:** sales reports still count returned pieces as sold. A part of a payment was tested with the pretend payment company and is written for XPay's format; try one in XPay's test mode before relying on it. Paymob's messages about a part are not handled.
+**Not yet:** sales reports still count returned pieces as sold. A refund of a part was tested with the pretend payment company and is written for the formats of Paymob and XPay; try one in test mode before relying on it.
 
 ## Client contract (Flutter)
 

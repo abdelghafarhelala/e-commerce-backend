@@ -85,11 +85,30 @@ function paymobKeys() {
       then: Joi.required(),
       otherwise: Joi.optional(),
     });
+  // egy_sk_test_..., egy_pk_live_...: like XPay's, staging takes only test
+  // keys and production only live ones.
+  const key = (kind: 'sk' | 'pk') => {
+    const of = (mode: string) =>
+      Joi.string()
+        .pattern(new RegExp(`(^|_)${kind}_${mode}_`))
+        .messages({
+          'string.pattern.base': `{{#label}} must look like egy_${kind}_${mode}_...`,
+        });
+    return of('(test|live)').when('APP_ENV', [
+      { is: 'staging', then: of('test') },
+      { is: 'production', then: of('live') },
+    ]);
+  };
   return {
-    PAYMOB_SECRET_KEY: whenPaymob(Joi.string()),
-    PAYMOB_PUBLIC_KEY: whenPaymob(Joi.string()),
+    PAYMOB_SECRET_KEY: whenPaymob(key('sk')),
+    PAYMOB_PUBLIC_KEY: whenPaymob(key('pk')),
     PAYMOB_HMAC_SECRET: whenPaymob(Joi.string()),
+    // Not the secret key: an older, longer one, for asking "did she pay?".
+    PAYMOB_API_KEY: whenPaymob(Joi.string()),
+    // Settings > Payment Integrations: one number for each way to pay.
     PAYMOB_CARD_INTEGRATION_ID: whenPaymob(Joi.number().integer()),
+    // Empty: cards only.
+    PAYMOB_WALLET_INTEGRATION_ID: Joi.number().integer().empty(''),
     PAYMOB_BASE_URL: Joi.string().uri().default('https://accept.paymob.com'),
   };
 }

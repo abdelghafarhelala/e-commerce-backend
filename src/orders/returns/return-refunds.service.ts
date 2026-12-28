@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model } from 'mongoose';
+import { ClientSession, Model, Types } from 'mongoose';
 import { OutboxService } from '../../outbox/outbox.service';
 import {
   PAYMENT_PROVIDER,
@@ -13,9 +14,13 @@ import {
   PaymentDocument,
 } from '../../payments/schemas/payment.schema';
 import { OrderPaymentStatus } from '../order-state';
+import { tellRefund } from '../refund-news';
 import { Order, OrderDocument } from '../schemas/order.schema';
 import { RefundStatus, RefundVia } from './return-state';
 import { ReturnRequest, ReturnRequestDocument } from './return.schema';
+
+/** Longer than a question to the payment company can take. */
+const ASKING_MS = 60_000;
 
 /** The card money of a return: a PART of what she paid for the order. */
 @Injectable()
@@ -30,16 +35,33 @@ export class ReturnRefundsService {
     @InjectModel(Order.name) private readonly orders: Model<OrderDocument>,
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
     private readonly outbox: OutboxService,
+    private readonly moduleRef: ModuleRef,
   ) {}
 
   /**
    * After our own commit. false: no answer; it stays "pending" and an admin
    * asks again. The key is the number of the return: asked ten times, the
-   * money goes back once.
+   * money goes back once. And two clicks at the same moment ask once: not
+   * every company knows such keys.
    */
   async askProvider(returnNumber: string): Promise<boolean> {
+    const now = new Date();
+    const one = await this.returns
+      .findOneAndUpdate(
+        {
+          returnNumber,
+          'refund.status': RefundStatus.Pending,
+          $or: [
+            { 'refund.askedAt': null },
+            { 'refund.askedAt': { $lt: new Date(now.getTime() - ASKING_MS) } },
+          ],
+        },
+        { $set: { 'refund.askedAt': now } },
+        { returnDocument: 'after' },
+      )
+      .exec();
+    if (!one) return true; // done, or being asked right now
     try {
-      const one = await this.returns.findOne({ returnNumber }).orFail().exec();
       const payment = await this.payments
         .findOne({ order: one.order, status: PaymentStatus.Succeeded })
         .sort({ lastEventAt: 1 })
@@ -48,9 +70,10 @@ export class ReturnRefundsService {
       if (!payment?.providerTransactionId) {
         throw new Error('no payment to refund');
       }
-      const { refundId } = await this.provider.refund({
+      const { refundId, event } = await this.provider.refund({
         providerTransactionId: payment.providerTransactionId,
         amount: one.refund.amount,
+        alreadyRefunded: await this.sumDone(one.order),
         idempotencyKey: `return:${returnNumber}`,
       });
       if (refundId) {
@@ -61,8 +84,12 @@ export class ReturnRefundsService {
           )
           .exec();
       }
+      await tellRefund(this.moduleRef, this.provider.name, event);
       return true;
     } catch (error) {
+      await this.returns
+        .updateOne({ returnNumber }, { $set: { 'refund.askedAt': null } })
+        .exec();
       this.logger.error(`refund of ${returnNumber} failed: ${String(error)}`);
       return false;
     }
@@ -140,13 +167,16 @@ export class ReturnRefundsService {
     );
   }
 
-  /** All she paid went back, in one part or in many: the order says so. */
-  private async closePayment(payment: PaymentDocument, session: ClientSession) {
+  /** What went back to her card or wallet already. */
+  private async sumDone(
+    order: Types.ObjectId,
+    session: ClientSession | null = null,
+  ): Promise<number> {
     const [sum] = await this.returns
       .aggregate<{ total: number }>([
         {
           $match: {
-            order: payment.order,
+            order,
             'refund.via': RefundVia.Card,
             'refund.status': RefundStatus.Done,
           },
@@ -155,7 +185,12 @@ export class ReturnRefundsService {
       ])
       .session(session)
       .exec();
-    if ((sum?.total ?? 0) < payment.amount) return;
+    return sum?.total ?? 0;
+  }
+
+  /** All she paid went back, in one part or in many: the order says so. */
+  private async closePayment(payment: PaymentDocument, session: ClientSession) {
+    if ((await this.sumDone(payment.order, session)) < payment.amount) return;
     await this.payments
       .updateOne(
         { _id: payment._id, status: PaymentStatus.Succeeded },

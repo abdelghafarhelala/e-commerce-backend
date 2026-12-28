@@ -52,7 +52,7 @@ export class PaymentJobsService {
     const due = await this.orderModel
       .find(
         { status: OrderStatus.AwaitingPayment, paymentDeadline: { $lt: now } },
-        { _id: 1, voucher: 1 },
+        { _id: 1 },
       )
       .sort({ paymentDeadline: 1 })
       .limit(batch)
@@ -60,11 +60,9 @@ export class PaymentJobsService {
       .exec();
 
     let released = 0;
-    for (const { _id, voucher } of due) {
-      // She may have paid at the kiosk, and the message about it got lost.
-      if (voucher) {
-        await this.askAboutOrder(_id, now);
-      }
+    for (const { _id } of due) {
+      // She may have paid, and the message about it got lost.
+      await this.askAboutOrder(_id, now);
       try {
         const done = await this.connection.transaction(async (session) => {
           // Re-read inside the transaction: it may have been paid meanwhile.
@@ -96,11 +94,17 @@ export class PaymentJobsService {
   }
 
   private async askAboutOrder(order: Types.ObjectId, now: Date) {
-    const open = await this.paymentModel
-      .find({ order, status: { $in: OPEN_PAYMENT_STATUSES } })
+    const attempts = await this.paymentModel
+      .find({
+        order,
+        provider: this.provider.name,
+        // "Failed" too: after a refused card she can try another one on the
+        // same page.
+        status: { $in: [...OPEN_PAYMENT_STATUSES, PaymentStatus.Failed] },
+      })
       .lean()
       .exec();
-    for (const payment of open) {
+    for (const payment of attempts) {
       await this.ask(payment, now);
     }
   }

@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { AuditService } from '../audit/audit.service';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Connection, Model } from 'mongoose';
@@ -23,6 +24,7 @@ import {
   PaymentMethod,
 } from './order-state';
 import { OrdersService } from './orders.service';
+import { tellRefund } from './refund-news';
 import { Order, OrderDocument } from './schemas/order.schema';
 
 /** Talking to the provider about refunds. Always AFTER our own commit. */
@@ -38,13 +40,15 @@ export class OrderRefundsService {
     private readonly paymentModel: Model<PaymentDocument>,
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
     private readonly audit: AuditService,
+    private readonly moduleRef: ModuleRef,
   ) {}
 
   /**
    * Admin full refund of a paid card order:
    * 1. ONE transaction: cancel (stock back) if needed + paid -> refund_pending.
    * 2. AFTER the commit: ask the provider (idempotency key per order).
-   * 3. The provider's "refunded" webhook sets paymentStatus = refunded.
+   * 3. The provider's "refunded" (its answer or a webhook) sets
+   *    paymentStatus = refunded.
    * Safe to call again (e.g. after a 502): it only repeats step 2.
    */
   async refund(
@@ -126,8 +130,8 @@ export class OrderRefundsService {
   /**
    * Asks the provider to refund the order's successful payment in full.
    * The idempotency key is per ORDER: however many times this is retried,
-   * the provider refunds once. "Refunded" is set only by the provider's
-   * webhook, never here.
+   * the provider refunds once. "Refunded" is set only when the provider
+   * says so: in its answer, or later in a webhook.
    */
   async requestProviderRefund(orderNumber: string): Promise<void> {
     const order = await this.orderModel.findOne({ orderNumber }).lean().exec();
@@ -141,11 +145,14 @@ export class OrderRefundsService {
     if (!payment?.providerTransactionId) {
       throw new Error(`no refundable payment for ${orderNumber}`);
     }
-    await this.provider.refund({
+    const { event } = await this.provider.refund({
       providerTransactionId: payment.providerTransactionId,
       amount: payment.amount,
+      // Orders with returns can't come here: nothing went back before.
+      alreadyRefunded: 0,
       idempotencyKey: `refund:${orderNumber}`,
     });
+    await tellRefund(this.moduleRef, this.provider.name, event);
   }
 
   /** Same, but never throws: for background paths (webhooks, jobs). */

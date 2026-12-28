@@ -93,7 +93,7 @@ On GitHub you can require these to pass before merging: Settings â†’ Branches â†
 | Database | Docker MongoDB | Its own Atlas database | Its own Atlas database |
 | Settings | `.env` | The platform's settings page | The platform's settings page |
 
-The app refuses to start with a live XPay key on staging, a test XPay key in production, `APP_ENV=staging` without `NODE_ENV=production`, the example JWT secret in production, or the fake payment provider in production.
+The app refuses to start with a live XPay or Paymob key on staging, a test one in production, `APP_ENV=staging` without `NODE_ENV=production`, the example JWT secret in production, or the fake payment provider in production.
 
 ## Runbook
 
