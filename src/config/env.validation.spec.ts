@@ -50,74 +50,18 @@ describe('env validation: payments', () => {
     expect(error).toBeUndefined();
   });
 
-  describe('payment deadline vs the provider page lifetime', () => {
-    const xpay = {
-      ...base,
-      PAYMENT_PROVIDER: 'xpay',
-      XPAY_SECRET_KEY: 'sk_test_123',
-      XPAY_WEBHOOK_SECRET: 'whsec_1',
+  it('unpaid card orders wait 15 minutes', () => {
+    const { value } = envValidationSchema.validate(base) as {
+      value: Record<string, unknown>;
     };
-    const deadline = (env: Record<string, unknown>) =>
-      envValidationSchema.validate(env) as {
-        error?: { details: { path: (string | number)[] }[] };
-        value: Record<string, unknown>;
-      };
-
-    it('xpay defaults to 31 minutes: its page (min 30) closes BEFORE we release the stock', () => {
-      expect(deadline(xpay).value.PAYMENT_DEADLINE_MINUTES).toBe(31);
-    });
-
-    it('xpay refuses a deadline shorter than its page lifetime (late payments by design)', () => {
-      const { error } = deadline({ ...xpay, PAYMENT_DEADLINE_MINUTES: 15 });
-      expect(error?.details[0].path[0]).toBe('PAYMENT_DEADLINE_MINUTES');
-      expect(
-        deadline({ ...xpay, PAYMENT_DEADLINE_MINUTES: 45 }).error,
-      ).toBeUndefined();
-    });
-
-    it('other providers keep 15 minutes', () => {
-      expect(deadline(base).value.PAYMENT_DEADLINE_MINUTES).toBe(15);
-    });
+    expect(value.PAYMENT_DEADLINE_MINUTES).toBe(15);
   });
 
-  it('xpay needs its secret key and webhook secret, in the right format', () => {
-    const missing = envValidationSchema
-      .validate({ ...base, PAYMENT_PROVIDER: 'xpay' })
-      .error?.details.map((d) => d.path[0]);
-    expect(missing).toEqual(
-      expect.arrayContaining(['XPAY_SECRET_KEY', 'XPAY_WEBHOOK_SECRET']),
-    );
-    const publishableByMistake = envValidationSchema.validate({
-      ...base,
-      PAYMENT_PROVIDER: 'xpay',
-      XPAY_SECRET_KEY: 'pk_test_123',
-      XPAY_WEBHOOK_SECRET: 'whsec_1',
-    }).error;
-    expect(publishableByMistake?.details[0].path[0]).toBe('XPAY_SECRET_KEY');
-    expect(
-      envValidationSchema.validate({
-        ...base,
-        PAYMENT_PROVIDER: 'xpay',
-        XPAY_SECRET_KEY: 'sk_test_123',
-        XPAY_WEBHOOK_SECRET: 'whsec_1',
-      }).error,
-    ).toBeUndefined();
-  });
-
-  it("XPay's page: cards and Fawry, never valU (XPay can't send it back)", () => {
-    const methods = (XPAY_PAYMENT_METHODS?: string) =>
-      envValidationSchema.validate({
-        ...base,
-        PAYMENT_PROVIDER: 'xpay',
-        XPAY_SECRET_KEY: 'sk_test_123',
-        XPAY_WEBHOOK_SECRET: 'whsec_1',
-        ...(XPAY_PAYMENT_METHODS && { XPAY_PAYMENT_METHODS }),
-      });
-    const { value } = methods() as { value: Record<string, unknown> };
-    expect(value.XPAY_PAYMENT_METHODS).toBe('card,fawry');
-    expect(methods('card').error).toBeUndefined();
-    expect(methods('card,valu').error).toBeDefined();
-    expect(methods('card, fawry').error).toBeDefined();
+  it('XPay is gone, and its old settings on a server do no harm', () => {
+    const check = (more: object) =>
+      envValidationSchema.validate({ ...base, ...more }).error;
+    expect(check({ PAYMENT_PROVIDER: 'xpay' })).toBeDefined();
+    expect(check({ XPAY_SECRET_KEY: 'anything' })).toBeUndefined();
   });
 
   it('rejects an unknown provider', () => {
@@ -440,9 +384,17 @@ describe('env validation: stages (APP_ENV)', () => {
     JWT_ACCESS_SECRET: 'k3Jq9vZ2-real-looking-secret-0123456789abcdef',
     STORAGE_ACCESS_KEY: 'AKIAREALKEY',
     STORAGE_SECRET_KEY: 'real-storage-secret',
-    PAYMENT_PROVIDER: 'xpay',
-    XPAY_WEBHOOK_SECRET: 'whsec_1',
+    PAYMENT_PROVIDER: 'paymob',
+    PAYMOB_HMAC_SECRET: 'hmac',
+    PAYMOB_API_KEY: 'api',
+    PAYMOB_CARD_INTEGRATION_ID: '1',
   };
+  /** Paymob's two keys that say "test" or "live" in their name. */
+  const keys = (mode: 'test' | 'live') => ({
+    PAYMOB_SECRET_KEY: `egy_sk_${mode}_1`,
+    PAYMOB_PUBLIC_KEY: `egy_pk_${mode}_1`,
+  });
+  const both = Object.keys(keys('test'));
   const check = (env: Record<string, unknown>) => {
     const { error, value } = envValidationSchema.validate(env) as {
       error?: { details: { path: (string | number)[] }[] };
@@ -461,53 +413,26 @@ describe('env validation: stages (APP_ENV)', () => {
   ])('without APP_ENV, NODE_ENV=%s means the %s stage', (nodeEnv, stage) => {
     const env =
       nodeEnv === 'production'
-        ? { ...live, XPAY_SECRET_KEY: 'sk_live_1' }
-        : { ...live, NODE_ENV: nodeEnv, XPAY_SECRET_KEY: 'sk_test_1' };
+        ? { ...live, ...keys('live') }
+        : { ...live, NODE_ENV: nodeEnv, ...keys('test') };
     expect(check(env)).toEqual({ problems: [], appEnv: stage });
   });
 
   it('staging takes test-mode payment keys, and refuses live ones (real money)', () => {
     const staging = { ...live, APP_ENV: 'staging' };
-    expect(
-      check({ ...staging, XPAY_SECRET_KEY: 'sk_test_1' }).problems,
-    ).toEqual([]);
-    expect(
-      check({ ...staging, XPAY_SECRET_KEY: 'rk_test_1' }).problems,
-    ).toEqual([]);
-    expect(
-      check({ ...staging, XPAY_SECRET_KEY: 'sk_live_1' }).problems,
-    ).toEqual(['XPAY_SECRET_KEY']);
+    expect(check({ ...staging, ...keys('test') }).problems).toEqual([]);
+    expect(check({ ...staging, ...keys('live') }).problems).toEqual(both);
   });
 
   it('production refuses test-mode keys (orders that collect no money)', () => {
-    expect(check({ ...live, XPAY_SECRET_KEY: 'sk_test_1' }).problems).toEqual([
-      'XPAY_SECRET_KEY',
-    ]);
-    expect(check({ ...live, XPAY_SECRET_KEY: 'sk_live_1' }).problems).toEqual(
-      [],
-    );
+    expect(check({ ...live, ...keys('test') }).problems).toEqual(both);
+    expect(check({ ...live, ...keys('live') }).problems).toEqual([]);
   });
 
-  it('Paymob: the same for both of its keys, and the wallet number is optional', () => {
-    const problems = (mode: string, appEnv: string, more: object = {}) =>
-      check({
-        ...live,
-        APP_ENV: appEnv,
-        PAYMENT_PROVIDER: 'paymob',
-        PAYMOB_SECRET_KEY: `egy_sk_${mode}_1`,
-        PAYMOB_PUBLIC_KEY: `egy_pk_${mode}_1`,
-        PAYMOB_HMAC_SECRET: 'hmac',
-        PAYMOB_API_KEY: 'api',
-        PAYMOB_CARD_INTEGRATION_ID: '1',
-        ...more,
-      }).problems;
-    const both = ['PAYMOB_SECRET_KEY', 'PAYMOB_PUBLIC_KEY'];
-    expect(problems('test', 'staging')).toEqual([]);
-    expect(problems('live', 'production')).toEqual([]);
-    expect(problems('live', 'staging')).toEqual(both);
-    expect(problems('test', 'production')).toEqual(both);
-    const wallet = (value: string) =>
-      problems('test', 'staging', { PAYMOB_WALLET_INTEGRATION_ID: value });
+  it("the wallets' number is optional", () => {
+    const wallet = (PAYMOB_WALLET_INTEGRATION_ID: string) =>
+      check({ ...live, ...keys('live'), PAYMOB_WALLET_INTEGRATION_ID })
+        .problems;
     expect(wallet('2')).toEqual([]);
     expect(wallet('')).toEqual([]);
     expect(wallet('vodafone')).toEqual(['PAYMOB_WALLET_INTEGRATION_ID']);
@@ -519,7 +444,7 @@ describe('env validation: stages (APP_ENV)', () => {
         ...live,
         NODE_ENV: 'development',
         APP_ENV: 'staging',
-        XPAY_SECRET_KEY: 'sk_test_1',
+        ...keys('test'),
       }).problems,
     ).toEqual(['APP_ENV']);
   });

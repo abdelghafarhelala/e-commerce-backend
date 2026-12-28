@@ -167,8 +167,8 @@ export class PaymentEventsService {
   ): Promise<Decision> {
     const payment = await this.paymentModel
       .findOne(
-        // Refund events of some providers (XPay) carry only the payment
-        // intent: then the transaction id finds the attempt.
+        // Some refund events carry only the payment's transaction id: then
+        // that one finds the attempt.
         event.providerRef
           ? {
               provider: provider as ProviderName,

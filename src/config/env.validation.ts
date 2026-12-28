@@ -29,54 +29,6 @@ function notAnExampleInProduction(schema: Joi.StringSchema) {
   });
 }
 
-/** Required only when PAYMENT_PROVIDER=xpay. */
-function xpayKeys() {
-  const whenXPay = (schema: Joi.Schema) =>
-    schema.when('PAYMENT_PROVIDER', {
-      is: 'xpay',
-      then: Joi.required(),
-      otherwise: Joi.optional(),
-    });
-  return {
-    // sk_test_... / rk_test_... (server only). The pk_ key isn't needed:
-    // customers pay on XPay's hosted page.
-    // Phase 11: staging takes test-mode keys only (no real money), and
-    // production live keys only (a test key collects nothing).
-    XPAY_SECRET_KEY: whenXPay(
-      Joi.string()
-        .pattern(/^(sk|rk)_(test|live)_/)
-        .when('APP_ENV', [
-          {
-            is: 'staging',
-            then: Joi.string()
-              .pattern(/^(sk|rk)_test_/)
-              .messages({
-                'string.pattern.base':
-                  '{{#label}} must be a test-mode key (sk_test_...) on staging',
-              }),
-          },
-          {
-            is: 'production',
-            then: Joi.string()
-              .pattern(/^(sk|rk)_live_/)
-              .messages({
-                'string.pattern.base':
-                  '{{#label}} must be a live key (sk_live_...) in production',
-              }),
-          },
-        ]),
-    ),
-    // whsec_... of the webhook endpoint (Developers > Webhooks).
-    XPAY_WEBHOOK_SECRET: whenXPay(Joi.string().pattern(/^whsec_/)),
-    XPAY_BASE_URL: Joi.string().uri().default('https://api.xpay.app'),
-    // What XPay's page offers, with commas. Each must be on in XPay's own
-    // settings too. No valu: XPay can't send that money back.
-    XPAY_PAYMENT_METHODS: Joi.string()
-      .pattern(/^(card|fawry|apple_pay)(,(card|fawry|apple_pay))*$/)
-      .default('card,fawry'),
-  };
-}
-
 /** Required only when PAYMENT_PROVIDER=paymob (tests/CI run without them). */
 function paymobKeys() {
   const whenPaymob = (schema: Joi.Schema) =>
@@ -85,8 +37,8 @@ function paymobKeys() {
       then: Joi.required(),
       otherwise: Joi.optional(),
     });
-  // egy_sk_test_..., egy_pk_live_...: like XPay's, staging takes only test
-  // keys and production only live ones.
+  // egy_sk_test_..., egy_pk_live_...: staging takes only test keys (no real
+  // money), and production only live ones (a test key collects nothing).
   const key = (kind: 'sk' | 'pk') => {
     const of = (mode: string) =>
       Joi.string()
@@ -278,24 +230,17 @@ export const envValidationSchema = Joi.object({
   // anyone could mark an order "paid". So production must name a real one.
   PAYMENT_PROVIDER: Joi.string().when('NODE_ENV', {
     is: 'production',
-    then: Joi.valid('paymob', 'xpay').required().messages({
-      'any.only':
-        '{{#label}} must be paymob or xpay in production, never "fake"',
-      'any.required': '{{#label}} must be paymob or xpay in production',
+    then: Joi.valid('paymob').required().messages({
+      'any.only': '{{#label}} must be paymob in production, never "fake"',
+      'any.required': '{{#label}} must be paymob in production',
     }),
-    otherwise: Joi.valid('fake', 'paymob', 'xpay').default('fake'),
+    otherwise: Joi.valid('fake', 'paymob').default('fake'),
   }),
   // Unpaid card orders give their stock back after this many minutes.
   // It must be LONGER than the provider's payment page lives, or customers
-  // can pay for orders we already released. XPay pages live >= 30 min, so
-  // with xpay: at least 31 (the page closes 1 minute before we release).
-  PAYMENT_DEADLINE_MINUTES: Joi.number()
-    .integer()
-    .when('PAYMENT_PROVIDER', {
-      is: 'xpay',
-      then: Joi.number().min(31).default(31),
-      otherwise: Joi.number().min(1).default(15),
-    }),
+  // can pay for orders we already released. (Paymob's page closes 1 minute
+  // before this.)
+  PAYMENT_DEADLINE_MINUTES: Joi.number().integer().min(1).default(15),
   // She pays later with a number (Fawry): the order waits until the number
   // ends, and never longer than this after she ordered.
   PAYMENT_VOUCHER_HOURS: Joi.number().integer().min(1).max(72).default(24),
@@ -398,7 +343,6 @@ export const envValidationSchema = Joi.object({
     .optional(),
   GOOGLE_CLIENT_SECRET: Joi.string().min(10).optional(),
   ...paymobKeys(),
-  ...xpayKeys(),
   ...storageKeys(),
 
   SEED_ADMIN_EMAIL: Joi.string().email().optional(),

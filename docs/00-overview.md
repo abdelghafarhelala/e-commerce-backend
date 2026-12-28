@@ -27,9 +27,9 @@ All keys are validated at startup by Joi ([`src/config/env.validation.ts`](../sr
 | `JWT_ACCESS_EXPIRES` | Access token lifetime: `30s`, `15m`, `1h`... Default `15m`, at most `1h` (Phase 8): the app refuses to start with more |
 | `REFRESH_TOKEN_TTL_DAYS` | Session / refresh token lifetime in days (default `30`). Refresh tokens are opaque strings in the `sessions` collection, not JWTs |
 | `SHIPPING_FEE` / `FREE_SHIPPING_THRESHOLD` | Checkout shipping in piasters (defaults `5000` = 50 EGP, free from `100000` = 1,000 EGP) |
-| `CARD_PAYMENTS` | `true`: cards and wallets too (Fawry with XPay). Default `false`: only cash on delivery, here and on the website. See [19-ads.md](./19-ads.md) |
-| `PAYMENT_PROVIDER` | `fake` (default: in-memory, no account; tests/CI) \| `paymob` \| `xpay`. Production must be `paymob` or `xpay` (the fake webhook secret is public) |
-| `PAYMENT_DEADLINE_MINUTES` / `PAYMENT_RECONCILE_AFTER_MINUTES` | Unpaid card orders release stock after this (default `15`; with `xpay` default `31` and minimum `31`, because XPay pages live at least 30 minutes and must close first); open payments older than this are checked with the provider (default `10`) |
+| `CARD_PAYMENTS` | `true`: cards and wallets too. Default `false`: only cash on delivery, here and on the website. See [19-ads.md](./19-ads.md) |
+| `PAYMENT_PROVIDER` | `fake` (default: in-memory, no account; tests/CI) \| `paymob`. Production must be `paymob` (the fake webhook secret is public) |
+| `PAYMENT_DEADLINE_MINUTES` / `PAYMENT_RECONCILE_AFTER_MINUTES` | Unpaid card orders release stock after this (default `15`; Paymob's page closes 1 minute earlier); open payments older than this are checked with the provider (default `10`) |
 | `APP_PUBLIC_URL` | Public URL of this API (the tunnel in dev); builds webhook and return URLs |
 | `PAYMOB_SECRET_KEY` / `PAYMOB_PUBLIC_KEY` / `PAYMOB_API_KEY` / `PAYMOB_HMAC_SECRET` / `PAYMOB_CARD_INTEGRATION_ID` | Required **only** when `PAYMENT_PROVIDER=paymob`. Test-mode keys only on a laptop; staging refuses `_live_` keys, production `_test_` ones. `PAYMOB_WALLET_INTEGRATION_ID` is optional: empty = cards only. `PAYMOB_BASE_URL` defaults to `https://accept.paymob.com` |
 | `FAKE_PAYMENT_WEBHOOK_SECRET` | Signs the fake provider's webhooks (default `fake-webhook-secret`) |
@@ -84,7 +84,7 @@ AppModule
 ├── StorefrontModule  (public /store reads; uses ProductsService + CategoriesService)
 ├── CartModule        (guest + user carts; exports CartService)
 ├── AddressesModule   (address book; exports AddressesService)
-├── PaymentsModule    (provider port + fake/Paymob/XPay adapters, payments + webhook_events; exports PaymentAttemptsService)
+├── PaymentsModule    (provider port + fake/Paymob adapters, payments + webhook_events; exports PaymentAttemptsService)
 ├── OutboxModule      (transactional outbox rows + relay to the events queue)
 ├── UploadsModule     (admin uploads, image job, attaching images, nightly cleanup;
 │                      used by Products, Categories and Jobs)

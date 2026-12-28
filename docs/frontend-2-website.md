@@ -236,8 +236,8 @@ A button for something in Part 2 is **not shown** in Part 1. An empty promise is
 - **Continue with Google.** Under the login and the sign-up. One tap, no password to remember, and no "confirm your email". She comes back to the page she was on, with her cart and the heart she tapped. The button appears when the backend has its two Google settings: see [02-auth.md](./02-auth.md), "Turning it on".
 - **Not inside Facebook, Instagram or TikTok.** Google refuses a login in the little browser inside other apps, so there is no button there. She can still log in with a password, or buy without an account.
 - **No phone number.** Google doesn't tell us one. The checkout asks for it with the address, as always, and her first order that isn't a gift saves it on her account. Until then the dashboard shows "No number".
-- **Card or wallet (after Step 16).** XPay has no mobile wallets and no date for them, so we move to Paymob, which has both on one page: Visa, Mastercard, and wallets like Vodafone Cash. The words "back to your card" are only for a card ([09-payments.md](./09-payments.md), "Paymob").
-- **Fawry (built, and asleep with Paymob).** She picks it on XPay's page and gets a number. Her order page shows it with the amount and until when, and she gets it by email. The order waits for it, at most 24 hours ([09-payments.md](./09-payments.md), "Fawry"). valU is on in our XPay account but hidden: XPay's documentation says it can't refund it.
+- **Card or wallet (after Step 16).** XPay had no mobile wallets, so we moved to Paymob, which has both on one page: Visa, Mastercard, and wallets like Vodafone Cash. The words "back to your card" are only for a card ([09-payments.md](./09-payments.md), "Paymob").
+- **Fawry (built, but asleep: Paymob doesn't offer it to us yet).** She picks it on the payment page and gets a number. Her order page shows it with the amount and until when, and she gets it by email. The order waits for it, at most 24 hours ([09-payments.md](./09-payments.md), "Fawry").
 
 ## Rules for every page
 

@@ -33,7 +33,7 @@ import { PaymentJobsService } from './payment-jobs.service';
  * never believed: it only makes us ask the provider.
  */
 @ApiTags('payments')
-// Saved in the Paymob and XPay dashboards (webhooks) and in payment sessions
+// Saved in the Paymob dashboard (webhooks) and in payment sessions
 // already started (the return page): never versioned (Phase 11).
 @Controller({ path: 'payments', version: VERSION_NEUTRAL })
 // The provider sends bursts from a few IPs (a sale = many webhooks): a limit

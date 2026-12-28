@@ -7,7 +7,7 @@
 
 export const PAYMENT_PROVIDER = Symbol('PAYMENT_PROVIDER');
 
-export type ProviderName = 'fake' | 'paymob' | 'xpay';
+export type ProviderName = 'fake' | 'paymob';
 
 export type PaymentEventStatus =
   'pending' | 'succeeded' | 'failed' | 'refunded';
@@ -55,7 +55,7 @@ export interface PaymentEvent {
   eventId: string;
   /**
    * Links the event to our Payment attempt. null when the provider's event
-   * doesn't carry it (e.g. XPay refunds): then providerTransactionId does.
+   * doesn't carry it (e.g. some refunds): then providerTransactionId does.
    */
   providerRef: string | null;
   providerTransactionId: string | null;

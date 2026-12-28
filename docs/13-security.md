@@ -34,7 +34,7 @@ How the API protects accounts, data and the shop itself: security headers, rate 
 | `JWT_ACCESS_SECRET_PREVIOUS` | unset | Only during a key rotation: the old secret, still accepted |
 | `JWT_ACCESS_EXPIRES` | `15m` | `30s`, `15m`, `1h`...; more than `1h` refuses to start |
 | `EMAIL_VERIFY_URL` | `http://localhost:3000/verify-email` | The page that receives `?token=` from the email |
-| `PAYMENT_PROVIDER` | `fake` | Production: `paymob` or `xpay` only (the fake webhook secret is public) |
+| `PAYMENT_PROVIDER` | `fake` | Production: `paymob` only (the fake webhook secret is public) |
 | `STORAGE_ACCESS_KEY` / `STORAGE_SECRET_KEY` | `minioadmin` | Production: required, never `minioadmin` |
 
 Redis is needed by every request: rate limits and the "valid after" check read it. If Redis is down, requests fail (`500`) rather than skip a check ("fail closed"); run Redis with a replica in production.

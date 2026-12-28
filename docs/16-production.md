@@ -34,7 +34,7 @@ No login, no rate limit, no version prefix, nothing secret. Set the platform's h
 
 - Every endpoint is at `/v1/...` ([`src/common/versioning.ts`](../src/common/versioning.ts)). A breaking change to one endpoint gets `/v2/...` for that endpoint; `/v1` stays until no old app uses it.
 - The old addresses (`/products`, `/cart`…) still work for now, with a `Deprecation: true` header. When the Flutter app calls only `/v1`, remove `VERSION_NEUTRAL` from `defaultVersion`.
-- **Never versioned** (others have them saved): `/health/*`, `/payments/webhooks/:provider` (Paymob and XPay dashboards), `/payments/return` (payment sessions already started), `/docs`, `/admin/queues`.
+- **Never versioned** (others have them saved): `/health/*`, `/payments/webhooks/:provider` (Paymob's dashboard), `/payments/return` (payment sessions already started), `/docs`, `/admin/queues`.
 - What is breaking: removing or renaming a field or an endpoint, changing a type or a meaning, a new required field in a request. Not breaking: a new optional request field, a new field in an answer, a new endpoint.
 
 ## Shutdown
@@ -89,11 +89,11 @@ On GitHub you can require these to pass before merging: Settings → Branches �
 |---|---|---|---|
 | `NODE_ENV` | `development` | `production` | `production` |
 | `APP_ENV` | `development` (default) | `staging` | `production` (default) |
-| Payments | `fake` | XPay `sk_test_…` / Paymob test mode | XPay `sk_live_…` / Paymob live |
+| Payments | `fake` | Paymob test keys | Paymob live keys |
 | Database | Docker MongoDB | Its own Atlas database | Its own Atlas database |
 | Settings | `.env` | The platform's settings page | The platform's settings page |
 
-The app refuses to start with a live XPay or Paymob key on staging, a test one in production, `APP_ENV=staging` without `NODE_ENV=production`, the example JWT secret in production, or the fake payment provider in production.
+The app refuses to start with a live Paymob key on staging, a test one in production, `APP_ENV=staging` without `NODE_ENV=production`, the example JWT secret in production, or the fake payment provider in production.
 
 ## Runbook
 
@@ -120,7 +120,7 @@ Start the previous image again. Migrations stay: each one keeps the data readabl
 | The app won't start | Its first log lines: the settings check lists every missing or wrong setting |
 | A shopper reports an error | Their `X-Request-Id` → search the logs for that `requestId` |
 | 500s | Sentry (grouped, with the request id) |
-| Payments stuck "pending" | The webhook address in the Paymob/XPay dashboard (`/payments/webhooks/<provider>`, never `/v1`); `GET /admin/jobs/failed` |
+| Payments stuck "pending" | The webhook address in Paymob's dashboard (`/payments/webhooks/<provider>`, never `/v1`); `GET /admin/jobs/failed` |
 | Jobs not running | Is the worker up? Its log has `worker running`; the queue dashboard is at `/admin/queues` |
 | Deploys cut requests off | The platform's stop timeout must be longer than `SHUTDOWN_DRAIN_MS` + `SHUTDOWN_TIMEOUT_MS` |
 

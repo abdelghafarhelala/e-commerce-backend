@@ -20,7 +20,7 @@ export const API_VERSION = '1';
 
 /**
  * Addresses that must NEVER move, because something outside us has them
- * written down: the Paymob/XPay dashboards (webhooks), payment sessions
+ * written down: the Paymob dashboard (webhooks), payment sessions
  * already started (the return page), the server platform
  * (health checks), people's bookmarks (API docs, queue dashboard).
  * Their controllers say `version: VERSION_NEUTRAL`.
