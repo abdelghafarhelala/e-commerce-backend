@@ -32,8 +32,9 @@ export class Payment {
   @Prop({ required: true })
   orderNumber!: string;
 
+  // xpay: only old payments have it (we left XPay in December 2026).
   @Prop({ type: String, enum: ['fake', 'paymob', 'xpay'], required: true })
-  provider!: ProviderName;
+  provider!: ProviderName | 'xpay';
 
   /** The provider's id for this payment session. */
   @Prop({ required: true })

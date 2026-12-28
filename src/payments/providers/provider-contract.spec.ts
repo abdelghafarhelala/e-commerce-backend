@@ -7,12 +7,11 @@ import {
 } from '../payment-provider';
 import { FakePaymentProvider } from './fake.provider';
 import { PAYMOB_HMAC_FIELDS, PaymobPaymentProvider } from './paymob.provider';
-import { XPayPaymentProvider } from './xpay.provider';
 
 /**
  * Phase 10, Step 5: a CONTRACT test. Hundreds of e2e tests use the fake
  * provider; they only prove something if the fake keeps the same promises
- * as Paymob and XPay. So the promises are written ONCE, below, and every
+ * as Paymob. So the promises are written ONCE, below, and every
  * adapter must pass them all.
  *
  * Each adapter gets a small "harness": the code that plays the provider,
@@ -40,7 +39,7 @@ const unsigned = (req: WebhookRequest): WebhookRequest => ({
   headers: { 'content-type': 'application/json' },
 });
 
-// ---- The three harnesses.
+// ---- The two harnesses.
 
 function fakeHarness(): Harness {
   const provider = new FakePaymentProvider({
@@ -116,60 +115,11 @@ function paymobHarness(): Harness {
   };
 }
 
-function xpayHarness(): Harness {
-  const secret = 'whsec_test_123';
-  const now = 1_800_000_000; // seconds
-  const provider = new XPayPaymentProvider({
-    secretKey: 'sk_test_abc',
-    webhookSecret: secret,
-    baseUrl: 'https://api.xpay.app',
-    returnUrl: (n: string) => `https://shop.test/payments/return?order=${n}`,
-    deadlineMinutes: 31,
-    methods: ['card', 'fawry'],
-    now: () => now * 1000,
-  });
-  const type = {
-    succeeded: 'checkout.session.completed',
-    pending: 'checkout.session.completed', // completed, but not paid yet
-    failed: 'checkout.session.async_payment_failed',
-  } as const;
-  return {
-    provider,
-    webhook: ({ ref, status, amount }) => {
-      const raw = JSON.stringify({
-        id: `evt_${ref}_${status}`,
-        object: 'event',
-        type: type[status],
-        created: '2026-12-14T10:00:00.000Z',
-        livemode: false,
-        data: {
-          object: {
-            id: ref,
-            object: 'checkout.session',
-            status: 'complete',
-            paymentStatus: status === 'succeeded' ? 'paid' : 'unpaid',
-            currency: 'EGP',
-            amountTotal: amount,
-            paymentIntentId: `pi_${ref}`,
-          },
-        },
-      });
-      const signature = `t=${now},v1=${createHmac('sha256', secret).update(`${now}.${raw}`).digest('hex')}`;
-      return {
-        rawBody: Buffer.from(raw),
-        query: {},
-        headers: { 'xpay-signature': signature },
-      };
-    },
-  };
-}
-
 // ---- The contract: what every payment provider adapter promises.
 
 describe.each([
   ['fake', fakeHarness],
   ['paymob', paymobHarness],
-  ['xpay', xpayHarness],
 ])('payment provider contract: %s', (_, makeHarness) => {
   const h = makeHarness();
   const ref = '217503754';

@@ -5,7 +5,6 @@ import { PaymentAttemptsService } from './payment-attempts.service';
 import { PAYMENT_PROVIDER, PaymentProvider } from './payment-provider';
 import { FakePaymentProvider } from './providers/fake.provider';
 import { PaymobPaymentProvider } from './providers/paymob.provider';
-import { XPayPaymentProvider } from './providers/xpay.provider';
 import { Payment, PaymentSchema } from './schemas/payment.schema';
 import {
   WebhookEvent,
@@ -34,26 +33,6 @@ const models = MongooseModule.forFeature([
           page
             ? `${page}?order=${encodeURIComponent(orderNumber)}`
             : `${publicUrl}/payments/return`;
-        if (config.get<string>('PAYMENT_PROVIDER') === 'xpay') {
-          return new XPayPaymentProvider({
-            secretKey: config.getOrThrow('XPAY_SECRET_KEY'),
-            webhookSecret: config.getOrThrow('XPAY_WEBHOOK_SECRET'),
-            baseUrl: config.getOrThrow('XPAY_BASE_URL'),
-            returnUrl,
-            // The website then offers another try at once, and doesn't wait
-            // for a payment. Only a hint: what counts is XPay's own word.
-            ...(page && {
-              cancelUrl: (n: string) => `${returnUrl(n)}&back=1`,
-            }),
-            methods: config
-              .getOrThrow<string>('XPAY_PAYMENT_METHODS')
-              .split(','),
-            // The XPay page closes 1 minute before this deadline.
-            deadlineMinutes: Number(
-              config.getOrThrow('PAYMENT_DEADLINE_MINUTES'),
-            ),
-          });
-        }
         if (config.get<string>('PAYMENT_PROVIDER') === 'paymob') {
           return new PaymobPaymentProvider({
             secretKey: config.getOrThrow('PAYMOB_SECRET_KEY'),

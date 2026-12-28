@@ -48,7 +48,7 @@ If a rule is buried in a service method that also reads the database, move the r
 | Thing | In tests |
 |---|---|
 | MongoDB, Redis, MinIO | **Real** (Docker), separate test databases/prefix/bucket |
-| Payment providers | **Fake** (`PAYMENT_PROVIDER=fake`); must pass the same contract test as Paymob and XPay |
+| Payment providers | **Fake** (`PAYMENT_PROVIDER=fake`); must pass the same contract test as Paymob |
 | Email | **Fake**, kept in memory (`fakeEmails(app).sent`) |
 | Time | Passed in (`now` arguments), never waited for |
 
