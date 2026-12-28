@@ -1,5 +1,10 @@
-import { PAYMENT_PROVIDER } from '../src/payments/payment-provider';
+import {
+  PAYMENT_PROVIDER,
+  type PaymentProvider,
+} from '../src/payments/payment-provider';
 import { FakePaymentProvider } from '../src/payments/providers/fake.provider';
+import { paymentHelpers } from './utils/payments';
+import { shopHelpers } from './utils/shop';
 import { createTestApp, TestContext } from './utils/test-app';
 
 /**
@@ -97,5 +102,70 @@ describe('Payment webhook endpoint (e2e)', () => {
       .get('/payments/return?success=true&order=ORD-2026-000001')
       .expect(200);
     expect(res.body.data).toEqual({ status: 'checking' });
+  });
+
+  /** Unsigned news (Paymob): never believed, it only makes us ask. */
+  describe('a hint', () => {
+    let pay: ReturnType<typeof paymentHelpers>;
+    let asked: jest.SpyInstance;
+
+    beforeEach(async () => {
+      const shop = shopHelpers(t);
+      await shop.init();
+      pay = paymentHelpers(t, shop);
+      asked = jest.spyOn(provider, 'fetchStatus');
+      (provider as PaymentProvider).hintIn = ({ rawBody }) =>
+        (JSON.parse(rawBody.toString()) as { hint?: string }).hint ?? null;
+    });
+    afterEach(() => {
+      delete (provider as PaymentProvider).hintIn;
+      jest.restoreAllMocks();
+    });
+    const hint = (ref: string) =>
+      send(Buffer.from(JSON.stringify({ hint: ref, status: 'succeeded' })), {
+        'content-type': 'application/json',
+      }).expect(200);
+
+    it('she paid: the order is paid at once', async () => {
+      const { order, providerRef } = await pay.cardOrder();
+      provider.setStatus(providerRef, 'succeeded', order.total);
+      await hint(providerRef);
+      const { paymentStatus } = await pay.order(order.orderNumber);
+      expect(paymentStatus).toBe('paid');
+    });
+
+    it('somebody lies: the provider says no, so nothing changes', async () => {
+      const { order, providerRef } = await pay.cardOrder();
+      await hint(providerRef);
+      expect(asked).toHaveBeenCalledTimes(1);
+      const saved = await pay.order(order.orderNumber);
+      expect(saved.status).toBe('awaiting_payment');
+    });
+
+    it('her second card works, after the first was refused', async () => {
+      const { order, providerRef } = await pay.cardOrder();
+      const { total: amount } = order;
+      await pay.deliver({ providerRef, status: 'failed', amount }).expect(200);
+      provider.setStatus(providerRef, 'succeeded', amount);
+      await hint(providerRef);
+      const { paymentStatus } = await pay.order(order.orderNumber);
+      expect(paymentStatus).toBe('paid');
+    });
+
+    it('many of them do not make us ask many times', async () => {
+      const { providerRef } = await pay.cardOrder();
+      await Promise.all(Array.from({ length: 5 }, () => hint(providerRef)));
+      expect(asked).toHaveBeenCalledTimes(1);
+    });
+
+    it('an unknown payment, or one that is paid: we do not ask', async () => {
+      const { order, providerRef } = await pay.cardOrder();
+      await pay
+        .deliver({ providerRef, status: 'succeeded', amount: order.total })
+        .expect(200);
+      await hint(providerRef);
+      await hint('fake_unknown');
+      expect(asked).not.toHaveBeenCalled();
+    });
   });
 });

@@ -101,6 +101,13 @@ export interface PaymentProvider {
    */
   parseWebhook(req: WebhookRequest): PaymentEvent | null;
 
+  /**
+   * News that nobody can prove (no signature we can check), but that names a
+   * payment: its providerRef. Never believed; we ask with fetchStatus. null =
+   * not such a message, so parseWebhook reads it.
+   */
+  hintIn?(req: WebhookRequest): string | null;
+
   /** Asks the provider directly (reconciliation). null = nothing known yet. */
   fetchStatus(providerRef: string): Promise<PaymentEvent | null>;
 
